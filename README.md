@@ -129,3 +129,32 @@ src/
   utils/        # JWT helpers, async handler, HttpError
   server.ts     # App entry point
 ```
+
+## Partner app: environment variables (names only)
+
+Set these in `.env`. Only the first block is required; the rest are optional and turn their feature off quietly when missing.
+
+- Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Google Drive variables
+- Optional push: `ONESIGNAL_APP_ID`, `ONESIGNAL_REST_API_KEY` (without them, push is disabled and the server logs this once at startup)
+- Optional Google login: `GOOGLE_PARTNER_CLIENT_IDS` (comma-separated OAuth client IDs; without it, `POST /partners/auth/google` returns 503)
+
+## Partner app: Socket.io events to handle
+
+The partner app connects to Socket.io with its JWT and must handle these events:
+
+- `call:incoming` — a user is calling (ring)
+- `call:missed` — a ring ended without an answer
+- `call:ended` — the call is over; includes `reason` (`hangup`, `connection_lost`, `out_of_diamonds`, `server_restart`)
+- `call:accepted`, `call:declined` — outcomes of calls the partner made or the user answered
+- `gift:received` — live gift popup (includes `bonusInr`)
+- `notification:new` — a new item for the bell (verification result, missed call, gift)
+- `message:new` — new chat message or call summary in a conversation
+
+## Partner app: push notifications (OneSignal)
+
+After the partner logs in, the Flutter app must call `OneSignal.login(<partner _id>)`. The backend targets the device by that external ID. Without this call, push notifications do not reach the partner.
+
+## Tests
+
+- `npm run test:e2e` — end-to-end checks against a running server (see the comment at the top of `tests/e2e-partner.ts` for the timer settings it expects)
+- `npm run test:unit` — push and Google login checks (no server needed; Google login uses the local database)

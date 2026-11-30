@@ -1,66 +1,92 @@
 # Progress log — partner-backend
 
 ## Current
-- Task: review round 3 (PM review v3, reviewed fa77492)
-- Status: READY FOR REVIEW
-- Last step done: all 6 review items committed, e2e 21/21 PASS
-- Next step: PM review
-- Last commit: f9c253e
+- Task: PM v5 (Phase 2), P1 to P6
+- Status: READY FOR REVIEW (all six tasks)
+- Last step done: P6 (e2e 36/36, unit 9/9, build 0, README updated)
+- Next step: PM review (v6)
+- Last commit: P6 (see git log)
 
-## Tasks
+## Phase 2 tasks
 | Task | Status | Commit | Self-audit notes |
 |---|---|---|---|
-| T0 | APPROVED (PM) | a2db43e | build 0. Local .env (gitignored). No mongod on this machine; local DB from scratch mongodb-memory-server (not in repo) |
-| T1 | APPROVED (PM) | 4fe095a | build 0. IST checks true x3 |
-| T2 | READY FOR REVIEW | 3effe04 (+ee075cc) | Review item 1 done: uploads deleted on 404 and 409 in submitVerification. Earlier manual run: in_review, 403 before approve, 200 after, 409 on resubmit |
-| T3 | READY FOR REVIEW | ad9ca35 | isVip: true on the 3 Partner.create calls in auth.controller.ts (guest, phone, email). Nothing else |
-| T4 | READY FOR REVIEW | eadf3b6 (+c1c426c) | Review item 2: online with no socket schedules the grace timer (e2e 3b PASS). Review item 4.5: startup sweep uses lastSeenAt. e2e 9 PASS |
-| T5 | READY FOR REVIEW | 6b96886 (+54e4b66) | Review item 5: startup marks ALL pending calls missed. Not in e2e; checked by reading only |
-| T6 | READY FOR REVIEW | eadf3b6 (+88c89cc) | Review item 4: heartbeat every 60 s (src/shared/services/heartbeat.service.ts) sets lastActiveAt on ongoing calls and lastSeenAt on connected partners. endOngoingCall takes endedAt (clamped to acceptedAt). connection_lost bills to lostAt (disconnect). server_restart bills to lastActiveAt ?? acceptedAt. e2e 6 PASS (durationSeconds 2, no double billing) |
-| T7 | READY FOR REVIEW | d1dca31 (+3f7aa81) | Review item 6: PARTNER_INR_PER_GIFT_DIAMOND = 0.05 (placeholder, only definition). PartnerTransaction.amountInr. bonusInrOf / BONUS_INR_EXPRESSION helpers (src/common/utils/giftBonus.ts). Dashboard giftBonusToday + totalPayoutToday, payout giftBonus + totalPayout in rupees, gift:received and history use bonusInr, summary returns giftDiamondsTotal + bonusTotalInr, sharePercent removed. sendGift HTTP response unchanged. e2e 8 and 10 PASS |
-| T8 | APPROVED (PM) | 9f34e88 | |
-| T9 | READY FOR REVIEW | f9c253e (+f234760) | New checks added: 3b, 6 billing to disconnect, 6 no double billing, 8 bonusInr 5, 8 dashboard +5, 10 totalPayout 505. npm run test:e2e: 21/21 PASS |
+| P1 Calls in chat | READY FOR REVIEW | 0a682f0 | Message status "missed" added. postSystemCallMessage (no read markers touched). Posted after: ring timeout (missed), decline (declined), caller cancel while pending (missed), answered end (answered + duration). Caller-cancel keeps CallLog status "declined" (as before); only the chat message says missed. e2e 7b PASS |
+| P2 Notifications | READY FOR REVIEW | 355fe93 | Model with partnerId+createdAt index. notifyPartner never throws; emits notification:new. Triggers: approve, reject, ring-timeout missed call, gift. GET /partners/notifications, POST /partners/notifications/read. e2e 3, 7b, 8, 10 PASS |
+| P3 Block and report | READY FOR REVIEW | 3a362e4 | Block (unique index), Report (reason enum, note max 500). Partner: blocks GET/POST/DELETE, reports POST. Admin: GET /admin/reports?status, POST /admin/reports/:id/resolve. Enforcement: call:start, message:send, sayHello (403), sendGift (403), partner chat list. Fake User endpoints untouched. e2e P3 PASS (9 checks) |
+| P4 OneSignal push | READY FOR REVIEW | b9c6f5a | sendPushToPartner with 5 s timeout, never throws, key never logged. Off when env unset (one startup log line). Push on call:incoming (high priority), every notifyPartner, offline chat messages. Unit check: body external_id = [partnerId], no key in logs, network error does not throw. ONESIGNAL_* placeholders in .env.example |
+| P5 Google login | READY FOR REVIEW | ac45451 | google-auth-library ^11.3.4 (same major as googleapis). POST /partners/auth/google. 503 when GOOGLE_PARTNER_CLIENT_IDS unset. Match by googleId, then email (saves googleId). Creates VIP partner. Invalid or unverified: 401. Email linked to another googleId: 401. setGoogleVerifierForTests seam. Unit check 5/5 |
+| P6 Finish | READY FOR REVIEW | (this commit) | npm run test:e2e 36/36. npm run test:unit 9/9. npm run build 0 errors. README: env names, socket events, OneSignal login requirement |
 
-## Not covered by e2e (checked by reading only)
-- server_restart billing (bills to lastActiveAt)
-- startup marking all pending calls missed (item 5)
-- Review item 1 upload cleanup (type check only)
+## Earlier phases
+- Phase 1 (T0 to T9): APPROVED by PM in review v3 (T3 unblocked and done, review round fixes applied). See git log.
 
-## Deviations / notes
-- Heartbeat interval is 60 s, so after a crash the billed end is at most 60 s before the crash.
-- PARTNER_INR_PER_GIFT_DIAMOND = 0.05 is a placeholder for Vedant's final number.
+## Notes / deviations
+- P1: caller cancelling a ringing call keeps CallLog status "declined" (unchanged); the chat shows "Missed call" (per PM instruction).
+- P2: notifications and push use the same record; push is fire-and-forget (void), so a slow OneSignal never delays the action.
+- P3: sayHello for a guest user still returns the existing "Please log in" 403 first; the block check comes after it. Not covered by e2e (guest user cannot say hello).
+- P4: unit checks stub fetch; no real OneSignal call was made (no keys).
+- P5: no real Google token was verified (stubbed verifier in the unit check). Real verification needs GOOGLE_PARTNER_CLIENT_IDS.
 - Known race (not fixed): two call:start at the same instant can both pass the busy check.
-- Backfill script prints one progress line with console.log (operator output).
+- Pre-existing: unknown /api/partners paths return 401, not 404.
 
-## T9 output (npm run test:e2e, PRESENCE_GRACE_MS=5000 RING_TIMEOUT_MS=3000 CALL_RECONNECT_GRACE_MS=3000)
+## Output: npm run test:e2e
 ```
 PASS 1. partner email OTP login works
 PASS 2. verification gives in_review; online gives 403 status=in_review online=403
+PASS 3. approval notifies partner (1 unread verification_approved) unread=1
 PASS 3. admin approves; online gives 200; fixedPayToday 500 online=200 fixedPayToday=500
 PASS 4. call to offline partner gives 'Partner is offline' "Partner is offline"
 PASS 3b. online with no socket -> isOnline false after grace isOnline=false
 PASS 5. partner receives call:incoming
 PASS 5. both sides get call:missed and CallLog is missed partnerMissed=1 userMissed=1 logged=true
-PASS 6. partner gets call:ended connection_lost durationSeconds=2 reason=connection_lost
+PASS 6. partner gets call:ended connection_lost {"callId":"6b0d461f405cb7442cc3ddc8","durationSeconds":2,"reason":"connection_lost"}
 PASS 6. CallLog completed, durationSeconds >= 1
 PASS 6. billed up to the disconnect, not the grace window durationSeconds=2
 PASS 6. no double billing: second end refused "Call has already ended"
 PASS 6. user's diamondBalance went down before=100 after=80
 PASS 7. second call gives 'Partner is busy' "Partner is busy"
+PASS 7b. missed call: chat shows 'Missed call' and is unread last=Missed call unread=4
+PASS 7b. missed call creates a call_missed notification
+PASS 7b. answered call: last message is a call message with status answered type=call status=answered
 PASS 8. partner receives gift:received sent=201 popups=1
 PASS 8. gift:received and history show bonusInr 5 for a Rose popup=5 history=5
 PASS 8. history shows Rose Gift and sender name label=Rose Gift
 PASS 8. dashboard giftBonusToday rises by 5 before=0 after=5
 PASS 8. summary giftsCount >= 1 giftsCount=1
+PASS 8. gift_received notification says +₹5 body=+₹5 from Guest explorer 1024
+PASS P3. block returns blocked true status=200
+PASS P3. blocked user's call gives 'Partner is not available' "Partner is not available"
+PASS P3. partner chat list hides the blocked user
+PASS P3. blocked user's message gives 'Message could not be delivered' "Message could not be delivered"
+PASS P3. blocked user's gift gives 403 'Partner is not available' status=403
+PASS P3. report created with 201 status=201
+PASS P3. report appears in admin list
+PASS P3. unblock returns blocked false
+PASS P3. after unblock the call works ""
 PASS 9. isOnline false after grace
-PASS 9. online seconds today > 0 onlineSecondsToday=11
+PASS 9. online seconds today > 0 onlineSecondsToday=18
+PASS 10. mark all read gives unreadCount 0 {"unreadCount":0}
 PASS 10. payout in rupees: fixedPay 500, giftBonus 5, totalPayout 505 fixedPay=500 giftBonus=5 totalPayout=505
+36/36 checks passed
+```
 
-21/21 checks passed
+## Output: npm run test:unit
+```
+PASS push is skipped and nothing throws when ONESIGNAL_* is unset
+PASS request targets the partner by external_id, with the right headers
+PASS the REST API key is never logged, even when the request fails
+PASS a network error is logged and does not throw
+4/4 push checks passed
+PASS with GOOGLE_PARTNER_CLIENT_IDS unset, login returns 503
+PASS first login creates a VIP partner with the Google email and isNewPartner true
+PASS second login returns the same partner with isNewPartner false
+PASS an invalid Google token gives 401
+PASS an unverified Google email gives 401
+5/5 google checks passed
 ```
 
 ## Blocked
 - none
 
 ## Questions for PM
-- None open from review v3. Answers in review were applied.
+- None open. Please confirm the caller-cancel chat status (missed) versus CallLog status (declined) is what you want.
