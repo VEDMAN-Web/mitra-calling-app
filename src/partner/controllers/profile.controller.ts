@@ -129,9 +129,18 @@ export async function submitVerification(req: Request, res: Response) {
   if (!idType) throw new HttpError(400, "idType is required");
   if (!idImage || !selfieImage) throw new HttpError(400, "idImage and selfieImage files are required");
 
+  const removeUploads = () =>
+    Promise.all([idImage, selfieImage].map((f) => fs.promises.unlink(f.path).catch(() => {})));
+
   const partner = await Partner.findById(req.actor!.id);
-  if (!partner) throw new HttpError(404, "Partner not found");
-  if (partner.verificationStatus === "approved") throw new HttpError(409, "Already verified");
+  if (!partner) {
+    await removeUploads();
+    throw new HttpError(404, "Partner not found");
+  }
+  if (partner.verificationStatus === "approved") {
+    await removeUploads();
+    throw new HttpError(409, "Already verified");
+  }
 
   partner.idDocument = { type: idType, imageUrl: uploadedFileUrl(idImage.filename) };
   partner.selfieImageUrl = uploadedFileUrl(selfieImage.filename);
