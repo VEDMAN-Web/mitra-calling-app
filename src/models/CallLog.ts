@@ -12,6 +12,7 @@ export interface ICallLog extends Document {
   requestedAt: Date;
   acceptedAt?: Date;
   endedAt?: Date;
+  lastActiveAt?: Date;
   durationSeconds?: number;
   diamondsCharged: number;
 }
@@ -24,6 +25,7 @@ const callLogSchema = new Schema<ICallLog>({
   requestedAt: { type: Date, required: true, default: Date.now },
   acceptedAt: { type: Date },
   endedAt: { type: Date },
+  lastActiveAt: { type: Date },
   durationSeconds: { type: Number },
   diamondsCharged: { type: Number, required: true, default: 0 },
 });

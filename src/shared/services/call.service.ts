@@ -40,22 +40,28 @@ function logError(message: string, err: unknown): void {
 }
 
 // Ends an ongoing call exactly once. Only the update that flips ongoing -> completed may bill.
+// endedAt is the moment the call really stopped (never before acceptedAt, so billing is at least 1 s).
 export async function endOngoingCall(
   io: Server,
   callId: string,
-  reason: CallEndReason
+  reason: CallEndReason,
+  endedAtRequested?: Date
 ): Promise<{ call: unknown; diamondBalance?: number } | null> {
   clearLimitTimer(callId);
   clearReconnectTimers(callId);
 
-  const endedAt = new Date();
+  const current = await CallLog.findOne({ _id: callId, status: "ongoing" }).select("acceptedAt");
+  if (!current) return null;
+  const acceptedAt = current.acceptedAt ?? new Date();
+  const requested = endedAtRequested ?? new Date();
+  const endedAt = requested.getTime() < acceptedAt.getTime() ? acceptedAt : requested;
+
   const claimed = await CallLog.findOneAndUpdate(
     { _id: callId, status: "ongoing" },
     { $set: { status: "completed", endedAt } }
   );
   if (!claimed) return null;
 
-  const acceptedAt = claimed.acceptedAt ?? endedAt;
   const durationSeconds = Math.max(1, Math.round((endedAt.getTime() - acceptedAt.getTime()) / 1000));
 
   let diamondBalance: number | undefined;
@@ -99,8 +105,10 @@ export function scheduleDiamondLimit(io: Server, callId: string, diamondBalance:
 }
 
 // Called when an actor's last socket closes: their ongoing calls get a reconnect grace period.
+// The call is billed up to lostAt (the disconnect moment), not up to the end of the grace window.
 export async function onActorLostConnection(io: Server, role: ActorRole, id: string): Promise<void> {
   if (role !== "user" && role !== "partner") return;
+  const lostAt = new Date();
   try {
     const filter = role === "user" ? { callerId: id } : { partnerId: id };
     const calls = await CallLog.find({ ...filter, status: "ongoing" }).select("_id");
@@ -111,7 +119,9 @@ export async function onActorLostConnection(io: Server, role: ActorRole, id: str
       const timer = setTimeout(() => {
         reconnectTimers.delete(key);
         if (isConnected(role, id)) return;
-        endOngoingCall(io, callId, "connection_lost").catch((err) => logError(`Calls: connection-lost end failed for ${callId}`, err));
+        endOngoingCall(io, callId, "connection_lost", lostAt).catch((err) =>
+          logError(`Calls: connection-lost end failed for ${callId}`, err)
+        );
       }, CALL_RECONNECT_GRACE_MS);
       reconnectTimers.set(key, timer);
     }
@@ -130,13 +140,15 @@ export function onActorConnected(role: ActorRole, id: string): void {
   }
 }
 
-// Called on startup: calls that were running before a restart cannot continue.
+// Called on startup: calls that were running before a restart end at their last heartbeat
+// (falls back to acceptedAt), so the downtime is not billed.
 export async function endAllOngoingCallsOnStartup(io: Server): Promise<void> {
   try {
-    const calls = await CallLog.find({ status: "ongoing" }).select("_id");
+    const calls = await CallLog.find({ status: "ongoing" }).select("_id acceptedAt lastActiveAt");
     for (const call of calls) {
-      await endOngoingCall(io, String(call._id), "server_restart").catch((err) =>
-        logError(`Calls: startup end failed for ${String(call._id)}`, err)
+      const callId = String(call._id);
+      await endOngoingCall(io, callId, "server_restart", call.lastActiveAt ?? call.acceptedAt).catch((err) =>
+        logError(`Calls: startup end failed for ${callId}`, err)
       );
     }
   } catch (err) {

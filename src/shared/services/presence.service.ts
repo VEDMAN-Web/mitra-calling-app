@@ -29,6 +29,8 @@ export async function goOnline(partnerId: string): Promise<void> {
     { $setOnInsert: { fixedPayAmount: PARTNER_FIXED_DAILY_PAY, firstOnlineAt: now } },
     { upsert: true }
   );
+  // Online over REST with no socket: the grace timer still applies, so she is not stuck online forever.
+  if (!isConnected("partner", partnerId)) scheduleOffline(partnerId, now);
 }
 
 export async function goOffline(partnerId: string, at: Date = new Date()): Promise<void> {
@@ -87,9 +89,10 @@ export async function partnerDisconnected(partnerId: string): Promise<void> {
 export async function sweepOnStartup(): Promise<void> {
   try {
     const now = new Date();
-    const onlinePartners = await Partner.find({ isOnline: true }).select("_id");
+    const onlinePartners = await Partner.find({ isOnline: true }).select("_id lastSeenAt");
     for (const partner of onlinePartners) {
-      scheduleOffline(String(partner._id), now);
+      // Online time is counted up to the last heartbeat, not up to the restart.
+      scheduleOffline(String(partner._id), partner.lastSeenAt ?? now);
     }
   } catch (err) {
     console.error("Presence: startup sweep failed", err);

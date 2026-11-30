@@ -14,6 +14,7 @@ import { UPLOADS_ROOT } from "./config/upload";
 import { sweepOnStartup } from "./shared/services/presence.service";
 import { markStaleRingingCallsMissed } from "./sockets/calls.socket";
 import { endAllOngoingCallsOnStartup } from "./shared/services/call.service";
+import { startHeartbeat } from "./shared/services/heartbeat.service";
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -40,6 +41,7 @@ connectDB(MONGODB_URI)
   .then(() => sweepOnStartup())
   .then(() => markStaleRingingCallsMissed())
   .then(() => endAllOngoingCallsOnStartup(io))
+  .then(() => startHeartbeat())
   .then(() => {
     httpServer.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);

@@ -24,3 +24,9 @@ export function removeConnection(role: ActorRole, id: string): number {
 export function isConnected(role: ActorRole, id: string): boolean {
   return (socketCounts.get(room(role, id)) ?? 0) > 0;
 }
+
+// Ids of actors that currently have at least one open socket.
+export function connectedIds(role: ActorRole): string[] {
+  const prefix = `${role}:`;
+  return [...socketCounts.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
