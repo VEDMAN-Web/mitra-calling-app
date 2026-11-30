@@ -11,7 +11,7 @@ router.use(requirePartnerAuth);
  * /partners/dashboard:
  *   get:
  *     summary: Today's home screen summary (fixed pay, gift bonus, KPIs)
- *     description: Returns today's dashboard numbers, computed on the fly from today's attendance, calls, and gift bonus records. All money is in rupees (INR): giftBonusToday, and totalPayoutToday = fixedPayToday + giftBonusToday.
+ *     description: Returns today's dashboard numbers, computed on the fly from today's attendance, calls, and gift bonus records. All money is in rupees (INR), including giftBonusToday and totalPayoutToday = fixedPayToday + giftBonusToday.
  *     tags: [Partner Profile]
  *     responses:
  *       200:
