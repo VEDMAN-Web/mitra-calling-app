@@ -84,6 +84,35 @@ export async function postMessageAs(
   return { conversation, message };
 }
 
+// System message for a finished call. Posted as the caller (user). It does not move any read marker,
+// so the partner sees it as unread.
+export async function postSystemCallMessage(
+  userId: string,
+  partnerId: string,
+  status: CallMessageStatus,
+  durationSeconds?: number
+): Promise<{ conversation: IConversation; message: IMessage }> {
+  const conversation = await getOrCreateConversation(userId, partnerId);
+
+  const message = await Message.create({
+    conversationId: conversation._id,
+    senderRole: "user",
+    type: "call",
+    call: status === "answered" ? { status, callerRole: "user", durationSeconds } : { status, callerRole: "user" },
+  });
+
+  const summaryText =
+    status === "answered"
+      ? `Call ended - ${formatDuration(durationSeconds ?? 0)}`
+      : status === "missed"
+        ? "Missed call"
+        : "Call declined";
+  conversation.lastMessage = { text: summaryText, senderRole: "user", createdAt: message.createdAt };
+  await conversation.save();
+
+  return { conversation, message };
+}
+
 export async function postCallLogMessage(
   conversationId: string,
   actor: Actor,

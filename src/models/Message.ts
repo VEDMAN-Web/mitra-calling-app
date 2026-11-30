@@ -1,7 +1,7 @@
 import { Schema, model, Document, Types } from "mongoose";
 
 export type MessageType = "text" | "call";
-export type CallMessageStatus = "answered" | "declined";
+export type CallMessageStatus = "answered" | "declined" | "missed";
 
 export interface IMessage extends Document {
   _id: Types.ObjectId;
@@ -24,7 +24,7 @@ const messageSchema = new Schema<IMessage>(
     type: { type: String, enum: ["text", "call"], required: true, default: "text" },
     text: { type: String },
     call: {
-      status: { type: String, enum: ["answered", "declined"] },
+      status: { type: String, enum: ["answered", "declined", "missed"] },
       callerRole: { type: String, enum: ["user", "partner"] },
       durationSeconds: { type: Number },
     },

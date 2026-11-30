@@ -5,7 +5,7 @@ import { User } from "../models/User";
 import { Partner } from "../models/Partner";
 import { DIAMONDS_PER_MINUTE_CALL } from "../config/diamondPackages";
 import { RING_TIMEOUT_MS } from "../config/presence";
-import { endOngoingCall, scheduleDiamondLimit } from "../shared/services/call.service";
+import { endOngoingCall, postCallOutcomeMessage, scheduleDiamondLimit } from "../shared/services/call.service";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
 import { generateAgoraToken, uidFromId } from "../common/utils/agora";
@@ -38,6 +38,7 @@ function startRingTimer(io: Server, callId: string, callerId: string, partnerId:
       if (!missed) return;
       io.to(room("user", callerId)).emit("call:missed", { callId });
       io.to(room("partner", partnerId)).emit("call:missed", { callId });
+      await postCallOutcomeMessage(io, callerId, partnerId, "missed");
     } catch (err) {
       console.error(`Calls: failed to mark call ${callId} as missed`, err);
     }
@@ -143,6 +144,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         call.status = "declined";
         await call.save();
         io.to(room("user", String(call.callerId))).emit("call:declined", { callId: call._id });
+        await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "declined");
         ack?.({ call });
       }
     } catch (err) {
@@ -173,6 +175,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         await call.save();
         io.to(room("partner", String(call.partnerId))).emit("call:ended", { callId: call._id });
         io.to(room("user", String(call.callerId))).emit("call:ended", { callId: call._id });
+        await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "missed");
         ack?.({ call });
         return;
       }

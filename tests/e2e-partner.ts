@@ -218,6 +218,33 @@ async function main(): Promise<void> {
     await emitAck(partnerSocket!, "call:end", { callId: first.call?._id });
   });
 
+  // 7b (P1): calls show up in the partner's chat
+  await step("7b. missed and answered calls appear in the chat", async () => {
+    await emitAck(user1Socket!, "call:start", { partnerId: partner.id });
+    await sleep(RING_TIMEOUT_MS + 1000);
+    let chats = await call("GET", "/partners/chats", partner.token);
+    let conv = chats.body.conversations?.find((c: any) => c.other?.id === user1.id);
+    check(
+      "7b. missed call: chat shows 'Missed call' and is unread",
+      conv?.lastMessage?.text === "Missed call" && conv?.unreadCount >= 1,
+      `last=${conv?.lastMessage?.text} unread=${conv?.unreadCount}`
+    );
+
+    const answered = await emitAck(user1Socket!, "call:start", { partnerId: partner.id });
+    await emitAck(partnerSocket!, "call:respond", { callId: answered.call?._id, accept: true });
+    await sleep(2000);
+    await emitAck(partnerSocket!, "call:end", { callId: answered.call?._id });
+    chats = await call("GET", "/partners/chats", partner.token);
+    conv = chats.body.conversations?.find((c: any) => c.other?.id === user1.id);
+    const msgs = await call("GET", `/partners/chats/${conv?.id}/messages`, partner.token);
+    const latest = msgs.body.messages?.at(-1);
+    check(
+      "7b. answered call: last message is a call message with status answered",
+      latest?.type === "call" && latest.call?.status === "answered",
+      `type=${latest?.type} status=${latest?.call?.status}`
+    );
+  });
+
   // 8
   await step("8. gift popup, history and summary", async () => {
     const giftSocket = await connect(giftUser.token);

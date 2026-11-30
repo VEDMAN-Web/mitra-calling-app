@@ -8,6 +8,8 @@ import { CALL_RECONNECT_GRACE_MS } from "../../config/presence";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
 import { isConnected } from "../../sockets/connections";
+import { postSystemCallMessage } from "./chat.service";
+import { CallMessageStatus } from "../../models/Message";
 
 export type CallEndReason = "hangup" | "connection_lost" | "out_of_diamonds" | "server_restart";
 
@@ -37,6 +39,24 @@ function clearReconnectTimers(callId: string): void {
 
 function logError(message: string, err: unknown): void {
   console.error(message, err);
+}
+
+// Puts a call summary into the chat and tells both sides. Only called after the call status changed.
+export async function postCallOutcomeMessage(
+  io: Server,
+  userId: string,
+  partnerId: string,
+  status: CallMessageStatus,
+  durationSeconds?: number
+): Promise<void> {
+  try {
+    const { conversation, message } = await postSystemCallMessage(userId, partnerId, status, durationSeconds);
+    const payload = { conversationId: String(conversation._id), message };
+    io.to(room("user", userId)).emit("message:new", payload);
+    io.to(room("partner", partnerId)).emit("message:new", payload);
+  } catch (err) {
+    logError(`Calls: failed to post call message for user ${userId}`, err);
+  }
 }
 
 // Ends an ongoing call exactly once. Only the update that flips ongoing -> completed may bill.
@@ -90,6 +110,7 @@ export async function endOngoingCall(
 
   io.to(room("partner", String(claimed.partnerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
   io.to(room("user", String(claimed.callerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
+  await postCallOutcomeMessage(io, String(claimed.callerId), String(claimed.partnerId), "answered", durationSeconds);
 
   return { call, diamondBalance };
 }
