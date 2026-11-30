@@ -3,9 +3,9 @@ import { Types } from "mongoose";
 import { CallLog, CallStatus } from "../models/CallLog";
 import { User } from "../models/User";
 import { Partner } from "../models/Partner";
-import { Transaction } from "../models/Transaction";
 import { DIAMONDS_PER_MINUTE_CALL } from "../config/diamondPackages";
 import { RING_TIMEOUT_MS } from "../config/presence";
+import { endOngoingCall, scheduleDiamondLimit } from "../shared/services/call.service";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
 import { generateAgoraToken, uidFromId } from "../common/utils/agora";
@@ -134,6 +134,8 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
         const channel = String(call._id);
         const partnerToken = generateAgoraToken(channel, uidFromId(actor.id));
+        const caller = await User.findById(call.callerId).select("diamondBalance");
+        if (caller) scheduleDiamondLimit(io, channel, caller.diamondBalance);
 
         io.to(room("user", String(call.callerId))).emit("call:accepted", { callId: call._id, channel });
         ack?.({ call, channel, token: partnerToken });
@@ -161,7 +163,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
       clearRingTimer(String(call._id));
 
-      if (call.status === "completed" || call.status === "declined") {
+      if (call.status === "completed" || call.status === "declined" || call.status === "missed") {
         throw new HttpError(400, "Call has already ended");
       }
 
@@ -175,36 +177,10 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         return;
       }
 
-      const caller = await User.findById(call.callerId);
-      if (!caller) throw new HttpError(404, "User not found");
+      const result = await endOngoingCall(io, String(call._id), "hangup");
+      if (!result) throw new HttpError(400, "Call has already ended");
 
-      const endedAt = new Date();
-      const durationSeconds = Math.max(1, Math.round((endedAt.getTime() - call.acceptedAt!.getTime()) / 1000));
-      const minutesBilled = Math.ceil(durationSeconds / 60);
-      const fullCost = minutesBilled * DIAMONDS_PER_MINUTE_CALL;
-      const diamondsCharged = Math.min(fullCost, caller.diamondBalance);
-
-      caller.diamondBalance -= diamondsCharged;
-      await caller.save();
-
-      await Transaction.create({
-        userId: caller._id,
-        type: "call_deduction",
-        amount: -diamondsCharged,
-        balanceAfter: caller.diamondBalance,
-        meta: { callId: call._id, type: call.type, durationSeconds },
-      });
-
-      call.status = "completed";
-      call.endedAt = endedAt;
-      call.durationSeconds = durationSeconds;
-      call.diamondsCharged = diamondsCharged;
-      await call.save();
-
-      io.to(room("partner", String(call.partnerId))).emit("call:ended", { callId: call._id, durationSeconds });
-      io.to(room("user", String(call.callerId))).emit("call:ended", { callId: call._id, durationSeconds });
-
-      ack?.({ call, diamondBalance: caller.diamondBalance });
+      ack?.({ call: result.call, diamondBalance: result.diamondBalance });
     } catch (err) {
       ack?.({ error: err instanceof HttpError ? err.message : "Failed to end call" });
     }

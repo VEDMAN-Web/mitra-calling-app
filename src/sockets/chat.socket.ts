@@ -6,6 +6,7 @@ import { HttpError } from "../common/utils/HttpError";
 import { room } from "./rooms";
 import { registerCallHandlers } from "./calls.socket";
 import { addConnection, removeConnection } from "./connections";
+import { onActorConnected, onActorLostConnection } from "../shared/services/call.service";
 import { partnerConnected, partnerDisconnected } from "../shared/services/presence.service";
 
 let io: Server | undefined;
@@ -31,11 +32,14 @@ export function initChatSocket(httpServer: HttpServer): Server {
     const actor: { id: string; role: ActorRole } = socket.data.actor;
     socket.join(room(actor.role, actor.id));
     addConnection(actor.role, actor.id);
+    onActorConnected(actor.role, actor.id);
     if (actor.role === "partner") void partnerConnected(actor.id);
 
     socket.on("disconnect", () => {
       const remaining = removeConnection(actor.role, actor.id);
-      if (actor.role === "partner" && remaining === 0) void partnerDisconnected(actor.id);
+      if (remaining > 0) return;
+      if (actor.role === "partner") void partnerDisconnected(actor.id);
+      void onActorLostConnection(io!, actor.role, actor.id);
     });
 
     socket.on(

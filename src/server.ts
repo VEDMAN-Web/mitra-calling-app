@@ -13,10 +13,11 @@ import { initChatSocket } from "./sockets/chat.socket";
 import { UPLOADS_ROOT } from "./config/upload";
 import { sweepOnStartup } from "./shared/services/presence.service";
 import { markStaleRingingCallsMissed } from "./sockets/calls.socket";
+import { endAllOngoingCallsOnStartup } from "./shared/services/call.service";
 
 const app = express();
 const httpServer = http.createServer(app);
-initChatSocket(httpServer);
+const io = initChatSocket(httpServer);
 app.use(express.json());
 
 app.get("/health", (_req, res) => {
@@ -38,6 +39,7 @@ const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/mitra_
 connectDB(MONGODB_URI)
   .then(() => sweepOnStartup())
   .then(() => markStaleRingingCallsMissed())
+  .then(() => endAllOngoingCallsOnStartup(io))
   .then(() => {
     httpServer.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
