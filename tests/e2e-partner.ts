@@ -279,6 +279,38 @@ async function main(): Promise<void> {
     check("8. gift_received notification says +₹5", giftNote?.body?.startsWith("+₹5 from "), `body=${giftNote?.body}`);
   });
 
+  // P3: block, report, and enforcement
+  await step("P3. block hides chat, refuses calls and messages; unblock restores", async () => {
+    const blockRes = await call("POST", `/partners/blocks/${user1.id}`, partner.token);
+    check("P3. block returns blocked true", blockRes.status === 200 && blockRes.body.blocked === true, `status=${blockRes.status}`);
+
+    const blockedCall = await emitAck(user1Socket!, "call:start", { partnerId: partner.id });
+    check("P3. blocked user's call gives 'Partner is not available'", blockedCall.error === "Partner is not available", JSON.stringify(blockedCall.error ?? ""));
+
+    const partnerChats = await call("GET", "/partners/chats", partner.token);
+    check("P3. partner chat list hides the blocked user", !partnerChats.body.conversations?.some((c: any) => c.other?.id === user1.id));
+
+    const userChats = await call("GET", "/chats", user1.token);
+    const convId = userChats.body.conversations?.find((c: any) => c.other?.id === partner.id)?.id;
+    const blockedMsg = await emitAck(user1Socket!, "message:send", { conversationId: convId, text: "hello" });
+    check("P3. blocked user's message gives 'Message could not be delivered'", blockedMsg.error === "Message could not be delivered", JSON.stringify(blockedMsg.error ?? ""));
+
+    const blockedGift = await call("POST", `/discover/${partner.id}/gift`, user1.token, { giftId: "rose" });
+    check("P3. blocked user's gift gives 403 'Partner is not available'", blockedGift.status === 403 && blockedGift.body.message === "Partner is not available", `status=${blockedGift.status}`);
+
+    const report = await call("POST", "/partners/reports", partner.token, { userId: user1.id, reason: "spam", note: "e2e report" });
+    check("P3. report created with 201", report.status === 201 && report.body.report?.status === "open", `status=${report.status}`);
+    const adminReports = await call("GET", "/admin/reports?status=open", admin);
+    check("P3. report appears in admin list", adminReports.body.reports?.some((r: any) => r.user?.id === user1.id && r.reason === "spam") === true);
+
+    const unblock = await call("DELETE", `/partners/blocks/${user1.id}`, partner.token);
+    check("P3. unblock returns blocked false", unblock.status === 200 && unblock.body.blocked === false);
+    const okCall = await emitAck(user1Socket!, "call:start", { partnerId: partner.id });
+    check("P3. after unblock the call works", !okCall.error && !!okCall.call, JSON.stringify(okCall.error ?? ""));
+    await emitAck(partnerSocket!, "call:respond", { callId: okCall.call?._id, accept: true });
+    await emitAck(partnerSocket!, "call:end", { callId: okCall.call?._id });
+  });
+
   // 9
   await step("9. after all sockets close, partner goes offline; online time counted", async () => {
     partnerSocket!.disconnect();

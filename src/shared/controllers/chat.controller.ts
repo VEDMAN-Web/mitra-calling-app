@@ -6,6 +6,7 @@ import { User } from "../../models/User";
 import { Partner } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
 import { assertParticipant, getOrCreateConversation, postCallLogMessage, postMessageAs } from "../services/chat.service";
+import { blockedUserIdsOf } from "../services/block.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
 
 function toAbsoluteUrl(baseUrl: string, path?: string): string | undefined {
@@ -14,7 +15,11 @@ function toAbsoluteUrl(baseUrl: string, path?: string): string | undefined {
 
 export async function listConversations(req: Request, res: Response) {
   const actor = req.actor!;
-  const filter = actor.role === "user" ? { userId: actor.id } : { partnerId: actor.id };
+  // A partner does not see conversations with users she has blocked.
+  const filter =
+    actor.role === "user"
+      ? { userId: actor.id }
+      : { partnerId: actor.id, userId: { $nin: await blockedUserIdsOf(actor.id) } };
 
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(50, Number(req.query.limit) || 10);

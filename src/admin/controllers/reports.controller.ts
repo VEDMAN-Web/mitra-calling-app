@@ -1,0 +1,46 @@
+import { Request, Response } from "express";
+import { Types } from "mongoose";
+import { Report, ReportStatus } from "../../models/Report";
+import { HttpError } from "../../common/utils/HttpError";
+
+type PopulatedRef = { _id: Types.ObjectId; name?: string } | null;
+
+export async function listReports(req: Request, res: Response) {
+  const status = req.query.status;
+  if (status !== undefined && status !== "open" && status !== "resolved") {
+    throw new HttpError(400, "status must be open or resolved");
+  }
+  const filter = status ? { status: status as ReportStatus } : {};
+
+  const reports = await Report.find(filter)
+    .sort({ createdAt: -1 })
+    .populate("partnerId", "name")
+    .populate("userId", "name");
+
+  res.json({
+    reports: reports.map((r) => {
+      const partner = r.partnerId as unknown as PopulatedRef;
+      const user = r.userId as unknown as PopulatedRef;
+      return {
+        id: String(r._id),
+        status: r.status,
+        reason: r.reason,
+        note: r.note ?? null,
+        partner: partner ? { id: String(partner._id), name: partner.name ?? null } : null,
+        user: user ? { id: String(user._id), name: user.name ?? null } : null,
+        createdAt: r.createdAt,
+        resolvedAt: r.resolvedAt ?? null,
+      };
+    }),
+  });
+}
+
+export async function resolveReport(req: Request, res: Response) {
+  const id = String(req.params.id);
+  if (!Types.ObjectId.isValid(id)) throw new HttpError(400, "Invalid report id");
+
+  const report = await Report.findByIdAndUpdate(id, { $set: { status: "resolved", resolvedAt: new Date() } }, { new: true });
+  if (!report) throw new HttpError(404, "Report not found");
+
+  res.json({ report: { id: String(report._id), status: report.status, resolvedAt: report.resolvedAt } });
+}

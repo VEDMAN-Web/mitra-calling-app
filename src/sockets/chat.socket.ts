@@ -8,6 +8,8 @@ import { registerCallHandlers } from "./calls.socket";
 import { addConnection, removeConnection } from "./connections";
 import { onActorConnected, onActorLostConnection } from "../shared/services/call.service";
 import { partnerConnected, partnerDisconnected } from "../shared/services/presence.service";
+import { isBlocked } from "../shared/services/block.service";
+import { Conversation } from "../models/Conversation";
 
 let io: Server | undefined;
 
@@ -51,6 +53,13 @@ export function initChatSocket(httpServer: HttpServer): Server {
         try {
           const { conversationId, text } = payload || {};
           if (!conversationId || !text) throw new HttpError(400, "conversationId and text are required");
+
+          if (actor.role === "user") {
+            const conv = await Conversation.findById(conversationId).select("partnerId");
+            if (conv && (await isBlocked(String(conv.partnerId), actor.id))) {
+              throw new HttpError(403, "Message could not be delivered");
+            }
+          }
 
           const { conversation, message } = await postMessage(
             conversationId,

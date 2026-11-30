@@ -7,6 +7,7 @@ import { DIAMONDS_PER_MINUTE_CALL } from "../config/diamondPackages";
 import { RING_TIMEOUT_MS } from "../config/presence";
 import { endOngoingCall, postCallOutcomeMessage, scheduleDiamondLimit } from "../shared/services/call.service";
 import { notifyPartner } from "../shared/services/notification.service";
+import { isBlocked } from "../shared/services/block.service";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
 import { generateAgoraToken, uidFromId } from "../common/utils/agora";
@@ -67,6 +68,7 @@ async function assertPartnerCallable(
   callerId: Types.ObjectId
 ): Promise<void> {
   if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
+  if (await isBlocked(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
   if (!partner.isOnline) throw new HttpError(409, "Partner is offline");
   if (await CallLog.exists({ partnerId: partner._id, status: { $in: ACTIVE_CALL_STATUSES } })) {
     throw new HttpError(409, "Partner is busy");

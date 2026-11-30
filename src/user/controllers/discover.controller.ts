@@ -6,6 +6,7 @@ import { PartnerVideoView } from "../../models/PartnerVideoView";
 import { getOrCreateConversation, postMessage } from "../../shared/services/chat.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
 import { HttpError } from "../../common/utils/HttpError";
+import { isBlocked } from "../../shared/services/block.service";
 
 const DEFAULT_GREETING = "Hey! Nice to meet you 😊";
 
@@ -209,6 +210,8 @@ export async function sayHello(req: Request, res: Response) {
 
   const partner = await Partner.findById(partnerId);
   if (!partner) throw new HttpError(404, "Partner not found");
+
+  if (await isBlocked(partnerId, req.userId!)) throw new HttpError(403, "Partner is not available");
 
   const conversation = await getOrCreateConversation(req.userId!, partnerId);
   const text = (req.body?.message as string | undefined)?.trim() || DEFAULT_GREETING;

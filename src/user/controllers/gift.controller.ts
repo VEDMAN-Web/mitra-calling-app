@@ -9,6 +9,7 @@ import { HttpError } from "../../common/utils/HttpError";
 import { emitToActor } from "../../sockets/chat.socket";
 import { bonusInrOf, inrForGiftDiamonds } from "../../common/utils/giftBonus";
 import { notifyPartner } from "../../shared/services/notification.service";
+import { isBlocked } from "../../shared/services/block.service";
 
 export async function sendGift(req: Request, res: Response) {
   const partnerId = String(req.params.partnerId);
@@ -20,6 +21,7 @@ export async function sendGift(req: Request, res: Response) {
 
   const partner = await Partner.findById(partnerId);
   if (!partner) throw new HttpError(404, "Partner not found");
+  if (await isBlocked(partnerId, req.userId!)) throw new HttpError(403, "Partner is not available");
 
   const user = await User.findById(req.userId);
   if (!user) throw new HttpError(404, "User not found");
