@@ -15,6 +15,7 @@ import { sweepOnStartup } from "./shared/services/presence.service";
 import { markStaleRingingCallsMissed } from "./sockets/calls.socket";
 import { endAllOngoingCallsOnStartup } from "./shared/services/call.service";
 import { startHeartbeat } from "./shared/services/heartbeat.service";
+import { logPushStatus } from "./common/utils/onesignal";
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -36,6 +37,8 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/mitra_calling_app";
+
+logPushStatus();
 
 connectDB(MONGODB_URI)
   .then(() => sweepOnStartup())

@@ -8,6 +8,7 @@ import { RING_TIMEOUT_MS } from "../config/presence";
 import { endOngoingCall, postCallOutcomeMessage, scheduleDiamondLimit } from "../shared/services/call.service";
 import { notifyPartner } from "../shared/services/notification.service";
 import { isBlocked } from "../shared/services/block.service";
+import { sendPushToPartner } from "../common/utils/onesignal";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
 import { generateAgoraToken, uidFromId } from "../common/utils/agora";
@@ -111,6 +112,12 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         callId: call._id,
         channel,
         caller: { id: caller._id, name: caller.name, avatarUrl: caller.avatarUrl },
+      });
+      void sendPushToPartner(String(partner._id), {
+        title: "Incoming call",
+        body: `${caller.name} is calling`,
+        data: { type: "call_incoming", callId: String(call._id), channel, caller: { id: String(caller._id), name: caller.name } },
+        highPriority: true,
       });
       startRingTimer(io, channel, String(caller._id), String(partner._id));
 
