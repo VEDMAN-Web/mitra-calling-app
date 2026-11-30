@@ -4,15 +4,13 @@ import { Partner } from "../../models/Partner";
 import { Attendance } from "../../models/Attendance";
 import { CallLog } from "../../models/CallLog";
 import { PartnerTransaction } from "../../models/PartnerTransaction";
-
-function todayDateString(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { istDateString, istDayRange } from "../../common/utils/istDay";
+import { HttpError } from "../../common/utils/HttpError";
 
 export async function getDashboard(req: Request, res: Response) {
   const partnerId = req.actor!.id;
-  const today = todayDateString();
-  const startOfDay = new Date(`${today}T00:00:00.000Z`);
+  const today = istDateString();
+  const startOfDay = istDayRange(today).start;
 
   const attendance = await Attendance.findOne({ partnerId, date: today });
   const giftBonusAgg = await PartnerTransaction.aggregate([
@@ -41,9 +39,9 @@ export async function getDashboard(req: Request, res: Response) {
 
 export async function getPayoutSummary(req: Request, res: Response) {
   const partnerId = req.actor!.id;
-  const date = typeof req.query.date === "string" ? req.query.date : todayDateString();
-  const startOfDay = new Date(`${date}T00:00:00.000Z`);
-  const endOfDay = new Date(`${date}T23:59:59.999Z`);
+  const date = typeof req.query.date === "string" ? req.query.date : istDateString();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "date must be YYYY-MM-DD");
+  const { start: startOfDay, end: endOfDay } = istDayRange(date);
 
   const attendance = await Attendance.findOne({ partnerId, date });
   const giftBonusAgg = await PartnerTransaction.aggregate([

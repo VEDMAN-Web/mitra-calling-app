@@ -3,10 +3,7 @@ import { Partner } from "../../models/Partner";
 import { Attendance } from "../../models/Attendance";
 import { HttpError } from "../../common/utils/HttpError";
 import { PARTNER_FIXED_DAILY_PAY } from "../../config/gifts";
-
-function todayDateString(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { istDateString } from "../../common/utils/istDay";
 
 export async function setAvailability(req: Request, res: Response) {
   const { isOnline } = req.body as { isOnline?: boolean };
@@ -23,7 +20,7 @@ export async function setAvailability(req: Request, res: Response) {
 
   if (isOnline) {
     await Attendance.findOneAndUpdate(
-      { partnerId: partner._id, date: todayDateString() },
+      { partnerId: partner._id, date: istDateString() },
       { $setOnInsert: { fixedPayAmount: PARTNER_FIXED_DAILY_PAY, firstOnlineAt: new Date() } },
       { upsert: true }
     );
