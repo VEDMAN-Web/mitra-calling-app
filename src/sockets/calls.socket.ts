@@ -45,12 +45,12 @@ function startRingTimer(io: Server, callId: string, callerId: string, partnerId:
   ringTimers.set(callId, timer);
 }
 
-// Called on startup: no ring timers survive a restart, so old ringing calls are closed as missed.
+// Called on startup: no ring timers survive a restart, so every ringing call is closed as missed.
+// Otherwise a newer pending call would stay pending and block the partner as busy.
 export async function markStaleRingingCallsMissed(): Promise<void> {
   try {
-    const cutoff = new Date(Date.now() - RING_TIMEOUT_MS);
     await CallLog.updateMany(
-      { status: "pending", requestedAt: { $lt: cutoff } },
+      { status: "pending" },
       { $set: { status: "missed", endedAt: new Date() } }
     );
   } catch (err) {
