@@ -142,11 +142,21 @@ async function main(): Promise<void> {
     check("4. call to offline partner gives 'Partner is offline'", ack.error === "Partner is offline", JSON.stringify(ack.error ?? ""));
   });
 
+  // 3b: online over REST with no socket must still go offline after the grace period
+  await step("3b. online with no socket goes offline after grace", async () => {
+    await call("POST", "/partners/availability", offlinePartner.token, { isOnline: true });
+    await sleep(PRESENCE_GRACE_MS + 1500);
+    const me = await call("GET", "/partners/me", offlinePartner.token);
+    check("3b. online with no socket -> isOnline false after grace", me.body.partner?.isOnline === false, `isOnline=${me.body.partner?.isOnline}`);
+  });
+
   // 5
   await step("5. ring, then missed for both sides", async () => {
     partnerSocket = await connect(partner.token);
     user1Socket = await connect(user1.token);
     sockets.push(partnerSocket, user1Socket);
+    // Step 3 put her online with no socket, so the grace rule may have taken her offline. Online again, now with a socket.
+    await call("POST", "/partners/availability", partner.token, { isOnline: true });
     const incoming: unknown[] = [];
     const missedPartner: unknown[] = [];
     const missedUser: unknown[] = [];
@@ -184,6 +194,13 @@ async function main(): Promise<void> {
     check("6. partner gets call:ended connection_lost", ended?.reason === "connection_lost", JSON.stringify(ended ?? null));
     check("6. CallLog completed, durationSeconds >= 1", logged?.status === "completed" && logged.durationSeconds >= 1);
     check(
+      "6. billed up to the disconnect, not the grace window",
+      !!logged && logged.durationSeconds < CALL_RECONNECT_GRACE_MS / 1000 + 2,
+      `durationSeconds=${logged?.durationSeconds}`
+    );
+    const again = await emitAck(partnerSocket!, "call:end", { callId: ack.call?._id });
+    check("6. no double billing: second end refused", again.error === "Call has already ended", JSON.stringify(again.error ?? ""));
+    check(
       "6. user's diamondBalance went down",
       (after.body.diamondBalance ?? 0) < (before.body.diamondBalance ?? 0),
       `before=${before.body.diamondBalance} after=${after.body.diamondBalance}`
@@ -207,13 +224,19 @@ async function main(): Promise<void> {
     sockets.push(giftSocket);
     const popups: any[] = [];
     partnerSocket!.on("gift:received", (e) => popups.push(e));
+    const dashBefore = await call("GET", "/partners/dashboard", partner.token);
     const sent = await call("POST", `/discover/${partner.id}/gift`, giftUser.token, { giftId: "rose" });
     await sleep(500);
     const history = await call("GET", "/partners/gifts", partner.token);
     const item = history.body.transactions?.[0];
     const summary = await call("GET", "/partners/gifts/summary", partner.token);
+    const dashAfter = await call("GET", "/partners/dashboard", partner.token);
     check("8. partner receives gift:received", sent.status === 201 && popups.length === 1, `sent=${sent.status} popups=${popups.length}`);
+    check("8. gift:received and history show bonusInr 5 for a Rose", popups[0]?.bonusInr === 5 && item?.bonusInr === 5,
+      `popup=${popups[0]?.bonusInr} history=${item?.bonusInr}`);
     check("8. history shows Rose Gift and sender name", item?.label === "Rose Gift" && !!item?.from?.name, `label=${item?.label}`);
+    check("8. dashboard giftBonusToday rises by 5", dashAfter.body.giftBonusToday - dashBefore.body.giftBonusToday === 5,
+      `before=${dashBefore.body.giftBonusToday} after=${dashAfter.body.giftBonusToday}`);
     check("8. summary giftsCount >= 1", summary.body.giftsCount >= 1, `giftsCount=${summary.body.giftsCount}`);
   });
 
@@ -231,9 +254,9 @@ async function main(): Promise<void> {
   await step("10. payout shows fixed pay and gift bonus", async () => {
     const payout = await call("GET", "/partners/payout", partner.token);
     check(
-      "10. payout fixedPay 500 and gift bonus from step 8",
-      payout.body.fixedPay === 500 && payout.body.giftBonus >= 50,
-      `fixedPay=${payout.body.fixedPay} giftBonus=${payout.body.giftBonus}`
+      "10. payout in rupees: fixedPay 500, giftBonus 5, totalPayout 505",
+      payout.body.fixedPay === 500 && payout.body.giftBonus === 5 && payout.body.totalPayout === 505,
+      `fixedPay=${payout.body.fixedPay} giftBonus=${payout.body.giftBonus} totalPayout=${payout.body.totalPayout}`
     );
   });
 
