@@ -15,7 +15,17 @@
 | P3 Block and report | READY FOR REVIEW | 3a362e4 | Block (unique index), Report (reason enum, note max 500). Partner: blocks GET/POST/DELETE, reports POST. Admin: GET /admin/reports?status, POST /admin/reports/:id/resolve. Enforcement: call:start, message:send, sayHello (403), sendGift (403), partner chat list. Fake User endpoints untouched. e2e P3 PASS (9 checks) |
 | P4 OneSignal push | READY FOR REVIEW | b9c6f5a | sendPushToPartner with 5 s timeout, never throws, key never logged. Off when env unset (one startup log line). Push on call:incoming (high priority), every notifyPartner, offline chat messages. Unit check: body external_id = [partnerId], no key in logs, network error does not throw. ONESIGNAL_* placeholders in .env.example |
 | P5 Google login | READY FOR REVIEW | ac45451 | google-auth-library ^11.3.4 (same major as googleapis). POST /partners/auth/google. 503 when GOOGLE_PARTNER_CLIENT_IDS unset. Match by googleId, then email (saves googleId). Creates VIP partner. Invalid or unverified: 401. Email linked to another googleId: 401. setGoogleVerifierForTests seam. Unit check 5/5 |
-| P6 Finish | READY FOR REVIEW | (this commit) | npm run test:e2e 36/36. npm run test:unit 9/9. npm run build 0 errors. README: env names, socket events, OneSignal login requirement |
+| P6 Finish | READY FOR REVIEW | 57372be (v6 fixes: see below) | npm run test:e2e 36/36. npm run test:unit 9/9. npm run build 0 errors. README: env names, socket events, OneSignal login requirement |
+
+## Review v6 fixes
+1. Unhandled rejection: pushNewMessageIfPartnerOffline now wraps its body in try/catch and logs (same pattern as notifyPartner).
+   Every "void <asyncFn>(...)" in src/ checked, and each one catches its own errors:
+   - heartbeatOnce: each DB call in its own try/catch
+   - sendPushToPartner (2 call sites): body in try/catch, never throws
+   - partnerConnected, partnerDisconnected: try/catch around DB calls
+   - onActorLostConnection: whole body in try/catch
+   - pushNewMessageIfPartnerOffline: fixed in this round
+2. README: call:accepted and call:declined removed from the partner app event list (they go to the user only).
 
 ## Earlier phases
 - Phase 1 (T0 to T9): APPROVED by PM in review v3 (T3 unblocked and done, review round fixes applied). See git log.
@@ -39,7 +49,7 @@ PASS 4. call to offline partner gives 'Partner is offline' "Partner is offline"
 PASS 3b. online with no socket -> isOnline false after grace isOnline=false
 PASS 5. partner receives call:incoming
 PASS 5. both sides get call:missed and CallLog is missed partnerMissed=1 userMissed=1 logged=true
-PASS 6. partner gets call:ended connection_lost {"callId":"6b0d461f405cb7442cc3ddc8","durationSeconds":2,"reason":"connection_lost"}
+PASS 6. partner gets call:ended connection_lost {"callId":"6b0d5369f94a51a3bc27ba3f","durationSeconds":2,"reason":"connection_lost"}
 PASS 6. CallLog completed, durationSeconds >= 1
 PASS 6. billed up to the disconnect, not the grace window durationSeconds=2
 PASS 6. no double billing: second end refused "Call has already ended"
@@ -53,7 +63,7 @@ PASS 8. gift:received and history show bonusInr 5 for a Rose popup=5 history=5
 PASS 8. history shows Rose Gift and sender name label=Rose Gift
 PASS 8. dashboard giftBonusToday rises by 5 before=0 after=5
 PASS 8. summary giftsCount >= 1 giftsCount=1
-PASS 8. gift_received notification says +₹5 body=+₹5 from Guest explorer 1024
+PASS 8. gift_received notification says +₹5 body=+₹5 from Guest explorer 5166
 PASS P3. block returns blocked true status=200
 PASS P3. blocked user's call gives 'Partner is not available' "Partner is not available"
 PASS P3. partner chat list hides the blocked user
