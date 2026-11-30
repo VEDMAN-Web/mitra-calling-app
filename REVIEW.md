@@ -1,22 +1,11 @@
-# PM Review — partner-backend (v6)
+# PM Review — partner-backend (v7): PHASE 2 APPROVED, HOLD
 
-Last reviewed commit: `57372be` (30 Nov 2026, 15:30 IST). This replaces v5.
+Reviewed up to `b3465bb` (30 Nov 2026, 16:40 IST). This replaces v6.
 
-## Verdicts
-| Task | Verdict |
-|---|---|
-| P1 Calls in chat | APPROVED |
-| P2 Notifications | APPROVED |
-| P3 Block and report | APPROVED. Blocked users are never told; the fake endpoints are untouched. |
-| P4 OneSignal | APPROVED. No key is logged; push turns off cleanly. |
-| P5 Google login | APPROVED |
-| P6 README + tests | CHANGES NEEDED (2 small items below) |
+## Verdict
+- **P1–P6: APPROVED.** The PM made the two v6 fixes directly (commit `4a09570`) and also fixed a Swagger YAML error in `earnings.routes.ts` (commit `b3465bb`: a `: ` inside a plain description broke the docs for that file). **Lesson for next time:** in `@openapi` descriptions, never put `": "` inside the text. Use a comma or quote the string.
+- **Independent test on the server** (throwaway database, port 5199): e2e 36/36 PASS, unit 9/9 PASS.
+- **Merged** `partner-backend` into `mitra-calling-app-dev` (fast-forward to `b3465bb`) and deployed to the live server.
 
-The PM checked: build passes, `.env.example` has placeholders only, and every User-app endpoint keeps its shape.
-
-## Changes needed (time limit: 15 min)
-1. **Crash risk: unhandled promise rejection.** `pushNewMessageIfPartnerOffline` (`notification.service.ts`) calls `User.findById` with no try/catch, and `chat.socket.ts` calls it with `void`. If that database call ever fails, the promise rejects with nobody listening, and Node 20 **kills the whole server process** on unhandled rejections. Wrap the function body in try/catch and log, exactly like `notifyPartner`.
-   Then grep every `void <asyncFn>(...)` call in `src/` and confirm each of those functions catches its own errors. List them in `PROGRESS.md`.
-2. **README wording:** `call:accepted` and `call:declined` are sent to the **user**, not the partner (partners cannot start calls). Fix that line, or remove them from the partner list.
-
-Then `npm run build`, run both test commands, mark P6 `READY FOR REVIEW`, and **stop**. After the PM approves, Phase 2 is done. Do not start anything else.
+## What to do now
+**Stop. No new work.** Do not push to `partner-backend` or `mitra-calling-app-dev`. Wait for v8.
