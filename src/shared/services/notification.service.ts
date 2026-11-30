@@ -34,17 +34,22 @@ export async function notifyPartner(
 }
 
 // Push for a new chat message, only when the partner has no open socket to receive it live.
+// Never throws: it is called fire-and-forget, and an unhandled rejection would stop the server.
 export async function pushNewMessageIfPartnerOffline(
   partnerId: string,
   userId: string,
   conversationId: string,
   text: string
 ): Promise<void> {
-  if (isConnected("partner", partnerId)) return;
-  const user = await User.findById(userId).select("name");
-  await sendPushToPartner(partnerId, {
-    title: user?.name ?? "New message",
-    body: text.slice(0, 80),
-    data: { type: "message", conversationId },
-  });
+  try {
+    if (isConnected("partner", partnerId)) return;
+    const user = await User.findById(userId).select("name");
+    await sendPushToPartner(partnerId, {
+      title: user?.name ?? "New message",
+      body: text.slice(0, 80),
+      data: { type: "message", conversationId },
+    });
+  } catch (err) {
+    console.error(`Notifications: failed to push new message to partner ${partnerId}`, err);
+  }
 }

@@ -145,7 +145,7 @@ The partner app connects to Socket.io with its JWT and must handle these events:
 - `call:incoming` — a user is calling (ring)
 - `call:missed` — a ring ended without an answer
 - `call:ended` — the call is over; includes `reason` (`hangup`, `connection_lost`, `out_of_diamonds`, `server_restart`)
-- `call:accepted`, `call:declined` — outcomes of calls the partner made or the user answered
+- (`call:accepted` and `call:declined` go to the user app only; partners cannot start calls)
 - `gift:received` — live gift popup (includes `bonusInr`)
 - `notification:new` — a new item for the bell (verification result, missed call, gift)
 - `message:new` — new chat message or call summary in a conversation
