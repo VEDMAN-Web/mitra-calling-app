@@ -1,10 +1,11 @@
 import { Server, Socket } from "socket.io";
 import { Types } from "mongoose";
-import { CallLog } from "../models/CallLog";
+import { CallLog, CallStatus } from "../models/CallLog";
 import { User } from "../models/User";
 import { Partner } from "../models/Partner";
 import { Transaction } from "../models/Transaction";
 import { DIAMONDS_PER_MINUTE_CALL } from "../config/diamondPackages";
+import { RING_TIMEOUT_MS } from "../config/presence";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
 import { generateAgoraToken, uidFromId } from "../common/utils/agora";
@@ -12,6 +13,64 @@ import { room } from "./rooms";
 
 type Actor = { id: string; role: ActorRole };
 type Ack = (response: Record<string, unknown>) => void;
+
+// NOTE: ring timers live in process memory. Assumes one backend process (PM2 single instance).
+const ringTimers = new Map<string, NodeJS.Timeout>();
+const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
+
+function clearRingTimer(callId: string): void {
+  const timer = ringTimers.get(callId);
+  if (timer) {
+    clearTimeout(timer);
+    ringTimers.delete(callId);
+  }
+}
+
+function startRingTimer(io: Server, callId: string, callerId: string, partnerId: string): void {
+  const timer = setTimeout(async () => {
+    ringTimers.delete(callId);
+    try {
+      const missed = await CallLog.findOneAndUpdate(
+        { _id: callId, status: "pending" },
+        { $set: { status: "missed", endedAt: new Date() } },
+        { new: true }
+      );
+      if (!missed) return;
+      io.to(room("user", callerId)).emit("call:missed", { callId });
+      io.to(room("partner", partnerId)).emit("call:missed", { callId });
+    } catch (err) {
+      console.error(`Calls: failed to mark call ${callId} as missed`, err);
+    }
+  }, RING_TIMEOUT_MS);
+  ringTimers.set(callId, timer);
+}
+
+// Called on startup: no ring timers survive a restart, so old ringing calls are closed as missed.
+export async function markStaleRingingCallsMissed(): Promise<void> {
+  try {
+    const cutoff = new Date(Date.now() - RING_TIMEOUT_MS);
+    await CallLog.updateMany(
+      { status: "pending", requestedAt: { $lt: cutoff } },
+      { $set: { status: "missed", endedAt: new Date() } }
+    );
+  } catch (err) {
+    console.error("Calls: startup sweep for ringing calls failed", err);
+  }
+}
+
+async function assertPartnerCallable(
+  partner: { _id: Types.ObjectId; verificationStatus: string; isOnline: boolean },
+  callerId: Types.ObjectId
+): Promise<void> {
+  if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
+  if (!partner.isOnline) throw new HttpError(409, "Partner is offline");
+  if (await CallLog.exists({ partnerId: partner._id, status: { $in: ACTIVE_CALL_STATUSES } })) {
+    throw new HttpError(409, "Partner is busy");
+  }
+  if (await CallLog.exists({ callerId, status: { $in: ACTIVE_CALL_STATUSES } })) {
+    throw new HttpError(409, "You are already in a call");
+  }
+}
 
 export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
   socket.on("call:start", async (payload: { partnerId?: string }, ack?: Ack) => {
@@ -29,6 +88,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       if (caller.diamondBalance < DIAMONDS_PER_MINUTE_CALL) {
         throw new HttpError(402, "Insufficient diamond balance to start a call");
       }
+      await assertPartnerCallable(partner, caller._id);
 
       const call = await CallLog.create({
         callerId: caller._id,
@@ -46,6 +106,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         channel,
         caller: { id: caller._id, name: caller.name, avatarUrl: caller.avatarUrl },
       });
+      startRingTimer(io, channel, String(caller._id), String(partner._id));
 
       ack?.({ call, channel, token: callerToken });
     } catch (err) {
@@ -64,6 +125,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       if (!call) throw new HttpError(404, "Call not found");
       if (String(call.partnerId) !== actor.id) throw new HttpError(403, "Not the callee of this call");
       if (call.status !== "pending") throw new HttpError(400, "Call is not pending");
+      clearRingTimer(String(call._id));
 
       if (accept) {
         call.status = "ongoing";
@@ -97,6 +159,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       const isCaller = actor.role === "user" && String(call.callerId) === actor.id;
       const isPartner = actor.role === "partner" && String(call.partnerId) === actor.id;
       if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
+      clearRingTimer(String(call._id));
 
       if (call.status === "completed" || call.status === "declined") {
         throw new HttpError(400, "Call has already ended");

@@ -15,6 +15,10 @@ router.use(requirePartnerAuth);
  *     tags: [Partner Calls]
  *     parameters:
  *       - in: query
+ *         name: status
+ *         schema: { type: string, enum: [pending, ongoing, declined, completed, missed] }
+ *         description: Only return calls with this status (used for the Calls filter)
+ *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
  *       - in: query
@@ -23,6 +27,8 @@ router.use(requirePartnerAuth);
  *     responses:
  *       200:
  *         description: Page of past calls
+ *       400:
+ *         description: status is not one of the allowed values
  */
 router.get("/calls/history", asyncHandler(listCallHistory));
 
