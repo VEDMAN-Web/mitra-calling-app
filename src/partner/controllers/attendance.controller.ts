@@ -1,9 +1,7 @@
 import { Request, Response } from "express";
 import { Partner } from "../../models/Partner";
-import { Attendance } from "../../models/Attendance";
 import { HttpError } from "../../common/utils/HttpError";
-import { PARTNER_FIXED_DAILY_PAY } from "../../config/gifts";
-import { istDateString } from "../../common/utils/istDay";
+import { goOnline, goOffline } from "../../shared/services/presence.service";
 
 export async function setAvailability(req: Request, res: Response) {
   const { isOnline } = req.body as { isOnline?: boolean };
@@ -15,16 +13,11 @@ export async function setAvailability(req: Request, res: Response) {
     throw new HttpError(403, "Partner is not approved yet");
   }
 
-  partner.isOnline = isOnline;
-  await partner.save();
-
   if (isOnline) {
-    await Attendance.findOneAndUpdate(
-      { partnerId: partner._id, date: istDateString() },
-      { $setOnInsert: { fixedPayAmount: PARTNER_FIXED_DAILY_PAY, firstOnlineAt: new Date() } },
-      { upsert: true }
-    );
+    await goOnline(String(partner._id));
+  } else {
+    await goOffline(String(partner._id));
   }
 
-  res.json({ isOnline: partner.isOnline });
+  res.json({ isOnline });
 }

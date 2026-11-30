@@ -5,6 +5,7 @@ import { Attendance } from "../../models/Attendance";
 import { CallLog } from "../../models/CallLog";
 import { PartnerTransaction } from "../../models/PartnerTransaction";
 import { istDateString, istDayRange } from "../../common/utils/istDay";
+import { onlineSecondsToday } from "../../shared/services/presence.service";
 import { HttpError } from "../../common/utils/HttpError";
 
 export async function getDashboard(req: Request, res: Response) {
@@ -34,6 +35,7 @@ export async function getDashboard(req: Request, res: Response) {
     callsCompleted,
     totalTalkSeconds,
     avgCallDurationSeconds,
+    onlineSecondsToday: await onlineSecondsToday(partnerId),
   });
 }
 

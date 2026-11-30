@@ -11,6 +11,7 @@ import adminSwaggerSpec from "./admin/swagger/admin.swagger";
 import { errorHandler, notFoundHandler } from "./common/middleware/errorHandler";
 import { initChatSocket } from "./sockets/chat.socket";
 import { UPLOADS_ROOT } from "./config/upload";
+import { sweepOnStartup } from "./shared/services/presence.service";
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -34,6 +35,7 @@ const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/mitra_calling_app";
 
 connectDB(MONGODB_URI)
+  .then(() => sweepOnStartup())
   .then(() => {
     httpServer.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);

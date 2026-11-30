@@ -1,0 +1,112 @@
+// NOTE: offline grace timers live in process memory. Assumes one backend process (PM2 single instance).
+import { Partner } from "../../models/Partner";
+import { Attendance } from "../../models/Attendance";
+import { PARTNER_FIXED_DAILY_PAY } from "../../config/gifts";
+import { PRESENCE_GRACE_MS } from "../../config/presence";
+import { istDateString, istDayRange } from "../../common/utils/istDay";
+import { isConnected } from "../../sockets/connections";
+
+const offlineTimers = new Map<string, NodeJS.Timeout>();
+
+function clearOfflineTimer(partnerId: string): void {
+  const timer = offlineTimers.get(partnerId);
+  if (timer) {
+    clearTimeout(timer);
+    offlineTimers.delete(partnerId);
+  }
+}
+
+function secondsBetween(from: Date, to: Date): number {
+  return Math.max(0, Math.round((to.getTime() - from.getTime()) / 1000));
+}
+
+export async function goOnline(partnerId: string): Promise<void> {
+  const now = new Date();
+  await Partner.updateOne({ _id: partnerId }, { $set: { isOnline: true } });
+  await Partner.updateOne({ _id: partnerId, onlineSince: null }, { $set: { onlineSince: now } });
+  await Attendance.findOneAndUpdate(
+    { partnerId, date: istDateString(now) },
+    { $setOnInsert: { fixedPayAmount: PARTNER_FIXED_DAILY_PAY, firstOnlineAt: now } },
+    { upsert: true }
+  );
+}
+
+export async function goOffline(partnerId: string, at: Date = new Date()): Promise<void> {
+  clearOfflineTimer(partnerId);
+  const partner = await Partner.findById(partnerId).select("onlineSince");
+  if (partner?.onlineSince) {
+    await Attendance.findOneAndUpdate(
+      { partnerId, date: istDateString(partner.onlineSince) },
+      {
+        $inc: { onlineSeconds: secondsBetween(partner.onlineSince, at) },
+        $setOnInsert: { fixedPayAmount: PARTNER_FIXED_DAILY_PAY, firstOnlineAt: partner.onlineSince },
+      },
+      { upsert: true }
+    );
+  }
+  await Partner.updateOne({ _id: partnerId }, { $set: { isOnline: false }, $unset: { onlineSince: 1 } });
+}
+
+function scheduleOffline(partnerId: string, disconnectedAt: Date): void {
+  clearOfflineTimer(partnerId);
+  const timer = setTimeout(async () => {
+    offlineTimers.delete(partnerId);
+    try {
+      if (isConnected("partner", partnerId)) return;
+      const partner = await Partner.findById(partnerId).select("isOnline");
+      if (partner?.isOnline) await goOffline(partnerId, disconnectedAt);
+    } catch (err) {
+      console.error(`Presence: failed to switch partner ${partnerId} offline`, err);
+    }
+  }, PRESENCE_GRACE_MS);
+  offlineTimers.set(partnerId, timer);
+}
+
+export async function partnerConnected(partnerId: string): Promise<void> {
+  clearOfflineTimer(partnerId);
+  try {
+    await Partner.updateOne({ _id: partnerId }, { $set: { lastSeenAt: new Date() } });
+  } catch (err) {
+    console.error(`Presence: failed to record connect for partner ${partnerId}`, err);
+  }
+}
+
+export async function partnerDisconnected(partnerId: string): Promise<void> {
+  if (isConnected("partner", partnerId)) return;
+  const disconnectedAt = new Date();
+  try {
+    const partner = await Partner.findById(partnerId).select("isOnline");
+    await Partner.updateOne({ _id: partnerId }, { $set: { lastSeenAt: disconnectedAt } });
+    if (partner?.isOnline) scheduleOffline(partnerId, disconnectedAt);
+  } catch (err) {
+    console.error(`Presence: failed to handle disconnect for partner ${partnerId}`, err);
+  }
+}
+
+// After a restart nobody is connected yet, so every partner still marked online gets the grace timer.
+export async function sweepOnStartup(): Promise<void> {
+  try {
+    const now = new Date();
+    const onlinePartners = await Partner.find({ isOnline: true }).select("_id");
+    for (const partner of onlinePartners) {
+      scheduleOffline(String(partner._id), now);
+    }
+  } catch (err) {
+    console.error("Presence: startup sweep failed", err);
+  }
+}
+
+// Online seconds for today (IST): finished sessions plus the running session, if any.
+export async function onlineSecondsToday(partnerId: string, now: Date = new Date()): Promise<number> {
+  const today = istDateString(now);
+  const attendance = await Attendance.findOne({ partnerId, date: today }).select("onlineSeconds");
+  let total = attendance?.onlineSeconds ?? 0;
+
+  const partner = await Partner.findById(partnerId).select("isOnline onlineSince");
+  if (partner?.isOnline && partner.onlineSince) {
+    const dayStart = istDayRange(today).start;
+    const from = partner.onlineSince > dayStart ? partner.onlineSince : dayStart;
+    total += secondsBetween(from, now);
+  }
+  return total;
+}

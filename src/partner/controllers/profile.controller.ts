@@ -3,12 +3,13 @@ import fs from "fs";
 import { Partner, IdDocumentType } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
+import { onlineSecondsToday } from "../../shared/services/presence.service";
 import { uploadPreviewVideo as uploadPreviewVideoToDrive, deleteDriveFile, extractDriveFileId } from "../../common/utils/googleDrive";
 
 export async function getMe(req: Request, res: Response) {
   const partner = await Partner.findById(req.actor!.id);
   if (!partner) throw new HttpError(404, "Partner not found");
-  res.json({ partner });
+  res.json({ partner, onlineSecondsToday: await onlineSecondsToday(String(partner._id)) });
 }
 
 export async function updateMe(req: Request, res: Response) {

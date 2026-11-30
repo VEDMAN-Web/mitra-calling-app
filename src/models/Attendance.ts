@@ -5,6 +5,7 @@ export interface IAttendance extends Document {
   date: string; // YYYY-MM-DD
   fixedPayAmount: number;
   firstOnlineAt: Date;
+  onlineSeconds: number;
 }
 
 const attendanceSchema = new Schema<IAttendance>({
@@ -12,6 +13,7 @@ const attendanceSchema = new Schema<IAttendance>({
   date: { type: String, required: true },
   fixedPayAmount: { type: Number, required: true },
   firstOnlineAt: { type: Date, required: true, default: Date.now },
+  onlineSeconds: { type: Number, required: true, default: 0 },
 });
 
 attendanceSchema.index({ partnerId: 1, date: 1 }, { unique: true });

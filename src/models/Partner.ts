@@ -25,6 +25,8 @@ export interface IPartner extends Document {
   };
   selfieImageUrl?: string;
   rejectionReason?: string;
+  onlineSince?: Date;
+  lastSeenAt?: Date;
   createdAt: Date;
 }
 
@@ -67,6 +69,8 @@ const partnerSchema = new Schema<IPartner>(
     },
     selfieImageUrl: { type: String },
     rejectionReason: { type: String },
+    onlineSince: { type: Date },
+    lastSeenAt: { type: Date },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );
