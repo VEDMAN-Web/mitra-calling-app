@@ -1,0 +1,50 @@
+import 'package:flutter/material.dart';
+
+import '../constants/app_dimensions.dart';
+import '../constants/app_typography.dart';
+
+class OutlinePillButton extends StatelessWidget {
+  const OutlinePillButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.borderRadius,
+  });
+
+  /// Shared height of the login buttons.
+  static const double height = 46;
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  /// Corner radius; defaults to the full pill shape.
+  final double? borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(
+      borderRadius ?? AppDimensions.radiusPill,
+    );
+    return Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: radius,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.6)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onPressed,
+          child: Center(
+            child: Text(
+              label,
+              style: AppTypography.button.copyWith(fontSize: 14),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

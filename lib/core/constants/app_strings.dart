@@ -1,0 +1,182 @@
+class AppStrings {
+  AppStrings._();
+
+  static const String appName = 'mitra';
+  static const String loginAppName = 'MITRA';
+  static const String quickLogin = 'Quick Login';
+  static const String termsCheckbox = 'I agree to the Terms & Conditions';
+  static const String agreeTitle =
+      'Please read and agree to the following terms';
+  static const String userAgreement = 'User agreement';
+  static const String privacyPolicy = 'Privacy Policy';
+  static const String and = 'and';
+  static const String agreeAndContinue = 'Agree and continue';
+  static const String moreLoginOptions = 'More login options';
+  static const String consentNote = '18+ · Respect and consent first';
+
+  static const String permissionsTitle = 'Permissions needed';
+  static const String continueLabel = 'Continue';
+  static const String notNow = 'Not now';
+
+  static const String sayHello = 'Say hello';
+  static const String tabExclusive = 'Exclusive';
+  static const String tabVip = 'VIP';
+  static const String incomingCall = 'Incoming call';
+  static const String callAccept = 'Accept';
+  static const String callDecline = 'Decline';
+  static const String videoCallLabel = 'Mitra video call';
+  static const String videoCallConnecting = 'Connecting…';
+  static const String videoCallVideoUnavailable =
+      "Partner's video is unavailable";
+  static const String videoCallCameraOff = 'Camera off';
+  static const String callMute = 'Mute';
+  static const String callUnmute = 'Unmute';
+  static const String callSpeaker = 'Speaker';
+  static const String callFlip = 'Flip';
+  static const String callEnd = 'End';
+  static const String callMicUnavailable = "Couldn't turn on the microphone";
+  static const String buyDiamondsTitle = 'Buy Diamonds';
+  static const String vipAccessTitle = 'Get VIP Access';
+  static const String vipAccessSubtitle =
+      "You've completed all the requirements and now have VIP access.";
+  static const String vipAccessStockTitle = 'Diamond Stock Purchased';
+  static const String vipAccessStockText = "You've bought 75K stock.";
+  static const String vipAccessDaysTitle = 'Used App for 4 Days Straight';
+  static const String vipAccessDaysText =
+      "You've used the app for 4 consecutive days.";
+  static const String vipAccessButton = 'Access VIP Now';
+  static const String buyDiamondsSubtitle =
+      'Get diamonds to make video calls, chat and unlock premium features.';
+  static const String buyDiamondsUnit = 'Diamonds';
+  static const String buyDiamondsBestValue = 'Best value';
+  static const String buyDiamondsOffSuffix = '% Off';
+  static const String buyDiamondsContinue = 'Continue';
+
+  // "Diamonds ran out" dialog (after the free video call).
+  static const String diamondsRanOutTitle = 'Your Diamonds Ran Out!';
+  static const String diamondsRanOutSubtitle =
+      "Your call is paused. Choose how you'd like to continue.";
+  static const String diamondsRanOutBuy = 'Buy Diamonds & Continue';
+  static const String diamondsRanOutBuyHint =
+      'Recharge to keep chatting without trouble.';
+  static const String diamondsRanOutAd = 'Watch Ad to Continue';
+  static const String diamondsRanOutAdHint = 'Get 1 extra minute of call time';
+  static const String diamondsRanOutFree = 'FREE';
+  static const String diamondsRanOutLater = 'Talk Tomorrow';
+  static const String diamondsRanOutLaterHint =
+      'End this call and come back later.';
+
+  // "The Host is Busy" dialog (the partner has no video to play).
+  static const String hostBusyTitle = 'The Host is Busy';
+  static const String hostBusySubtitle =
+      "The host is currently on another call.\nHere's how you can connect.";
+  static const String hostBusyGet = 'Get This Host';
+  static const String hostBusyGetHint =
+      'Use 1,000 diamonds to request access to this host.';
+  static const String hostBusyPrice = '1,000';
+  static const String hostBusyUseDiamonds = 'Use Diamonds';
+  static const String hostBusyOther = 'Choose another Host';
+  static const String hostBusyOtherHint =
+      'Explore other hosts who are available now.';
+  static const String vipBadge = 'VIP';
+  static String favoriteAdded(String name) => 'Added $name to favorites';
+  static String favoriteRemoved(String name) => 'Removed $name from favorites';
+  static const String noProfiles = 'No profiles yet';
+  static const String noProfilesHint = 'Pull down to refresh';
+  static const String noPacks = 'No coin packs available';
+  static const String noPacksHint = 'Please check back soon';
+  static const String tapToRetry = 'Tap to retry';
+  static const String purchaseTitle = 'Get more diamonds';
+  static const String purchaseBalance = 'diamonds';
+  static const String bestValueBadge = 'BEST VALUE';
+  static const String maybeLater = 'Maybe later';
+  static const String retry = 'Retry';
+
+  // Exit App dialog (back pressed on Home).
+  static const String exitAppMessage = 'Are you sure you want to exit the app?';
+  static const String exitAppYes = 'Yes';
+  static const String exitAppNo = 'No';
+
+  /// Message on Profile Details could not find the chat (network/API).
+  static const String chatOpenFailed =
+      'Could not open the chat. Please try again.';
+  static const String videoUnavailable = 'Video unavailable';
+  static const String loadMoreFailed = "Couldn't load more. Tap to retry";
+
+  static const String online = 'Online';
+  static const String offline = 'Offline';
+  static const String message = 'Message';
+  static const String callMe = 'Call Me';
+  static const String callAvailability = 'Available for a call';
+  static const String languages = 'Languages';
+  static const String aboutMe = 'About Me';
+  static const String minutesUnit = 'minutes';
+  static const String forLabel = 'for';
+  static const String diamonds = 'diamonds';
+
+  static const String messagesTitle = 'Messages 💌';
+  static const String messagesSubtitle = 'Good conversations begin here';
+  static const String sampleChats = 'Sample chat conversations only';
+  static const String noChats = 'No chats yet';
+  static const String noChatsHint = 'Pull down to refresh';
+  static const String noMessages = 'No messages yet';
+  static const String noMessagesHint = 'Your calls and messages appear here';
+  static const String callRejected = 'Rejected';
+  static const String callMissed = 'Missed';
+  static const String callVideo = 'Video call';
+  static const String unlockChat = 'Unlock Chat';
+  static String unlockChatHint(String name) =>
+      'Unlock private chat to message $name anytime';
+  static const String chatCallRate = '2,100 / Min';
+
+  static const String walletTitle = 'My wallet ✨';
+  static const String walletSubtitle = 'Make every connection count';
+  static const String balanceLabel = 'Available coin balance';
+  static const String balanceHint = 'Coins can unlock premium video calls';
+  static const String getMoreCoins = 'Get more coins';
+  static const String demoPurchases = 'Demo purchases only';
+  static const String myWalletTitle = 'My Wallet';
+  static const String yourDiamonds = 'Your Diamonds';
+  static const String diamondsBalanceHint =
+      'Use diamonds for video calls, chats and unlock premium features.';
+  static const String chooseDiamondPack = 'Choose a Diamond Pack';
+  static const String noDiamondPacks = 'No diamond packs available';
+  static String percentOff(int percent) => '$percent% Off';
+  static const String pricingNote =
+      'Indicative product pricing: video calling 20 coins/min, text chat free. '
+      'Tapping a price adds demo coins only; no money is charged.';
+
+  static const String profileTitle = 'My space ✨';
+  static const String profileSubtitle = 'Your account, your comfort';
+  static const String guestName = 'Guest explorer';
+  static const String guestMeta = 'Demo account • Age 18+';
+  static const String guestBadge = 'Guest account';
+  static const String memberBadge = 'Member';
+  static const String coinBalanceLabel = 'Coin balance';
+  static const String favoritesLabel = 'Favorites';
+  static const String accountDetails = 'Account details';
+  static const String userIdLabel = 'User ID';
+  static const String accountTypeLabel = 'Account type';
+  static const String memberSinceLabel = 'Member since';
+  static const String idCopied = 'User ID copied';
+  static const String noFavorites = 'No favorites yet';
+  static const String noFavoritesHint =
+      'Tap the heart on a profile in Discover to save it here.';
+  static const String profileLoadFailed = "Couldn't load your account";
+  static const String editProfileTitle = 'Edit profile';
+  static const String saveChanges = 'Save changes';
+  static const String changePhoto = 'Tap to choose a photo from your gallery';
+  static const String nameLabel = 'Name';
+  static const String ageLabel = 'Age (optional)';
+  static const String nameRequired = 'Please enter your name';
+  static const String nameTooLong = 'Name can be up to 40 characters';
+  static const String ageInvalid = 'Enter an age between 18 and 99';
+  static const String profileUpdated = 'Profile updated';
+  static const String ageShort = 'Age';
+  static const String favoritesTitle = 'My favorites';
+  static const String favoritesLoadFailed = "Couldn't load your favorites";
+  static const String partnerDetailsLoadFailed = "Couldn't load this profile";
+  static const String viewFavorites = 'View all';
+  static const String profileFootnote =
+      'Mitra © UI concept • Interactions are simulations';
+}

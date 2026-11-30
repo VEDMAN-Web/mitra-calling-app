@@ -1,0 +1,106 @@
+import 'package:equatable/equatable.dart';
+
+import '../../core/network/api_exception.dart';
+
+/// Kind of one chat message.
+enum ChatMessageType { text, call }
+
+/// One message of `GET /api/chats/{id}/messages`:
+/// `{_id, senderRole, type, text?, call?: {status, durationSeconds?},
+/// createdAt}`.
+class ChatMessage extends Equatable {
+  const ChatMessage({
+    required this.id,
+    required this.type,
+    required this.fromMe,
+    this.text = '',
+    this.callStatus = '',
+    this.callSeconds,
+    this.createdAt,
+  });
+
+  final String id;
+  final ChatMessageType type;
+
+  /// Sent by this user (`senderRole: user`), shown on the right.
+  final bool fromMe;
+  final String text;
+
+  /// Call messages: `answered`, `declined`, `missed`, ...
+  final String callStatus;
+  final int? callSeconds;
+  final DateTime? createdAt;
+
+  bool get isAnsweredCall => callStatus == 'answered';
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final call = json['call'];
+    final c = call is Map ? call : const {};
+    final seconds = c['durationSeconds'];
+    final type = '${json['type'] ?? ''}' == 'call' || call is Map
+        ? ChatMessageType.call
+        : ChatMessageType.text;
+    return ChatMessage(
+      id: '${json['_id'] ?? json['id'] ?? ''}',
+      type: type,
+      fromMe: '${json['senderRole'] ?? 'user'}' == 'user',
+      text: '${json['text'] ?? ''}',
+      callStatus: '${c['status'] ?? ''}'.toLowerCase(),
+      callSeconds: seconds is num ? seconds.toInt() : int.tryParse('$seconds'),
+      createdAt: DateTime.tryParse('${json['createdAt'] ?? ''}')?.toLocal(),
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    id,
+    type,
+    fromMe,
+    text,
+    callStatus,
+    callSeconds,
+    createdAt,
+  ];
+}
+
+/// Body of `GET /api/chats/{id}/messages?page=&limit=`:
+/// `{page, limit, messages: [...]}` (oldest first within the page).
+class ChatMessagesResponse extends Equatable {
+  const ChatMessagesResponse({
+    required this.page,
+    required this.limit,
+    required this.messages,
+  });
+
+  final int page;
+  final int limit;
+  final List<ChatMessage> messages;
+
+  /// No total is sent: a full page means older messages may exist.
+  bool get hasMore => limit > 0 && messages.length >= limit;
+
+  factory ChatMessagesResponse.fromJson(Object? json) {
+    if (json is! Map) {
+      throw const ApiException(
+        'Unexpected server response.',
+        type: ApiErrorType.parsing,
+      );
+    }
+    int toInt(Object? v, int fallback) =>
+        v is num ? v.toInt() : int.tryParse('$v') ?? fallback;
+    final list = json['messages'];
+    return ChatMessagesResponse(
+      page: toInt(json['page'], 1),
+      limit: toInt(json['limit'], 0),
+      messages: [
+        if (list is List)
+          for (final item in list)
+            if (item is Map)
+              ChatMessage.fromJson(Map<String, dynamic>.from(item)),
+      ],
+    );
+  }
+
+  @override
+  List<Object?> get props => [page, limit, messages];
+}

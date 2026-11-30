@@ -1,0 +1,610 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/constants/app_colors.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/constants/app_dimensions.dart';
+import '../../../core/constants/app_strings.dart';
+import '../../../core/constants/app_typography.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/network_image_fallback.dart';
+import '../../../core/widgets/coin_icon.dart';
+import '../../../core/widgets/fade_slide_in.dart';
+import '../../../core/widgets/pressable_scale.dart';
+import '../../../core/widgets/primary_button.dart';
+import '../../../core/widgets/screen_header.dart';
+import '../../../core/widgets/shimmer.dart';
+import '../../../data/models/guest_user_model.dart';
+import '../../../data/models/profile_menu_item.dart';
+import '../../discover/bloc/discover_bloc.dart';
+import '../../home/bloc/home_bloc.dart';
+import '../bloc/profile_bloc.dart';
+
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({super.key});
+
+  Future<void> _openEdit(BuildContext context) async {
+    final bloc = context.read<ProfileBloc>();
+    final user = bloc.state.user;
+    if (user == null) return;
+    final updated = await Navigator.of(context)
+        .pushNamed<GuestUserModel>(AppRoutes.editProfile, arguments: user);
+    if (updated == null || !context.mounted) return;
+    // Show the saved data at once, then re-fetch the latest from the API.
+    bloc
+      ..add(ProfileUserUpdated(updated))
+      ..add(const ProfileLoaded(silent: true));
+    AppToast.show(
+      context,
+      message: AppStrings.profileUpdated,
+      icon: Icons.check_circle_rounded,
+      iconColor: AppColors.onlineText,
+      iconBackground: const Color(0xFFE3F7EB),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Fetch the latest profile each time this tab is opened.
+    return BlocListener<HomeBloc, HomeState>(
+      listenWhen: (a, b) => a.tabIndex != b.tabIndex && b.tabIndex == 3,
+      listener: (context, _) =>
+          context.read<ProfileBloc>().add(const ProfileLoaded(silent: true)),
+      child: _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const ScreenHeader(
+              title: AppStrings.profileTitle,
+              subtitle: AppStrings.profileSubtitle,
+            ),
+            const SizedBox(height: AppDimensions.xxl),
+            BlocBuilder<ProfileBloc, ProfileState>(
+              buildWhen: (a, b) =>
+                  a.status != b.status ||
+                  a.user != b.user ||
+                  a.totalFavorites != b.totalFavorites ||
+                  a.errorMessage != b.errorMessage,
+              builder: (context, state) => switch (state.status) {
+                ProfileStatus.loading => const _AccountSkeleton(),
+                ProfileStatus.failure => _AccountError(
+                  message: state.errorMessage ?? '',
+                  onRetry: () =>
+                      context.read<ProfileBloc>().add(const ProfileLoaded()),
+                ),
+                ProfileStatus.success => _AccountSection(
+                  user: state.user!,
+                  totalFavorites: state.totalFavorites,
+                ),
+              },
+            ),
+            const SizedBox(height: AppDimensions.xxl),
+            BlocBuilder<ProfileBloc, ProfileState>(
+              builder: (context, state) => Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppDimensions.pagePadding,
+                ),
+                child: Column(
+                  children: [
+                    for (final (i, item) in state.menuItems.indexed)
+                      FadeSlideIn(
+                        delay: Duration(milliseconds: 100 + i * 70),
+                        child: _MenuTile(
+                          item: item,
+                          onTap: () {
+                            if (item.type == ProfileMenuType.coinsPayments) {
+                              context.read<HomeBloc>().add(
+                                const HomeTabChanged(2),
+                              );
+                            } else if (item.type ==
+                                ProfileMenuType.editProfile) {
+                              _openEdit(context);
+                            }
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppDimensions.lg),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _openFavorites(BuildContext context) async {
+  final profileBloc = context.read<ProfileBloc>();
+  final discoverBloc = context.read<DiscoverBloc>();
+  final changes = await Navigator.of(context)
+      .pushNamed<Map<String, bool>>(AppRoutes.favorites);
+  // Keep the Discover hearts in sync and refresh the count.
+  changes?.forEach((id, isFavorited) {
+    discoverBloc.add(FavoriteSynced(id, isFavorited));
+  });
+  profileBloc.add(const ProfileLoaded(silent: true));
+}
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _formatDate(DateTime? d) {
+  if (d == null) return '—';
+  final l = d.toLocal();
+  return '${l.day} ${_months[l.month - 1]} ${l.year}';
+}
+
+BoxDecoration _cardDecoration() => BoxDecoration(
+  color: AppColors.surface,
+  borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
+  border: Border.all(color: AppColors.border),
+  boxShadow: [
+    BoxShadow(
+      color: AppColors.purpleMid.withValues(alpha: 0.06),
+      blurRadius: 14,
+      offset: const Offset(0, 5),
+    ),
+  ],
+);
+
+/// The account from `GET /api/users/me`, as cards.
+class _AccountSection extends StatelessWidget {
+  const _AccountSection({required this.user, required this.totalFavorites});
+
+  final GuestUserModel user;
+  final int totalFavorites;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppDimensions.pagePadding,
+      ),
+      child: Column(
+        children: [
+          FadeSlideIn(child: _GuestHeader(user: user)),
+          const SizedBox(height: AppDimensions.xl),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 80),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _StatCard(
+                    key: const ValueKey('stat-coins'),
+                    leading: const CoinIcon(size: 26),
+                    value: '${user.coinBalance}',
+                    label: AppStrings.coinBalanceLabel,
+                  ),
+                ),
+                const SizedBox(width: AppDimensions.md),
+                Expanded(
+                  child: _StatCard(
+                    key: const ValueKey('stat-favorites'),
+                    leading: const _IconBadge(
+                      icon: Icons.favorite_rounded,
+                      color: AppColors.pinkDeep,
+                    ),
+                    value: '$totalFavorites',
+                    label: AppStrings.favoritesLabel,
+                    onTap: () => _openFavorites(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppDimensions.md),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 150),
+            child: _DetailsCard(user: user),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GuestHeader extends StatelessWidget {
+  const _GuestHeader({required this.user});
+
+  final GuestUserModel user;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        children: [
+          Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFF1B6EE), Color(0xFFB9A5F0)],
+              ),
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(color: Colors.white, width: 4),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.purpleMid.withValues(alpha: 0.2),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: user.displayImageUrl != null
+                ? NetworkImageFallback(
+                    key: const ValueKey('profile-photo'),
+                    url: user.displayImageUrl,
+                  )
+                : const Center(
+                    child: Text('🙂', style: TextStyle(fontSize: 42)),
+                  ),
+          ),
+          const SizedBox(height: AppDimensions.lg),
+          Text(
+            user.name.isEmpty ? AppStrings.guestName : user.name,
+            textAlign: TextAlign.center,
+            style: AppTypography.sectionTitle.copyWith(
+              color: AppColors.heading,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
+            ),
+          ),
+          const SizedBox(height: AppDimensions.sm),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(
+              color: user.isGuest ? AppColors.sayHelloBg : AppColors.pinkTint,
+              borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+            ),
+            child: Text(
+              user.isGuest ? AppStrings.guestBadge : AppStrings.memberBadge,
+              style: AppTypography.caption.copyWith(
+                color: AppColors.sayHelloText,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (user.age != null) ...[
+            const SizedBox(height: AppDimensions.xs),
+            Text(
+              '${AppStrings.ageShort} ${user.age}',
+              key: const ValueKey('profile-age'),
+              style: AppTypography.caption,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _IconBadge extends StatelessWidget {
+  const _IconBadge({required this.icon, required this.color});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, size: 15, color: color),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    super.key,
+    required this.leading,
+    required this.value,
+    required this.label,
+    this.onTap,
+  });
+
+  final Widget leading;
+  final String value;
+  final String label;
+
+  /// When set, the card is tappable and shows a chevron.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = Container(
+      padding: const EdgeInsets.all(AppDimensions.lg),
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              leading,
+              const Spacer(),
+              if (onTap != null)
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 22,
+                  color: AppColors.textSecondary,
+                ),
+            ],
+          ),
+          const SizedBox(height: AppDimensions.md),
+          Text(
+            value,
+            style: AppTypography.sectionTitle.copyWith(
+              color: AppColors.heading,
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: AppTypography.caption),
+        ],
+      ),
+    );
+    if (onTap == null) return card;
+    return PressableScale(onTap: onTap, child: card);
+  }
+}
+
+class _DetailsCard extends StatelessWidget {
+  const _DetailsCard({required this.user});
+
+  final GuestUserModel user;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppDimensions.lg,
+        vertical: AppDimensions.sm,
+      ),
+      decoration: _cardDecoration(),
+      child: Column(
+        children: [
+          _DetailRow(
+            icon: Icons.person_outline_rounded,
+            label: AppStrings.accountTypeLabel,
+            value: user.isGuest
+                ? AppStrings.guestBadge
+                : AppStrings.memberBadge,
+          ),
+          const Divider(height: 1, color: AppColors.divider),
+          _DetailRow(
+            icon: Icons.calendar_month_outlined,
+            label: AppStrings.memberSinceLabel,
+            value: _formatDate(user.createdAt),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppDimensions.md),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.pinkTint,
+              borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
+            ),
+            child: Icon(icon, size: 19, color: AppColors.purpleBright),
+          ),
+          const SizedBox(width: AppDimensions.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: AppTypography.caption),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.bodyBold.copyWith(
+                    fontSize: 13,
+                    color: AppColors.packButton,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountSkeleton extends StatelessWidget {
+  const _AccountSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer(
+      child: Padding(
+        key: const ValueKey('profile-skeleton'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDimensions.pagePadding,
+        ),
+        child: Column(
+          children: [
+            const ShimmerBox(width: 84, height: 84, radius: 26),
+            const SizedBox(height: AppDimensions.lg),
+            const ShimmerBox(width: 160, height: 22, radius: 8),
+            const SizedBox(height: AppDimensions.sm),
+            const ShimmerBox(width: 96, height: 22, radius: 100),
+            const SizedBox(height: AppDimensions.xl),
+            const Row(
+              children: [
+                Expanded(child: ShimmerBox(height: 108, radius: 22)),
+                SizedBox(width: AppDimensions.md),
+                Expanded(child: ShimmerBox(height: 108, radius: 22)),
+              ],
+            ),
+            const SizedBox(height: AppDimensions.md),
+            const ShimmerBox(height: 190, radius: 22),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AccountError extends StatelessWidget {
+  const _AccountError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppDimensions.pagePadding,
+      ),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(AppDimensions.xl),
+        decoration: _cardDecoration(),
+        child: Column(
+          children: [
+            const Icon(
+              Icons.cloud_off_rounded,
+              size: 44,
+              color: AppColors.pinkSoft,
+            ),
+            const SizedBox(height: AppDimensions.md),
+            Text(
+              AppStrings.profileLoadFailed,
+              style: AppTypography.bodyBold.copyWith(
+                color: AppColors.packButton,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppTypography.caption,
+            ),
+            const SizedBox(height: AppDimensions.lg),
+            SizedBox(
+              width: 160,
+              child: PrimaryButton(label: AppStrings.retry, onPressed: onRetry),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuTile extends StatelessWidget {
+  const _MenuTile({required this.item, required this.onTap});
+
+  final ProfileMenuItem item;
+  final VoidCallback onTap;
+
+  String get _emoji => switch (item.type) {
+    ProfileMenuType.editProfile => '👤',
+    ProfileMenuType.coinsPayments => '💎',
+    ProfileMenuType.safetyPrivacy => '🛡️',
+    ProfileMenuType.helpSupport => '💬',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppDimensions.md),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimensions.lg,
+              vertical: 18,
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 28,
+                  child: Center(
+                    child: Text(_emoji, style: const TextStyle(fontSize: 20)),
+                  ),
+                ),
+                const SizedBox(width: AppDimensions.md),
+                Expanded(
+                  child: Text(
+                    item.title,
+                    style: AppTypography.bodyBold.copyWith(
+                      fontSize: 13,
+                      color: AppColors.packButton,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppColors.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

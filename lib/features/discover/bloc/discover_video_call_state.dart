@@ -1,0 +1,83 @@
+part of 'discover_video_call_bloc.dart';
+
+class DiscoverVideoCallState extends Equatable {
+  const DiscoverVideoCallState({
+    this.videoCall,
+    this.pendingProfile,
+    this.checkingProfile,
+    this.videos,
+    this.accessNotice = 0,
+    this.busyNotice = 0,
+    this.callLogNotice = 0,
+    this.discoverRefreshNotice = 0,
+  });
+
+  /// New each time the Discover list should be refreshed (a video-icon tap
+  /// found no video).
+  final int discoverRefreshNotice;
+
+  /// The partner whose video call is on screen; null when none.
+  final ProfileModel? videoCall;
+
+  /// The partner tapped after the free video was used, waiting for the
+  /// "Diamonds Ran Out" dialog's answer.
+  final ProfileModel? pendingProfile;
+
+  /// The partner whose videos are being fetched after a tap.
+  final ProfileModel? checkingProfile;
+
+  /// The videos fetched for [videoCall] / [pendingProfile] on this tap.
+  final PartnerVideosResponse? videos;
+
+  /// New each time the "Diamonds Ran Out" dialog should open.
+  final int accessNotice;
+
+  /// New each time "The Host is Busy" dialog should open (no video).
+  final int busyNotice;
+
+  /// New each time a call's outcome was saved by the call-log API.
+  final int callLogNotice;
+
+  /// A Discover call is being checked, waiting in the "Diamonds Ran Out"
+  /// dialog, or on screen: no other call may start meanwhile.
+  bool get isCallActive =>
+      videoCall != null || pendingProfile != null || checkingProfile != null;
+
+  DiscoverVideoCallState _copy({
+    ProfileModel? videoCall,
+    bool clearVideoCall = false,
+    ProfileModel? pendingProfile,
+    bool clearPending = false,
+    ProfileModel? checkingProfile,
+    bool clearChecking = false,
+    PartnerVideosResponse? videos,
+    bool clearVideos = false,
+    int? accessNotice,
+    int? busyNotice,
+    int? callLogNotice,
+    int? discoverRefreshNotice,
+  }) => DiscoverVideoCallState(
+    videoCall: clearVideoCall ? null : videoCall ?? this.videoCall,
+    pendingProfile: clearPending ? null : pendingProfile ?? this.pendingProfile,
+    checkingProfile: clearChecking
+        ? null
+        : checkingProfile ?? this.checkingProfile,
+    videos: clearVideos ? null : videos ?? this.videos,
+    accessNotice: accessNotice ?? this.accessNotice,
+    busyNotice: busyNotice ?? this.busyNotice,
+    callLogNotice: callLogNotice ?? this.callLogNotice,
+    discoverRefreshNotice: discoverRefreshNotice ?? this.discoverRefreshNotice,
+  );
+
+  @override
+  List<Object?> get props => [
+    videoCall,
+    pendingProfile,
+    checkingProfile,
+    videos,
+    accessNotice,
+    busyNotice,
+    callLogNotice,
+    discoverRefreshNotice,
+  ];
+}

@@ -1,0 +1,149 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mitra_user_app/data/models/discover_response.dart';
+import 'package:mitra_user_app/data/models/profile_model.dart';
+import 'package:mitra_user_app/data/repositories/discover_repository.dart';
+import 'package:mitra_user_app/features/discover/bloc/discover_bloc.dart';
+
+/// Hands out scripted batches; each call can be held until released.
+class _Repo extends Fake implements DiscoverRepository {
+  final List<List<String>> batches = [];
+  final List<bool> hasMore = [];
+  final List<Map<String, Object?>> calls = [];
+  Completer<void>? gate;
+
+  @override
+  Future<DiscoverResponse> getProfiles({
+    int? page,
+    int limit = 10,
+    bool? isVip,
+  }) async {
+    calls.add({'page': page, 'limit': limit, 'isVip': isVip});
+    final i = calls.length - 1;
+    if (gate != null) await gate!.future;
+    return DiscoverResponse(
+      limit: limit,
+      hasMore: hasMore[i],
+      profiles: [for (final id in batches[i]) ProfileModel(id: id, name: id)],
+    );
+  }
+}
+
+List<String> _ids(String p, int from, int to) => [
+  for (var i = from; i < to; i++) '$p$i',
+];
+
+Future<void> _settle(DiscoverBloc bloc) => Future<void>.delayed(Duration.zero);
+
+void main() {
+  test('appends batches in order until hasMore is false', () async {
+    final repo = _Repo()
+      ..batches.addAll([_ids('a', 0, 10), _ids('a', 10, 20), _ids('a', 20, 25)])
+      ..hasMore.addAll([true, true, false]);
+    final bloc = DiscoverBloc(repository: repo)..add(const DiscoverLoaded());
+    await _settle(bloc);
+    bloc.add(const DiscoverLoadMore());
+    await _settle(bloc);
+    bloc.add(const DiscoverLoadMore());
+    await _settle(bloc);
+    expect(bloc.state.profiles.map((p) => p.id), _ids('a', 0, 25));
+    expect(bloc.state.hasMore, isFalse);
+
+    bloc.add(const DiscoverLoadMore()); // ignored: hasMore = false
+    await _settle(bloc);
+    expect(repo.calls.length, 3);
+    // Only limit + isVip, never a made-up page number.
+    expect(
+      repo.calls.every((c) => c['page'] == null && c['limit'] == 10),
+      isTrue,
+    );
+    await bloc.close();
+  });
+
+  test('every result is shown as received, repeats included', () async {
+    final repo = _Repo()
+      ..batches.addAll([
+        ['a0', 'a1', 'a1'],
+        ['a0', 'a2'],
+      ])
+      ..hasMore.addAll([true, false]);
+    final bloc = DiscoverBloc(repository: repo)..add(const DiscoverLoaded());
+    await _settle(bloc);
+    expect(bloc.state.profiles.map((p) => p.id), ['a0', 'a1', 'a1']);
+    bloc.add(const DiscoverLoadMore());
+    await _settle(bloc);
+    // Appended after the old list, nothing removed or reordered.
+    expect(bloc.state.profiles.map((p) => p.id), [
+      'a0',
+      'a1',
+      'a1',
+      'a0',
+      'a2',
+    ]);
+    expect(bloc.state.hasMore, isFalse);
+    await bloc.close();
+  });
+
+  test('one request at a time', () async {
+    final repo = _Repo()
+      ..batches.addAll([_ids('a', 0, 10), _ids('a', 10, 20)])
+      ..hasMore.addAll([true, true]);
+    final bloc = DiscoverBloc(repository: repo)..add(const DiscoverLoaded());
+    await _settle(bloc);
+    repo.gate = Completer();
+    bloc
+      ..add(const DiscoverLoadMore())
+      ..add(const DiscoverLoadMore())
+      ..add(const DiscoverLoadMore());
+    await _settle(bloc);
+    expect(repo.calls.length, 2);
+    repo.gate!.complete();
+    await _settle(bloc);
+    expect(bloc.state.profiles.length, 20);
+    await bloc.close();
+  });
+
+  test(
+    'refresh during a bottom load: the stale batch is not appended',
+    () async {
+      final repo = _Repo()
+        ..batches.addAll([
+          _ids('a', 0, 10),
+          _ids('old', 0, 10),
+          _ids('b', 0, 10),
+        ])
+        ..hasMore.addAll([true, true, true]);
+      final bloc = DiscoverBloc(repository: repo)..add(const DiscoverLoaded());
+      await _settle(bloc);
+      repo.gate = Completer();
+      bloc.add(const DiscoverLoadMore());
+      await _settle(bloc);
+      bloc.add(const DiscoverRefreshed());
+      await _settle(bloc);
+      repo.gate!.complete();
+      await _settle(bloc);
+      await _settle(bloc);
+      // Fresh list only; the first-8 video rule starts again from index 0.
+      expect(bloc.state.profiles.map((p) => p.id), _ids('b', 0, 10));
+      expect(bloc.state.isLoadingMore, isFalse);
+      await bloc.close();
+    },
+  );
+
+  test('VIP bloc sends isVip=true, Exclusive isVip=false', () async {
+    final repo = _Repo()
+      ..batches.addAll([_ids('a', 0, 1), _ids('v', 0, 1)])
+      ..hasMore.addAll([false, false]);
+    final exclusive = DiscoverBloc(repository: repo)
+      ..add(const DiscoverLoaded());
+    await _settle(exclusive);
+    final vip = VipDiscoverBloc(repository: repo)..add(const DiscoverLoaded());
+    await _settle(vip);
+    expect(repo.calls.map((c) => c['isVip']), [false, true]);
+    expect(exclusive.state.profiles.single.id, 'a0');
+    expect(vip.state.profiles.single.id, 'v0');
+    await exclusive.close();
+    await vip.close();
+  });
+}

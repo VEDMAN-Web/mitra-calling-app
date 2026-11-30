@@ -1,0 +1,301 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:equatable/equatable.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/notifications/message_notification_service.dart';
+import '../../../data/models/profile_model.dart';
+import '../../../data/repositories/chat_repository.dart';
+
+part 'message_notification_event.dart';
+part 'message_notification_state.dart';
+
+/// Fake "new message" notifications while Home is open: every 10 s a random
+/// Exclusive partner (from the Discover list already loaded, no extra API
+/// call) "sends" a random Hindi message.
+///
+/// - Only one timer exists at a time, and each notice is emitted once.
+/// - Nothing is shown while a call is ringing, connecting or on screen:
+///   when a call starts the timer stops, and a fresh 10 s starts once no
+///   call is on any more.
+/// - Partner and message never repeat back to back (when others exist).
+/// - In the background (no Dart timer can be relied on there) the next
+///   messages, 10 s apart, are handed to the device's notification
+///   scheduler ([BackgroundMessageScheduler]); they are cancelled when the
+///   app comes back or a call starts. In the foreground only the in-app
+///   banner shows, so no message ever shows twice.
+/// - Every message shown is saved once with `POST /api/chats/message`
+///   (same partner and text, `chatRole: partner`), in the background and
+///   ignoring errors. A background message is saved once the app runs
+///   again (the app is not running when the device shows it); messages
+///   cancelled before their time were never shown and are not saved.
+class MessageNotificationBloc
+    extends Bloc<MessageNotificationEvent, MessageNotificationState> {
+  MessageNotificationBloc({
+    required List<ProfileModel> Function() partners,
+    required bool Function() isCallActive,
+    BackgroundMessageScheduler? background,
+    ChatRepository? chats,
+    Random? random,
+    DateTime Function()? now,
+  }) : _partners = partners,
+       _isCallActive = isCallActive,
+       _background = background,
+       _chats = chats,
+       _random = random ?? Random(),
+       _now = now ?? DateTime.now,
+       super(const MessageNotificationState()) {
+    on<MessageNotificationsStarted>(_onStarted);
+    on<MessageNotificationsCallChanged>(_onCallChanged);
+    on<MessageNotificationsAppBackgrounded>(_onBackgrounded);
+    on<MessageNotificationsAppResumed>(_onResumed);
+    on<_MessageDue>(_onDue);
+    // The app is in the foreground now: drop what an earlier run left
+    // scheduled for the background.
+    unawaited(_background?.cancel());
+  }
+
+  /// Background messages handed to the device at once (10 min at 10 s;
+  /// iOS keeps at most 64 pending).
+  static const int backgroundBatch = 60;
+
+  /// Time between two notifications.
+  static const Duration interval = Duration(seconds: 10);
+
+  /// Messages a partner may send (picked at random).
+  static const List<String> messages = [
+    'Hello, kaise ho?',
+    'Kya aap free ho? Mujhse baat karo.',
+    'Aapki yaad aa rahi hai.',
+    'Aap abhi kya kar rahe ho?',
+    'Mujhe aapse baat karni hai.',
+    'Kab miloge mujhse?',
+    'Aap online ho kya?',
+  ];
+
+  /// The Exclusive partners currently loaded.
+  final List<ProfileModel> Function() _partners;
+
+  /// Whether a call is ringing, connecting or on screen.
+  final bool Function() _isCallActive;
+  final BackgroundMessageScheduler? _background;
+
+  /// Saves each message shown (null = not saved, e.g. in tests).
+  final ChatRepository? _chats;
+  final Random _random;
+  final DateTime Function() _now;
+
+  /// The background batch handed to the device, when it was handed over,
+  /// and whether the device accepted it (notifications allowed).
+  List<FakeMessage>? _batch;
+  DateTime? _batchStart;
+  bool _batchAccepted = false;
+
+  Timer? _timer;
+  bool _started = false;
+
+  /// The app is in the background: messages go through [_background].
+  bool _inBackground = false;
+
+  /// Background messages are scheduled right now.
+  bool _backgroundScheduled = false;
+  int _noticeId = 0;
+  String? _lastPartnerId;
+  String? _lastMessage;
+
+  void _onStarted(
+    MessageNotificationsStarted event,
+    Emitter<MessageNotificationState> emit,
+  ) {
+    if (_started) return;
+    _started = true;
+    _resume();
+  }
+
+  /// Starts whatever fits the moment: nothing during a call, the in-app
+  /// timer in the foreground, scheduled notifications in the background.
+  void _resume() {
+    if (!_started || _isCallActive()) return;
+    if (_inBackground) {
+      _scheduleBackground();
+    } else if (_timer == null) {
+      _schedule();
+    }
+  }
+
+  void _scheduleBackground() {
+    final background = _background;
+    if (background == null || _backgroundScheduled) return;
+    final batch = <FakeMessage>[];
+    for (var i = 0; i < backgroundBatch; i++) {
+      final next = _next();
+      if (next == null) break;
+      batch.add(next);
+    }
+    if (batch.isEmpty) return;
+    _backgroundScheduled = true;
+    _batch = batch;
+    _batchStart = _now();
+    _batchAccepted = false;
+    unawaited(
+      background.schedule(batch, interval).then((accepted) {
+        // Still the same batch: remember whether it will really show.
+        if (identical(_batch, batch)) _batchAccepted = accepted;
+      }),
+    );
+  }
+
+  void _cancelBackground() {
+    if (!_backgroundScheduled) return;
+    _backgroundScheduled = false;
+    _saveShownBackgroundMessages();
+    unawaited(_background?.cancel());
+  }
+
+  /// The background messages whose time has come were shown by the device:
+  /// each is saved once; the rest are cancelled and never shown.
+  void _saveShownBackgroundMessages() {
+    final batch = _batch;
+    final start = _batchStart;
+    final accepted = _batchAccepted;
+    _batch = null;
+    _batchStart = null;
+    _batchAccepted = false;
+    if (batch == null || start == null || !accepted) return;
+    final elapsed = _now().difference(start);
+    final shown = (elapsed.inMilliseconds ~/ interval.inMilliseconds).clamp(
+      0,
+      batch.length,
+    );
+    for (final m in batch.take(shown)) {
+      _save(m);
+    }
+  }
+
+  /// `POST /api/chats/message` in the background; errors are ignored.
+  void _save(FakeMessage m) {
+    final chats = _chats;
+    if (chats == null) return;
+    unawaited(
+      Future.sync(
+        () => chats.sendPartnerMessage(
+          partnerId: m.partner.id,
+          message: m.message,
+        ),
+      ).catchError((Object _) {}),
+    );
+  }
+
+  void _onBackgrounded(
+    MessageNotificationsAppBackgrounded event,
+    Emitter<MessageNotificationState> emit,
+  ) {
+    if (_inBackground) return;
+    _inBackground = true;
+    _timer?.cancel();
+    _timer = null;
+    _resume();
+  }
+
+  void _onResumed(
+    MessageNotificationsAppResumed event,
+    Emitter<MessageNotificationState> emit,
+  ) {
+    if (!_inBackground) return;
+    _inBackground = false;
+    _cancelBackground();
+    _resume();
+  }
+
+  /// A call started: no notification until it is over. No call on any more:
+  /// the 10 s start again (unless they are already running).
+  void _onCallChanged(
+    MessageNotificationsCallChanged event,
+    Emitter<MessageNotificationState> emit,
+  ) {
+    if (!_started) return;
+    if (event.active) {
+      _timer?.cancel();
+      _timer = null;
+      _cancelBackground();
+    } else {
+      _resume();
+    }
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    _timer = Timer(interval, () {
+      if (!isClosed) add(const _MessageDue());
+    });
+  }
+
+  void _onDue(_MessageDue event, Emitter<MessageNotificationState> emit) {
+    _timer = null;
+    // In the background the scheduled notifications take over.
+    if (_inBackground) return;
+    // A call came up without a change event yet: skip; the next "no call"
+    // change starts the 10 s again.
+    if (_isCallActive()) return;
+    final next = _next();
+    if (next != null) {
+      // Saved once, with exactly the partner and text shown.
+      _save(next);
+      emit(
+        MessageNotificationState(
+          notice: ++_noticeId,
+          partner: next.partner,
+          message: next.message,
+        ),
+      );
+    }
+    // No partner loaded yet: try again at the next interval.
+    _schedule();
+  }
+
+  /// The next random partner and message (no back-to-back repeats), or
+  /// null when no Exclusive partner is loaded.
+  FakeMessage? _next() {
+    final partner = _pickPartner();
+    if (partner == null) return null;
+    final message = _pick(messages, _lastMessage);
+    _lastPartnerId = partner.id;
+    _lastMessage = message;
+    return (partner: partner, message: message);
+  }
+
+  /// A random Exclusive partner with a name, not the previous one when
+  /// another is available.
+  ProfileModel? _pickPartner() {
+    final all = [
+      for (final p in _partners())
+        if (!p.isVip && p.id.isNotEmpty && p.name.trim().isNotEmpty) p,
+    ];
+    if (all.isEmpty) return null;
+    final others = [
+      for (final p in all)
+        if (p.id != _lastPartnerId) p,
+    ];
+    final pool = others.isEmpty ? all : others;
+    return pool[_random.nextInt(pool.length)];
+  }
+
+  T _pick<T>(List<T> items, T? last) {
+    final others = [
+      for (final i in items)
+        if (i != last) i,
+    ];
+    final pool = others.isEmpty ? items : others;
+    return pool[_random.nextInt(pool.length)];
+  }
+
+  @override
+  Future<void> close() {
+    _timer?.cancel();
+    _timer = null;
+    // Home closed (e.g. logout): no more messages from the background.
+    _cancelBackground();
+    return super.close();
+  }
+}

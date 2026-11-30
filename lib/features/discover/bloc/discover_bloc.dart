@@ -1,0 +1,251 @@
+import 'package:equatable/equatable.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/network/api_exception.dart';
+import '../../../data/models/discover_response.dart';
+import '../../../data/models/favorite_toast.dart';
+import '../../../data/models/profile_model.dart';
+import '../../../data/repositories/discover_repository.dart';
+
+part 'discover_event.dart';
+part 'discover_state.dart';
+
+/// One Discover list. The Exclusive tab uses `isVip: false`, the VIP tab a
+/// separate [VipDiscoverBloc], so the two lists never mix.
+class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
+  DiscoverBloc({required DiscoverRepository repository, this.isVip = false})
+    : _repository = repository,
+      super(const DiscoverState()) {
+    on<DiscoverLoaded>(_onLoaded);
+    on<DiscoverRefreshed>(_onRefreshed);
+    on<DiscoverLoadMore>(_onLoadMore);
+    on<FavoriteToggled>(_onFavoriteToggled);
+    on<FavoriteSynced>(_onFavoriteSynced);
+  }
+
+  static const int pageSize = 10;
+
+  /// Sent as `isVip` on every request.
+  final bool isVip;
+
+  final DiscoverRepository _repository;
+
+  /// Bumped by every refresh so a slower bottom load cannot append to the
+  /// new list.
+  int _generation = 0;
+
+  /// A quiet [DiscoverRefreshed.keepLoaded] update is running.
+  bool _quietRefreshing = false;
+
+  Future<void> _onLoaded(
+    DiscoverLoaded event,
+    Emitter<DiscoverState> emit,
+  ) async {
+    if (state.status == DiscoverStatus.loading) return;
+    emit(const DiscoverState(status: DiscoverStatus.loading));
+    try {
+      final response = await _fetch();
+      emit(
+        DiscoverState(
+          status: DiscoverStatus.success,
+          profiles: response.profiles,
+          hasMore: response.hasMore,
+        ),
+      );
+    } catch (e) {
+      emit(
+        DiscoverState(
+          status: DiscoverStatus.failure,
+          errorMessage: _message(e),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onRefreshed(
+    DiscoverRefreshed event,
+    Emitter<DiscoverState> emit,
+  ) async {
+    if (event.keepLoaded) return _quietRefresh(emit);
+    if (state.isRefreshing || state.status == DiscoverStatus.loading) return;
+    // Any bottom load still running belongs to the old list: drop it.
+    _generation++;
+    emit(
+      state.copyWith(
+        isRefreshing: true,
+        isLoadingMore: false,
+        loadMoreFailed: false,
+      ),
+    );
+    try {
+      // A fresh list replaces the old one (the next batch starts over).
+      final response = await _fetch();
+      emit(
+        DiscoverState(
+          status: DiscoverStatus.success,
+          profiles: response.profiles,
+          hasMore: response.hasMore,
+          favoritePending: state.favoritePending,
+        ),
+      );
+    } catch (e) {
+      // Keep what is on screen and report the error.
+      emit(
+        state.copyWith(
+          isRefreshing: false,
+          status: state.profiles.isEmpty ? DiscoverStatus.failure : null,
+          errorMessage: _message(e),
+        ),
+      );
+    }
+  }
+
+  /// Fresh first batch in place of the current one; everything after it
+  /// (loaded batches, paging, card positions) stays as it is.
+  Future<void> _quietRefresh(Emitter<DiscoverState> emit) async {
+    if (_quietRefreshing ||
+        state.status != DiscoverStatus.success ||
+        state.isRefreshing) {
+      return;
+    }
+    _quietRefreshing = true;
+    final generation = _generation;
+    try {
+      final response = await _fetch();
+      // A pull-to-refresh replaced the list meanwhile: it is newer.
+      if (generation != _generation || emit.isDone) return;
+      final keep = state.profiles.length > pageSize
+          ? state.profiles.sublist(pageSize)
+          : const <ProfileModel>[];
+      emit(
+        state.copyWith(
+          profiles: [...response.profiles, ...keep],
+          // More batches loaded: paging carries on as before.
+          hasMore: keep.isEmpty ? response.hasMore : state.hasMore,
+        ),
+      );
+    } catch (_) {
+      // Quiet: the current list stays, no error is shown.
+    } finally {
+      _quietRefreshing = false;
+    }
+  }
+
+  Future<void> _onLoadMore(
+    DiscoverLoadMore event,
+    Emitter<DiscoverState> emit,
+  ) async {
+    if (state.status != DiscoverStatus.success ||
+        !state.hasMore ||
+        state.isLoadingMore ||
+        state.isRefreshing) {
+      return;
+    }
+    emit(state.copyWith(isLoadingMore: true, loadMoreFailed: false));
+    final generation = _generation;
+    try {
+      // Same request again: the server picks the next batch.
+      final response = await _fetch();
+      // A refresh replaced the list meanwhile: this batch is stale.
+      if (generation != _generation) return;
+      emit(
+        state.copyWith(
+          // Appended after the existing cards, so card positions (and the
+          // first-8 video rule) never change.
+          profiles: [...state.profiles, ...response.profiles],
+          // Keep going until the server says there is nothing more.
+          hasMore: response.hasMore,
+          isLoadingMore: false,
+        ),
+      );
+    } catch (_) {
+      if (generation != _generation) return;
+      emit(state.copyWith(isLoadingMore: false, loadMoreFailed: true));
+    }
+  }
+
+  /// Optimistic toggle: the icon flips immediately, then settles on the value
+  /// the server returns, or reverts if the request fails. A profile with a
+  /// request in flight ignores further taps.
+  Future<void> _onFavoriteToggled(
+    FavoriteToggled event,
+    Emitter<DiscoverState> emit,
+  ) async {
+    final id = event.profileId;
+    if (state.favoritePending.contains(id)) return;
+    final index = state.profiles.indexWhere((p) => p.id == id);
+    if (index < 0) return;
+
+    final before = state.profiles[index];
+    emit(
+      state.copyWith(
+        profiles: _withFavorite(id, !before.isFavorited),
+        favoritePending: {...state.favoritePending, id},
+      ),
+    );
+
+    try {
+      final isFavorited = await _repository.toggleFavorite(id);
+      emit(
+        state.copyWith(
+          profiles: _withFavorite(id, isFavorited),
+          favoritePending: {...state.favoritePending}..remove(id),
+          toast: _toast(
+            isFavorited ? FavoriteToastType.added : FavoriteToastType.removed,
+            before.name,
+          ),
+        ),
+      );
+    } catch (e) {
+      emit(
+        state.copyWith(
+          profiles: _withFavorite(id, before.isFavorited),
+          favoritePending: {...state.favoritePending}..remove(id),
+          toast: _toast(FavoriteToastType.failed, before.name, _message(e)),
+        ),
+      );
+    }
+  }
+
+  /// The profile screen changed a favorite: mirror it in the grid (the API
+  /// call was already made there).
+  void _onFavoriteSynced(FavoriteSynced event, Emitter<DiscoverState> emit) {
+    if (state.favoritePending.contains(event.profileId)) return;
+    emit(
+      state.copyWith(
+        profiles: _withFavorite(event.profileId, event.isFavorited),
+      ),
+    );
+  }
+
+  List<ProfileModel> _withFavorite(String id, bool isFavorited) => [
+    for (final p in state.profiles)
+      p.id == id ? p.copyWith(isFavorited: isFavorited) : p,
+  ];
+
+  int _toastCounter = 0;
+
+  FavoriteToast _toast(
+    FavoriteToastType type,
+    String profileName, [
+    String? message,
+  ]) => FavoriteToast(
+    id: ++_toastCounter,
+    type: type,
+    profileName: profileName,
+    message: message,
+  );
+
+  Future<DiscoverResponse> _fetch() =>
+      _repository.getProfiles(limit: pageSize, isVip: isVip);
+
+  static String _message(Object error) => error is ApiException
+      ? error.message
+      : 'Something went wrong. Please try again.';
+}
+
+/// The VIP tab's list (`isVip: true`). Its own type so both blocs can be
+/// provided side by side.
+class VipDiscoverBloc extends DiscoverBloc {
+  VipDiscoverBloc({required super.repository}) : super(isVip: true);
+}

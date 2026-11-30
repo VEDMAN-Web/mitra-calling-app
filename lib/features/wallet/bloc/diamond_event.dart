@@ -1,0 +1,39 @@
+part of 'diamond_bloc.dart';
+
+sealed class DiamondEvent extends Equatable {
+  const DiamondEvent();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// Fetch the diamond balance. [silent] keeps the current number on screen
+/// (no shimmer, no error).
+class DiamondBalanceRequested extends DiamondEvent {
+  const DiamondBalanceRequested({this.silent = false});
+
+  final bool silent;
+
+  @override
+  List<Object?> get props => [silent];
+}
+
+/// Fetch the diamond packs (first open of the screen, or Retry).
+class DiamondPackagesRequested extends DiamondEvent {
+  const DiamondPackagesRequested();
+}
+
+/// The user tapped a pack card.
+class DiamondPackSelected extends DiamondEvent {
+  const DiamondPackSelected(this.packageId);
+
+  final String packageId;
+
+  @override
+  List<Object?> get props => [packageId];
+}
+
+/// Continue: buy the selected pack.
+class DiamondPurchaseRequested extends DiamondEvent {
+  const DiamondPurchaseRequested();
+}
