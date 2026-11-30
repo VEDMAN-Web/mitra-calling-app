@@ -7,6 +7,7 @@ export type IdDocumentType = "aadhaar" | "driving_licence" | "passport" | "voter
 export interface IPartner extends Document {
   _id: Types.ObjectId;
   partnerCode?: string;
+  googleId?: string;
   isGuest: boolean;
   phone?: string;
   email?: string;
@@ -35,6 +36,7 @@ export interface IPartner extends Document {
 const partnerSchema = new Schema<IPartner>(
   {
     partnerCode: { type: String, unique: true, sparse: true },
+    googleId: { type: String, unique: true, sparse: true },
     isGuest: { type: Boolean, required: true, default: false },
     phone: { type: String, unique: true, sparse: true },
     email: { type: String, unique: true, sparse: true, lowercase: true },

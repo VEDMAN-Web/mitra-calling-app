@@ -9,6 +9,7 @@ import {
   verifyEmailOtp,
   resendEmailOtp,
 } from "../controllers/auth.controller";
+import { googleLogin } from "../controllers/googleAuth.controller";
 
 const router = Router();
 
@@ -171,5 +172,34 @@ router.post("/email/otp/resend", asyncHandler(resendEmailOtp));
  *         description: Invalid or expired OTP
  */
 router.post("/email/otp/verify", asyncHandler(verifyEmailOtp));
+
+/**
+ * @openapi
+ * /partners/auth/google:
+ *   post:
+ *     summary: Continue with Google (partner login)
+ *     description: Verifies a Google ID token from the Partner app. A new partner is created as VIP. An existing partner is matched by googleId, then by email (the googleId is saved). Returns the same shape as the email OTP login. Returns 503 when GOOGLE_PARTNER_CLIENT_IDS is not set.
+ *     tags: [Partner Auth]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [idToken]
+ *             properties:
+ *               idToken: { type: string }
+ *     responses:
+ *       200:
+ *         description: Logged in. Body has token, partner and isNewPartner
+ *       400:
+ *         description: idToken is required
+ *       401:
+ *         description: Invalid Google token, unverified email, or email linked to another Google account
+ *       503:
+ *         description: Google login is not configured
+ */
+router.post("/google", asyncHandler(googleLogin));
 
 export default router;
