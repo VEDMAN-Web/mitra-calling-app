@@ -112,7 +112,7 @@ router.post("/me/videos", uploadPartnerPreviewVideo.single("video"), asyncHandle
  * /partners/verification:
  *   post:
  *     summary: Submit ID + selfie for verification
- *     description: Uploads an ID document image and a selfie image for identity verification. Sets verificationStatus to approved immediately (for now, no admin review required).
+ *     description: Uploads an ID document image and a selfie image for identity verification. Status becomes in_review. An admin must approve via POST /admin/partners/{id}/approve. Returns 409 if the partner is already approved.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -130,6 +130,8 @@ router.post("/me/videos", uploadPartnerPreviewVideo.single("video"), asyncHandle
  *     responses:
  *       201:
  *         description: Verification submitted, status is now in_review
+ *       409:
+ *         description: Already verified
  */
 router.post(
   "/verification",

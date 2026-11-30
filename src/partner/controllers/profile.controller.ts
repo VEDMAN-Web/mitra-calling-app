@@ -130,11 +130,11 @@ export async function submitVerification(req: Request, res: Response) {
 
   const partner = await Partner.findById(req.actor!.id);
   if (!partner) throw new HttpError(404, "Partner not found");
+  if (partner.verificationStatus === "approved") throw new HttpError(409, "Already verified");
 
   partner.idDocument = { type: idType, imageUrl: uploadedFileUrl(idImage.filename) };
   partner.selfieImageUrl = uploadedFileUrl(selfieImage.filename);
-  // Admin review is skipped for now - every partner is auto-approved right after submitting verification.
-  partner.verificationStatus = "approved";
+  partner.verificationStatus = "in_review";
   partner.rejectionReason = undefined;
   if (age !== undefined) partner.age = Number(age);
   if (name) partner.name = name;
