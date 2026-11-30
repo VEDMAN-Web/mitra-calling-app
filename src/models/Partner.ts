@@ -1,10 +1,12 @@
 import { Schema, model, Document, Types } from "mongoose";
+import { randomInt } from "crypto";
 
 export type VerificationStatus = "not_submitted" | "in_review" | "approved" | "rejected";
 export type IdDocumentType = "aadhaar" | "driving_licence" | "passport" | "voter_id";
 
 export interface IPartner extends Document {
   _id: Types.ObjectId;
+  partnerCode?: string;
   isGuest: boolean;
   phone?: string;
   email?: string;
@@ -32,6 +34,7 @@ export interface IPartner extends Document {
 
 const partnerSchema = new Schema<IPartner>(
   {
+    partnerCode: { type: String, unique: true, sparse: true },
     isGuest: { type: Boolean, required: true, default: false },
     phone: { type: String, unique: true, sparse: true },
     email: { type: String, unique: true, sparse: true, lowercase: true },
@@ -74,5 +77,25 @@ const partnerSchema = new Schema<IPartner>(
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );
+
+const PARTNER_CODE_ATTEMPTS = 5;
+
+function generatePartnerCode(): string {
+  return `PRT${randomInt(10000, 100000)}`;
+}
+
+// Returns a PRT + 5 digit code that no partner has yet.
+export async function generateUniquePartnerCode(): Promise<string> {
+  for (let attempt = 0; attempt < PARTNER_CODE_ATTEMPTS; attempt++) {
+    const code = generatePartnerCode();
+    if (!(await Partner.exists({ partnerCode: code }))) return code;
+  }
+  throw new Error("Could not generate a unique partnerCode");
+}
+
+partnerSchema.pre("save", async function () {
+  if (!this.isNew || this.partnerCode) return;
+  this.partnerCode = await generateUniquePartnerCode();
+});
 
 export const Partner = model<IPartner>("Partner", partnerSchema);
