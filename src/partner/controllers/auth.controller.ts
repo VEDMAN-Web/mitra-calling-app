@@ -10,6 +10,7 @@ export async function createGuest(_req: Request, res: Response) {
   const guestNumber = Math.floor(1000 + Math.random() * 9000);
   const partner = await Partner.create({
     isGuest: true,
+    isVip: true,
     name: `Guest partner ${guestNumber}`,
   });
 
@@ -42,7 +43,7 @@ export async function verifyOtp(req: Request, res: Response) {
   let partner = await Partner.findOne({ phone });
   let isNewPartner = false;
   if (!partner) {
-    partner = await Partner.create({ isGuest: false, phone, name: `Partner ${phone.slice(-4)}` });
+    partner = await Partner.create({ isGuest: false, isVip: true, phone, name: `Partner ${phone.slice(-4)}` });
     isNewPartner = true;
   }
 
@@ -86,6 +87,7 @@ export async function verifyEmailOtp(req: Request, res: Response) {
   if (!partner) {
     partner = await Partner.create({
       isGuest: false,
+      isVip: true,
       email: normalizedEmail,
       name: `Partner ${normalizedEmail.split("@")[0]}`,
     });
