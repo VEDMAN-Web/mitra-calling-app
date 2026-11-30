@@ -3,7 +3,9 @@ import { Types } from "mongoose";
 import { Partner } from "../../models/Partner";
 import { Attendance } from "../../models/Attendance";
 import { CallLog } from "../../models/CallLog";
-import { PartnerTransaction } from "../../models/PartnerTransaction";
+import { PartnerTransaction, IPartnerTransaction } from "../../models/PartnerTransaction";
+import { User } from "../../models/User";
+import { GIFTS, PARTNER_GIFT_SHARE } from "../../config/gifts";
 import { istDateString, istDayRange } from "../../common/utils/istDay";
 import { onlineSecondsToday } from "../../shared/services/presence.service";
 import { HttpError } from "../../common/utils/HttpError";
@@ -79,6 +81,41 @@ export async function getPayoutSummary(req: Request, res: Response) {
   });
 }
 
+type GiftMeta = {
+  giftId?: string;
+  userId?: string;
+  userName?: string;
+  giftLabel?: string;
+  giftEmoji?: string;
+  giftValueDiamonds?: number;
+};
+
+function giftMetaOf(tx: IPartnerTransaction): GiftMeta {
+  return (tx.meta ?? {}) as GiftMeta;
+}
+
+// Records made before the gift fields were stored get label, emoji, value and sender name filled in here.
+function giftValueOf(tx: IPartnerTransaction): number {
+  const meta = giftMetaOf(tx);
+  return meta.giftValueDiamonds ?? GIFTS.find((g) => g.id === meta.giftId)?.diamonds ?? 0;
+}
+
+function toGiftHistoryItem(tx: IPartnerTransaction, nameById: Map<string, string>) {
+  const meta = giftMetaOf(tx);
+  const gift = GIFTS.find((g) => g.id === meta.giftId);
+  const fromId = meta.userId ?? null;
+  return {
+    id: String(tx._id),
+    giftId: meta.giftId ?? null,
+    label: meta.giftLabel ?? gift?.label ?? null,
+    emoji: meta.giftEmoji ?? gift?.emoji ?? null,
+    valueDiamonds: giftValueOf(tx),
+    bonus: tx.amountDiamonds,
+    from: { id: fromId, name: meta.userName ?? (fromId ? nameById.get(fromId) ?? null : null) },
+    createdAt: tx.createdAt,
+  };
+}
+
 export async function listGiftHistory(req: Request, res: Response) {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Number(req.query.limit) || 20);
@@ -88,5 +125,38 @@ export async function listGiftHistory(req: Request, res: Response) {
     .skip((page - 1) * limit)
     .limit(limit);
 
-  res.json({ page, limit, transactions });
+  const missingNameIds = [
+    ...new Set(
+      transactions
+        .filter((tx) => !giftMetaOf(tx).userName && giftMetaOf(tx).userId)
+        .map((tx) => giftMetaOf(tx).userId as string)
+    ),
+  ];
+  const users = missingNameIds.length ? await User.find({ _id: { $in: missingNameIds } }).select("name") : [];
+  const nameById = new Map(users.map((u) => [String(u._id), u.name]));
+
+  res.json({ page, limit, transactions: transactions.map((tx) => toGiftHistoryItem(tx, nameById)) });
+}
+
+export async function getGiftSummary(req: Request, res: Response) {
+  const partnerId = req.actor!.id;
+  const date = typeof req.query.date === "string" ? req.query.date : istDateString();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "date must be YYYY-MM-DD");
+  const { start, end } = istDayRange(date);
+
+  const bonuses = await PartnerTransaction.find({
+    partnerId,
+    createdAt: { $gte: start, $lte: end },
+  }).select("amountDiamonds meta");
+
+  const giftValueTotal = bonuses.reduce((sum, tx) => sum + giftValueOf(tx), 0);
+  const bonusTotal = bonuses.reduce((sum, tx) => sum + tx.amountDiamonds, 0);
+
+  res.json({
+    date,
+    giftsCount: bonuses.length,
+    giftValueTotal,
+    bonusTotal,
+    sharePercent: PARTNER_GIFT_SHARE * 100,
+  });
 }

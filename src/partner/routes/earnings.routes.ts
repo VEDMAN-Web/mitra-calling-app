@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
-import { getDashboard, getPayoutSummary, listGiftHistory } from "../controllers/earnings.controller";
+import { getDashboard, getPayoutSummary, listGiftHistory, getGiftSummary } from "../controllers/earnings.controller";
 
 const router = Router();
 router.use(requirePartnerAuth);
@@ -39,10 +39,30 @@ router.get("/payout", asyncHandler(getPayoutSummary));
 
 /**
  * @openapi
+ * /partners/gifts/summary:
+ *   get:
+ *     summary: Gift totals for one day (count, gift value, bonus, share)
+ *     description: Returns how many gifts the partner received on the given date (IST), the total gift value in diamonds, the bonus she earned, and the share percentage.
+ *     tags: [Partner Profile]
+ *     parameters:
+ *       - in: query
+ *         name: date
+ *         schema: { type: string, format: date }
+ *         description: Defaults to today in India time (YYYY-MM-DD)
+ *     responses:
+ *       200:
+ *         description: Gift totals for the day
+ *       400:
+ *         description: date must be YYYY-MM-DD
+ */
+router.get("/gifts/summary", asyncHandler(getGiftSummary));
+
+/**
+ * @openapi
  * /partners/gifts:
  *   get:
  *     summary: List my gift bonus history
- *     description: Returns a paginated history of gift bonus credits the partner has received from users' gifts.
+ *     description: Returns a paginated history of gifts the partner received. Each item has id, giftId, label, emoji, valueDiamonds, bonus, from (id, name) and createdAt. The page and limit query params are unchanged.
  *     tags: [Partner Profile]
  *     parameters:
  *       - in: query
@@ -53,7 +73,7 @@ router.get("/payout", asyncHandler(getPayoutSummary));
  *         schema: { type: integer, default: 20 }
  *     responses:
  *       200:
- *         description: Page of gift bonus transactions
+ *         description: Page of gift history items
  */
 router.get("/gifts", asyncHandler(listGiftHistory));
 

@@ -81,6 +81,11 @@ export function initChatSocket(httpServer: HttpServer): Server {
   return io;
 }
 
+export function emitToActor(role: ActorRole, id: string, event: string, payload: unknown): void {
+  if (!io) return;
+  io.to(room(role, id)).emit(event, payload);
+}
+
 export function broadcastNewMessage(userId: string, partnerId: string, conversationId: string, message: unknown) {
   if (!io) return;
   io.to(room("user", userId)).emit("message:new", { conversationId, message });

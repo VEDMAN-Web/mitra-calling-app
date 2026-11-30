@@ -6,6 +6,7 @@ import { Transaction } from "../../models/Transaction";
 import { PartnerTransaction } from "../../models/PartnerTransaction";
 import { GIFTS, PARTNER_GIFT_SHARE } from "../../config/gifts";
 import { HttpError } from "../../common/utils/HttpError";
+import { emitToActor } from "../../sockets/chat.socket";
 
 export async function sendGift(req: Request, res: Response) {
   const partnerId = String(req.params.partnerId);
@@ -34,11 +35,28 @@ export async function sendGift(req: Request, res: Response) {
   });
 
   const partnerBonus = Math.round(gift.diamonds * PARTNER_GIFT_SHARE);
-  await PartnerTransaction.create({
+  const bonusTx = await PartnerTransaction.create({
     partnerId: partner._id,
     type: "gift_bonus",
     amountDiamonds: partnerBonus,
-    meta: { giftId: gift.id, userId: String(user._id) },
+    meta: {
+      giftId: gift.id,
+      userId: String(user._id),
+      giftLabel: gift.label,
+      giftEmoji: gift.emoji,
+      giftValueDiamonds: gift.diamonds,
+      userName: user.name,
+    },
+  });
+
+  emitToActor("partner", String(partner._id), "gift:received", {
+    giftId: gift.id,
+    label: gift.label,
+    emoji: gift.emoji,
+    valueDiamonds: gift.diamonds,
+    partnerBonus,
+    from: { id: String(user._id), name: user.name },
+    createdAt: bonusTx.createdAt,
   });
 
   res.status(201).json({ diamondBalance: user.diamondBalance, gift, partnerBonus });
