@@ -1,0 +1,249 @@
+// End-to-end checks for the partner backend.
+// Assumes the API is running locally with:
+//   PRESENCE_GRACE_MS=5000 RING_TIMEOUT_MS=3000 CALL_RECONNECT_GRACE_MS=3000
+// and a local test database. Run with: npx tsx tests/e2e-partner.ts
+import "dotenv/config";
+import { io, Socket } from "socket.io-client";
+
+const BASE = process.env.API_BASE || "http://localhost:5100/api";
+const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS) || 5000;
+const CALL_RECONNECT_GRACE_MS = Number(process.env.CALL_RECONNECT_GRACE_MS) || 3000;
+const RING_TIMEOUT_MS = Number(process.env.RING_TIMEOUT_MS) || 3000;
+const SOCKET_URL = BASE.replace(/\/api$/, "");
+
+type Json = { status: number; body: any };
+type Ack = { error?: string; call?: any; channel?: string; token?: string; diamondBalance?: number };
+
+const results: boolean[] = [];
+function check(name: string, ok: boolean, detail = ""): void {
+  results.push(ok);
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` ${detail}` : ""}`);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function call(method: string, path: string, token?: string, body?: unknown): Promise<Json> {
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let payload: BodyInit | undefined;
+  if (body instanceof FormData) {
+    payload = body;
+  } else if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(`${BASE}${path}`, { method, headers, body: payload });
+  const text = await res.text();
+  let parsed: any = text;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // non-JSON body, keep the text
+  }
+  return { status: res.status, body: parsed };
+}
+
+function connect(token: string): Promise<Socket> {
+  const socket = io(SOCKET_URL, { auth: { token }, transports: ["websocket"], forceNew: true });
+  return new Promise((resolve, reject) => {
+    socket.on("connect", () => resolve(socket));
+    socket.on("connect_error", reject);
+    setTimeout(() => reject(new Error("socket connect timeout")), 5000);
+  });
+}
+
+function emitAck(socket: Socket, event: string, payload: unknown): Promise<Ack> {
+  return new Promise((resolve) => socket.emit(event, payload, (ack: Ack) => resolve(ack ?? {})));
+}
+
+async function loginPartner(email: string): Promise<{ token: string; id: string }> {
+  await call("POST", "/partners/auth/email/otp/request", undefined, { email });
+  const res = await call("POST", "/partners/auth/email/otp/verify", undefined, { email, otp: "123456" });
+  return { token: res.body.token, id: String(res.body.partner._id) };
+}
+
+async function submitVerification(token: string): Promise<Json> {
+  const form = new FormData();
+  form.append("idType", "aadhaar");
+  form.append("idImage", new Blob([Buffer.from("id-image")], { type: "image/png" }), "id.png");
+  form.append("selfieImage", new Blob([Buffer.from("selfie")], { type: "image/png" }), "selfie.png");
+  return call("POST", "/partners/verification", token, form);
+}
+
+async function guestUser(): Promise<{ token: string; id: string }> {
+  const res = await call("POST", "/auth/guest", undefined, {});
+  return { token: res.body.token, id: String(res.body.user._id) };
+}
+
+async function adminToken(): Promise<string> {
+  const res = await call("POST", "/auth/admin/login", undefined, {
+    email: process.env.ADMIN_EMAIL,
+    password: process.env.ADMIN_PASSWORD,
+  });
+  return res.body.token;
+}
+
+// Runs one numbered scenario; a thrown error counts as a failed check instead of stopping the run.
+async function step(name: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    check(name, false, `threw: ${(err as Error).message}`);
+  }
+}
+
+async function main(): Promise<void> {
+  const admin = await adminToken();
+  const stamp = Date.now();
+  const partner = await loginPartner(`e2e.p.${stamp}@test.local`);
+  const offlinePartner = await loginPartner(`e2e.q.${stamp}@test.local`);
+  const user1 = await guestUser();
+  const user2 = await guestUser();
+  const giftUser = await guestUser();
+
+  const sockets: Socket[] = [];
+  let partnerSocket: Socket | undefined;
+  let user1Socket: Socket | undefined;
+  let user2Socket: Socket | undefined;
+
+  // 1
+  check("1. partner email OTP login works", !!partner.token && !!partner.id);
+
+  // 2
+  await step("2. verification gives in_review; online gives 403", async () => {
+    const sub = await submitVerification(partner.token);
+    const online = await call("POST", "/partners/availability", partner.token, { isOnline: true });
+    check(
+      "2. verification gives in_review; online gives 403",
+      sub.body.partner?.verificationStatus === "in_review" && online.status === 403,
+      `status=${sub.body.partner?.verificationStatus} online=${online.status}`
+    );
+  });
+  await submitVerification(offlinePartner.token);
+
+  // 3
+  await step("3. admin approves; online gives 200; fixedPayToday 500", async () => {
+    await call("POST", `/admin/partners/${partner.id}/approve`, admin);
+    await call("POST", `/admin/partners/${offlinePartner.id}/approve`, admin);
+    const online = await call("POST", "/partners/availability", partner.token, { isOnline: true });
+    const dash = await call("GET", "/partners/dashboard", partner.token);
+    check(
+      "3. admin approves; online gives 200; fixedPayToday 500",
+      online.status === 200 && dash.body.fixedPayToday === 500,
+      `online=${online.status} fixedPayToday=${dash.body.fixedPayToday}`
+    );
+  });
+
+  // 4 (offlinePartner is approved but never went online)
+  await step("4. call to offline partner refused", async () => {
+    user2Socket = await connect(user2.token);
+    sockets.push(user2Socket);
+    const ack = await emitAck(user2Socket, "call:start", { partnerId: offlinePartner.id });
+    check("4. call to offline partner gives 'Partner is offline'", ack.error === "Partner is offline", JSON.stringify(ack.error ?? ""));
+  });
+
+  // 5
+  await step("5. ring, then missed for both sides", async () => {
+    partnerSocket = await connect(partner.token);
+    user1Socket = await connect(user1.token);
+    sockets.push(partnerSocket, user1Socket);
+    const incoming: unknown[] = [];
+    const missedPartner: unknown[] = [];
+    const missedUser: unknown[] = [];
+    partnerSocket.on("call:incoming", (e) => incoming.push(e));
+    partnerSocket.on("call:missed", (e) => missedPartner.push(e));
+    user1Socket.on("call:missed", (e) => missedUser.push(e));
+
+    const ack = await emitAck(user1Socket, "call:start", { partnerId: partner.id });
+    await sleep(300);
+    await sleep(RING_TIMEOUT_MS + 1000);
+    const hist = await call("GET", "/partners/calls/history?status=missed", partner.token);
+    const logged = hist.body.calls?.some((c: any) => String(c._id) === ack.call?._id && c.status === "missed");
+    check("5. partner receives call:incoming", incoming.length === 1);
+    check(
+      "5. both sides get call:missed and CallLog is missed",
+      missedPartner.length === 1 && missedUser.length === 1 && !!logged,
+      `partnerMissed=${missedPartner.length} userMissed=${missedUser.length} logged=${logged}`
+    );
+  });
+
+  // 6
+  await step("6. accepted call dropped -> connection_lost, billed", async () => {
+    const before = await call("GET", "/diamonds/balance", user1.token);
+    const ack = await emitAck(user1Socket!, "call:start", { partnerId: partner.id });
+    const endedEvents: any[] = [];
+    partnerSocket!.on("call:ended", (e) => endedEvents.push(e));
+    await emitAck(partnerSocket!, "call:respond", { callId: ack.call?._id, accept: true });
+    await sleep(1500);
+    user1Socket!.disconnect();
+    await sleep(CALL_RECONNECT_GRACE_MS + 1500);
+    const ended = endedEvents.find((e) => e.callId === ack.call?._id);
+    const hist = await call("GET", "/partners/calls/history?status=completed", partner.token);
+    const logged = hist.body.calls?.find((c: any) => String(c._id) === ack.call?._id);
+    const after = await call("GET", "/diamonds/balance", user1.token);
+    check("6. partner gets call:ended connection_lost", ended?.reason === "connection_lost", JSON.stringify(ended ?? null));
+    check("6. CallLog completed, durationSeconds >= 1", logged?.status === "completed" && logged.durationSeconds >= 1);
+    check(
+      "6. user's diamondBalance went down",
+      (after.body.diamondBalance ?? 0) < (before.body.diamondBalance ?? 0),
+      `before=${before.body.diamondBalance} after=${after.body.diamondBalance}`
+    );
+  });
+
+  // 7
+  await step("7. second caller refused while partner is busy", async () => {
+    user1Socket = await connect(user1.token);
+    sockets.push(user1Socket);
+    const first = await emitAck(user1Socket, "call:start", { partnerId: partner.id });
+    await emitAck(partnerSocket!, "call:respond", { callId: first.call?._id, accept: true });
+    const second = await emitAck(user2Socket!, "call:start", { partnerId: partner.id });
+    check("7. second call gives 'Partner is busy'", second.error === "Partner is busy", JSON.stringify(second.error ?? ""));
+    await emitAck(partnerSocket!, "call:end", { callId: first.call?._id });
+  });
+
+  // 8
+  await step("8. gift popup, history and summary", async () => {
+    const giftSocket = await connect(giftUser.token);
+    sockets.push(giftSocket);
+    const popups: any[] = [];
+    partnerSocket!.on("gift:received", (e) => popups.push(e));
+    const sent = await call("POST", `/discover/${partner.id}/gift`, giftUser.token, { giftId: "rose" });
+    await sleep(500);
+    const history = await call("GET", "/partners/gifts", partner.token);
+    const item = history.body.transactions?.[0];
+    const summary = await call("GET", "/partners/gifts/summary", partner.token);
+    check("8. partner receives gift:received", sent.status === 201 && popups.length === 1, `sent=${sent.status} popups=${popups.length}`);
+    check("8. history shows Rose Gift and sender name", item?.label === "Rose Gift" && !!item?.from?.name, `label=${item?.label}`);
+    check("8. summary giftsCount >= 1", summary.body.giftsCount >= 1, `giftsCount=${summary.body.giftsCount}`);
+  });
+
+  // 9
+  await step("9. after all sockets close, partner goes offline; online time counted", async () => {
+    partnerSocket!.disconnect();
+    await sleep(PRESENCE_GRACE_MS + 1500);
+    const me = await call("GET", "/partners/me", partner.token);
+    const dash = await call("GET", "/partners/dashboard", partner.token);
+    check("9. isOnline false after grace", me.body.partner?.isOnline === false);
+    check("9. online seconds today > 0", dash.body.onlineSecondsToday > 0, `onlineSecondsToday=${dash.body.onlineSecondsToday}`);
+  });
+
+  // 10
+  await step("10. payout shows fixed pay and gift bonus", async () => {
+    const payout = await call("GET", "/partners/payout", partner.token);
+    check(
+      "10. payout fixedPay 500 and gift bonus from step 8",
+      payout.body.fixedPay === 500 && payout.body.giftBonus >= 50,
+      `fixedPay=${payout.body.fixedPay} giftBonus=${payout.body.giftBonus}`
+    );
+  });
+
+  for (const s of sockets) s.disconnect();
+  const passed = results.filter(Boolean).length;
+  console.log(`\n${passed}/${results.length} checks passed`);
+  process.exit(results.every(Boolean) ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error("E2E run failed", err);
+  process.exit(1);
+});
