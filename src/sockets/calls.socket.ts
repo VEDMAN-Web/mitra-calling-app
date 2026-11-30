@@ -6,6 +6,7 @@ import { Partner } from "../models/Partner";
 import { DIAMONDS_PER_MINUTE_CALL } from "../config/diamondPackages";
 import { RING_TIMEOUT_MS } from "../config/presence";
 import { endOngoingCall, postCallOutcomeMessage, scheduleDiamondLimit } from "../shared/services/call.service";
+import { notifyPartner } from "../shared/services/notification.service";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
 import { generateAgoraToken, uidFromId } from "../common/utils/agora";
@@ -39,6 +40,8 @@ function startRingTimer(io: Server, callId: string, callerId: string, partnerId:
       io.to(room("user", callerId)).emit("call:missed", { callId });
       io.to(room("partner", partnerId)).emit("call:missed", { callId });
       await postCallOutcomeMessage(io, callerId, partnerId, "missed");
+      const caller = await User.findById(callerId).select("name");
+      await notifyPartner(partnerId, "call_missed", "Missed call", `${caller?.name ?? "A user"} tried to call you.`, { callId, userId: callerId });
     } catch (err) {
       console.error(`Calls: failed to mark call ${callId} as missed`, err);
     }

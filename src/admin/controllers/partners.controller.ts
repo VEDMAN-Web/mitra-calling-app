@@ -4,6 +4,7 @@ import { Types } from "mongoose";
 import { Partner } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
+import { notifyPartner } from "../../shared/services/notification.service";
 import { uploadPreviewVideo as uploadVideoToDrive, deleteDriveFile, extractDriveFileId } from "../../common/utils/googleDrive";
 
 type MulterFiles = { [field: string]: Express.Multer.File[] };
@@ -214,6 +215,12 @@ export async function approvePartner(req: Request, res: Response) {
   partner.verificationStatus = "approved";
   partner.rejectionReason = undefined;
   await partner.save();
+  await notifyPartner(
+    String(partner._id),
+    "verification_approved",
+    "You're approved! 🎉",
+    "You can now go online and start taking calls."
+  );
 
   res.json({ partner });
 }
@@ -226,6 +233,12 @@ export async function rejectPartner(req: Request, res: Response) {
   partner.verificationStatus = "rejected";
   partner.rejectionReason = reason || "Not specified";
   await partner.save();
+  await notifyPartner(
+    String(partner._id),
+    "verification_rejected",
+    "Verification not approved",
+    partner.rejectionReason || "Please check your documents and submit again."
+  );
 
   res.json({ partner });
 }

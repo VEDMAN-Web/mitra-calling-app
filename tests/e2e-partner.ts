@@ -125,6 +125,9 @@ async function main(): Promise<void> {
   await step("3. admin approves; online gives 200; fixedPayToday 500", async () => {
     await call("POST", `/admin/partners/${partner.id}/approve`, admin);
     await call("POST", `/admin/partners/${offlinePartner.id}/approve`, admin);
+    const notes = await call("GET", "/partners/notifications", partner.token);
+    const approvedNote = notes.body.notifications?.find((n: any) => n.type === "verification_approved");
+    check("3. approval notifies partner (1 unread verification_approved)", notes.body.unreadCount >= 1 && !!approvedNote && approvedNote.readAt === null, `unread=${notes.body.unreadCount}`);
     const online = await call("POST", "/partners/availability", partner.token, { isOnline: true });
     const dash = await call("GET", "/partners/dashboard", partner.token);
     check(
@@ -230,6 +233,12 @@ async function main(): Promise<void> {
       `last=${conv?.lastMessage?.text} unread=${conv?.unreadCount}`
     );
 
+    const missedNotes = await call("GET", "/partners/notifications", partner.token);
+    check(
+      "7b. missed call creates a call_missed notification",
+      missedNotes.body.notifications?.some((n: any) => n.type === "call_missed" && String(n.body).endsWith("tried to call you.")) === true
+    );
+
     const answered = await emitAck(user1Socket!, "call:start", { partnerId: partner.id });
     await emitAck(partnerSocket!, "call:respond", { callId: answered.call?._id, accept: true });
     await sleep(2000);
@@ -265,6 +274,9 @@ async function main(): Promise<void> {
     check("8. dashboard giftBonusToday rises by 5", dashAfter.body.giftBonusToday - dashBefore.body.giftBonusToday === 5,
       `before=${dashBefore.body.giftBonusToday} after=${dashAfter.body.giftBonusToday}`);
     check("8. summary giftsCount >= 1", summary.body.giftsCount >= 1, `giftsCount=${summary.body.giftsCount}`);
+    const giftNotes = await call("GET", "/partners/notifications", partner.token);
+    const giftNote = giftNotes.body.notifications?.find((n: any) => n.type === "gift_received");
+    check("8. gift_received notification says +₹5", giftNote?.body?.startsWith("+₹5 from "), `body=${giftNote?.body}`);
   });
 
   // 9
@@ -280,6 +292,8 @@ async function main(): Promise<void> {
   // 10
   await step("10. payout shows fixed pay and gift bonus", async () => {
     const payout = await call("GET", "/partners/payout", partner.token);
+    const read = await call("POST", "/partners/notifications/read", partner.token, {});
+    check("10. mark all read gives unreadCount 0", read.status === 200 && read.body.unreadCount === 0, JSON.stringify(read.body));
     check(
       "10. payout in rupees: fixedPay 500, giftBonus 5, totalPayout 505",
       payout.body.fixedPay === 500 && payout.body.giftBonus === 5 && payout.body.totalPayout === 505,

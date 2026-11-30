@@ -5,6 +5,7 @@ import attendanceRoutes from "./attendance.routes";
 import earningsRoutes from "./earnings.routes";
 import callsRoutes from "./calls.routes";
 import chatRoutes from "./chat.routes";
+import notificationsRoutes from "./notifications.routes";
 
 const router = Router();
 
@@ -14,5 +15,6 @@ router.use("/", attendanceRoutes);
 router.use("/", earningsRoutes);
 router.use("/", callsRoutes);
 router.use("/", chatRoutes);
+router.use("/notifications", notificationsRoutes);
 
 export default router;
