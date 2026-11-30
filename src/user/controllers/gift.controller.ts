@@ -7,6 +7,7 @@ import { PartnerTransaction } from "../../models/PartnerTransaction";
 import { GIFTS, PARTNER_GIFT_SHARE } from "../../config/gifts";
 import { HttpError } from "../../common/utils/HttpError";
 import { emitToActor } from "../../sockets/chat.socket";
+import { bonusInrOf, inrForGiftDiamonds } from "../../common/utils/giftBonus";
 
 export async function sendGift(req: Request, res: Response) {
   const partnerId = String(req.params.partnerId);
@@ -39,6 +40,7 @@ export async function sendGift(req: Request, res: Response) {
     partnerId: partner._id,
     type: "gift_bonus",
     amountDiamonds: partnerBonus,
+    amountInr: inrForGiftDiamonds(gift.diamonds),
     meta: {
       giftId: gift.id,
       userId: String(user._id),
@@ -54,7 +56,7 @@ export async function sendGift(req: Request, res: Response) {
     label: gift.label,
     emoji: gift.emoji,
     valueDiamonds: gift.diamonds,
-    partnerBonus,
+    bonusInr: bonusInrOf(bonusTx),
     from: { id: String(user._id), name: user.name },
     createdAt: bonusTx.createdAt,
   });

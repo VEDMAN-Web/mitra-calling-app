@@ -5,8 +5,9 @@ import { Attendance } from "../../models/Attendance";
 import { CallLog } from "../../models/CallLog";
 import { PartnerTransaction, IPartnerTransaction } from "../../models/PartnerTransaction";
 import { User } from "../../models/User";
-import { GIFTS, PARTNER_GIFT_SHARE } from "../../config/gifts";
+import { GIFTS } from "../../config/gifts";
 import { istDateString, istDayRange } from "../../common/utils/istDay";
+import { BONUS_INR_EXPRESSION, bonusInrOf, giftValueDiamondsOf, roundInr } from "../../common/utils/giftBonus";
 import { onlineSecondsToday } from "../../shared/services/presence.service";
 import { HttpError } from "../../common/utils/HttpError";
 
@@ -18,7 +19,7 @@ export async function getDashboard(req: Request, res: Response) {
   const attendance = await Attendance.findOne({ partnerId, date: today });
   const giftBonusAgg = await PartnerTransaction.aggregate([
     { $match: { partnerId: new Types.ObjectId(partnerId), createdAt: { $gte: startOfDay } } },
-    { $group: { _id: null, total: { $sum: "$amountDiamonds" } } },
+    { $group: { _id: null, total: { $sum: BONUS_INR_EXPRESSION } } },
   ]);
   const callsToday = await CallLog.find({
     partnerId,
@@ -29,11 +30,14 @@ export async function getDashboard(req: Request, res: Response) {
   const callsCompleted = callsToday.length;
   const totalTalkSeconds = callsToday.reduce((sum, c) => sum + (c.durationSeconds || 0), 0);
   const avgCallDurationSeconds = callsCompleted ? Math.round(totalTalkSeconds / callsCompleted) : 0;
+  const fixedPayToday = attendance?.fixedPayAmount ?? 0;
+  const giftBonusToday = roundInr(giftBonusAgg[0]?.total ?? 0);
 
   res.json({
     isOnline: (await Partner.findById(partnerId).select("isOnline"))?.isOnline ?? false,
-    fixedPayToday: attendance?.fixedPayAmount ?? 0,
-    giftBonusToday: giftBonusAgg[0]?.total ?? 0,
+    fixedPayToday,
+    giftBonusToday,
+    totalPayoutToday: roundInr(fixedPayToday + giftBonusToday),
     callsCompleted,
     totalTalkSeconds,
     avgCallDurationSeconds,
@@ -55,7 +59,7 @@ export async function getPayoutSummary(req: Request, res: Response) {
         createdAt: { $gte: startOfDay, $lte: endOfDay },
       },
     },
-    { $group: { _id: null, total: { $sum: "$amountDiamonds" } } },
+    { $group: { _id: null, total: { $sum: BONUS_INR_EXPRESSION } } },
   ]);
   const calls = await CallLog.find({
     partnerId,
@@ -67,13 +71,13 @@ export async function getPayoutSummary(req: Request, res: Response) {
   const totalTalkSeconds = calls.reduce((sum, c) => sum + (c.durationSeconds || 0), 0);
   const avgCallDurationSeconds = callsCompleted ? Math.round(totalTalkSeconds / callsCompleted) : 0;
   const fixedPay = attendance?.fixedPayAmount ?? 0;
-  const giftBonus = giftBonusAgg[0]?.total ?? 0;
+  const giftBonus = roundInr(giftBonusAgg[0]?.total ?? 0);
 
   res.json({
     date,
     fixedPay,
     giftBonus,
-    totalPayout: fixedPay + giftBonus,
+    totalPayout: roundInr(fixedPay + giftBonus),
     callsCompleted,
     totalTalkSeconds,
     avgCallDurationSeconds,
@@ -95,11 +99,6 @@ function giftMetaOf(tx: IPartnerTransaction): GiftMeta {
 }
 
 // Records made before the gift fields were stored get label, emoji, value and sender name filled in here.
-function giftValueOf(tx: IPartnerTransaction): number {
-  const meta = giftMetaOf(tx);
-  return meta.giftValueDiamonds ?? GIFTS.find((g) => g.id === meta.giftId)?.diamonds ?? 0;
-}
-
 function toGiftHistoryItem(tx: IPartnerTransaction, nameById: Map<string, string>) {
   const meta = giftMetaOf(tx);
   const gift = GIFTS.find((g) => g.id === meta.giftId);
@@ -109,8 +108,8 @@ function toGiftHistoryItem(tx: IPartnerTransaction, nameById: Map<string, string
     giftId: meta.giftId ?? null,
     label: meta.giftLabel ?? gift?.label ?? null,
     emoji: meta.giftEmoji ?? gift?.emoji ?? null,
-    valueDiamonds: giftValueOf(tx),
-    bonus: tx.amountDiamonds,
+    valueDiamonds: giftValueDiamondsOf(meta),
+    bonusInr: bonusInrOf(tx),
     from: { id: fromId, name: meta.userName ?? (fromId ? nameById.get(fromId) ?? null : null) },
     createdAt: tx.createdAt,
   };
@@ -147,16 +146,15 @@ export async function getGiftSummary(req: Request, res: Response) {
   const bonuses = await PartnerTransaction.find({
     partnerId,
     createdAt: { $gte: start, $lte: end },
-  }).select("amountDiamonds meta");
+  }).select("amountDiamonds amountInr meta");
 
-  const giftValueTotal = bonuses.reduce((sum, tx) => sum + giftValueOf(tx), 0);
-  const bonusTotal = bonuses.reduce((sum, tx) => sum + tx.amountDiamonds, 0);
+  const giftDiamondsTotal = bonuses.reduce((sum, tx) => sum + giftValueDiamondsOf(giftMetaOf(tx)), 0);
+  const bonusTotalInr = roundInr(bonuses.reduce((sum, tx) => sum + bonusInrOf(tx), 0));
 
   res.json({
     date,
     giftsCount: bonuses.length,
-    giftValueTotal,
-    bonusTotal,
-    sharePercent: PARTNER_GIFT_SHARE * 100,
+    giftDiamondsTotal,
+    bonusTotalInr,
   });
 }

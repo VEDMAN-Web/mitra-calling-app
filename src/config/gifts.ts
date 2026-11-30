@@ -14,3 +14,7 @@ export const GIFTS: Gift[] = [
 
 export const PARTNER_GIFT_SHARE = 0.5;
 export const PARTNER_FIXED_DAILY_PAY = 500;
+
+// Rupees the partner earns per gift diamond the user spends. PLACEHOLDER: Vedant sets the final value later.
+// Keep this as the only place this number is defined.
+export const PARTNER_INR_PER_GIFT_DIAMOND = 0.05;

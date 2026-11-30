@@ -11,7 +11,7 @@ router.use(requirePartnerAuth);
  * /partners/dashboard:
  *   get:
  *     summary: Today's home screen summary (fixed pay, gift bonus, KPIs)
- *     description: Returns today's dashboard numbers, computed on the fly from today's attendance, calls, and gift bonus records.
+ *     description: Returns today's dashboard numbers, computed on the fly from today's attendance, calls, and gift bonus records. All money is in rupees (INR): giftBonusToday, and totalPayoutToday = fixedPayToday + giftBonusToday.
  *     tags: [Partner Profile]
  *     responses:
  *       200:
@@ -24,7 +24,7 @@ router.get("/dashboard", asyncHandler(getDashboard));
  * /partners/payout:
  *   get:
  *     summary: Daily payout summary (fixed pay + gift bonus; settled in person, no in-app withdrawal)
- *     description: Returns the fixed pay plus gift bonus total for the given date (defaults to today). Payouts are settled in person; there is no in-app withdrawal.
+ *     description: Returns the fixed pay plus gift bonus total for the given date (defaults to today). fixedPay, giftBonus and totalPayout are in rupees (INR). Payouts are settled in person; there is no in-app withdrawal.
  *     tags: [Partner Profile]
  *     parameters:
  *       - in: query
@@ -42,7 +42,7 @@ router.get("/payout", asyncHandler(getPayoutSummary));
  * /partners/gifts/summary:
  *   get:
  *     summary: Gift totals for one day (count, gift value, bonus, share)
- *     description: Returns how many gifts the partner received on the given date (IST), the total gift value in diamonds, the bonus she earned, and the share percentage.
+ *     description: Returns how many gifts the partner received on the given date (IST), the total gift value in diamonds (giftDiamondsTotal), and the bonus in rupees (bonusTotalInr).
  *     tags: [Partner Profile]
  *     parameters:
  *       - in: query
@@ -62,7 +62,7 @@ router.get("/gifts/summary", asyncHandler(getGiftSummary));
  * /partners/gifts:
  *   get:
  *     summary: List my gift bonus history
- *     description: Returns a paginated history of gifts the partner received. Each item has id, giftId, label, emoji, valueDiamonds, bonus, from (id, name) and createdAt. The page and limit query params are unchanged.
+ *     description: Returns a paginated history of gifts the partner received. Each item has id, giftId, label, emoji, valueDiamonds (gift value in diamonds), bonusInr (her bonus in rupees), from (id, name) and createdAt. The page and limit query params are unchanged.
  *     tags: [Partner Profile]
  *     parameters:
  *       - in: query
