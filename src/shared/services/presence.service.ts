@@ -1,10 +1,10 @@
 // NOTE: offline grace timers live in process memory. Assumes one backend process (PM2 single instance).
 import { Partner } from "../../models/Partner";
 import { Attendance } from "../../models/Attendance";
-import { PARTNER_FIXED_DAILY_PAY } from "../../config/gifts";
 import { PRESENCE_GRACE_MS } from "../../config/presence";
 import { istDateString, istDayRange } from "../../common/utils/istDay";
 import { isConnected } from "../../sockets/connections";
+import { awardFixedPayIfEligible } from "./wallet.service";
 
 const offlineTimers = new Map<string, NodeJS.Timeout>();
 
@@ -26,7 +26,7 @@ export async function goOnline(partnerId: string): Promise<void> {
   await Partner.updateOne({ _id: partnerId, onlineSince: null }, { $set: { onlineSince: now } });
   await Attendance.findOneAndUpdate(
     { partnerId, date: istDateString(now) },
-    { $setOnInsert: { fixedPayAmount: PARTNER_FIXED_DAILY_PAY, firstOnlineAt: now } },
+    { $setOnInsert: { firstOnlineAt: now } },
     { upsert: true }
   );
   // Online over REST with no socket: the grace timer still applies, so she is not stuck online forever.
@@ -37,13 +37,17 @@ export async function goOffline(partnerId: string, at: Date = new Date()): Promi
   clearOfflineTimer(partnerId);
   const partner = await Partner.findById(partnerId).select("onlineSince");
   if (partner?.onlineSince) {
-    await Attendance.findOneAndUpdate(
-      { partnerId, date: istDateString(partner.onlineSince) },
+    const date = istDateString(partner.onlineSince);
+    const attendance = await Attendance.findOneAndUpdate(
+      { partnerId, date },
       {
         $inc: { onlineSeconds: secondsBetween(partner.onlineSince, at) },
-        $setOnInsert: { fixedPayAmount: PARTNER_FIXED_DAILY_PAY, firstOnlineAt: partner.onlineSince },
+        $setOnInsert: { firstOnlineAt: partner.onlineSince },
       },
-      { upsert: true }
+      { upsert: true, new: true }
+    );
+    await awardFixedPayIfEligible(partnerId, date, attendance.onlineSeconds).catch((err) =>
+      console.error(`Wallet: failed to check fixed pay for partner ${partnerId}`, err)
     );
   }
   await Partner.updateOne({ _id: partnerId }, { $set: { isOnline: false }, $unset: { onlineSince: 1 } });

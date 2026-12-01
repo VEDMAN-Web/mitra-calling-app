@@ -10,6 +10,7 @@ import { emitToActor } from "../../sockets/chat.socket";
 import { bonusInrOf, inrForGiftDiamonds } from "../../common/utils/giftBonus";
 import { notifyPartner } from "../../shared/services/notification.service";
 import { isBlocked } from "../../shared/services/block.service";
+import { nextIstDayStart } from "../../common/utils/istDay";
 
 export async function sendGift(req: Request, res: Response) {
   const partnerId = String(req.params.partnerId);
@@ -39,11 +40,14 @@ export async function sendGift(req: Request, res: Response) {
   });
 
   const partnerBonus = Math.round(gift.diamonds * PARTNER_GIFT_SHARE);
+  const bonusInr = inrForGiftDiamonds(gift.diamonds);
   const bonusTx = await PartnerTransaction.create({
     partnerId: partner._id,
     type: "gift_bonus",
     amountDiamonds: partnerBonus,
-    amountInr: inrForGiftDiamonds(gift.diamonds),
+    amountInr: bonusInr,
+    amountPaise: Math.round(bonusInr * 100),
+    availableAt: nextIstDayStart(),
     meta: {
       giftId: gift.id,
       userId: String(user._id),

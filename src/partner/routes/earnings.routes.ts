@@ -23,8 +23,8 @@ router.get("/dashboard", asyncHandler(getDashboard));
  * @openapi
  * /partners/payout:
  *   get:
- *     summary: Daily payout summary (fixed pay + gift bonus; settled in person, no in-app withdrawal)
- *     description: Returns the fixed pay plus gift bonus total for the given date (defaults to today). fixedPay, giftBonus and totalPayout are in rupees (INR). Payouts are settled in person; there is no in-app withdrawal.
+ *     summary: Daily payout summary (fixed pay + gift bonus for one day) plus current wallet balance
+ *     description: Returns the fixed pay plus gift bonus total for the given date (defaults to today). fixedPay, giftBonus and totalPayout are in rupees (INR). availablePaise and pendingPaise are the partner's current wallet balance (whole paise) — see /partners/wallet for the full breakdown and withdrawals.
  *     tags: [Partner Profile]
  *     parameters:
  *       - in: query

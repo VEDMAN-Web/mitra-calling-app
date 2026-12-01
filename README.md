@@ -33,6 +33,7 @@ Requires a running MongoDB instance (default: `mongodb://localhost:27017/mitra_c
 | `JWT_SECRET`       | Secret used to sign JWTs                              | —                                              |
 | `JWT_EXPIRES_IN`    | JWT expiry                                            | `30d`                                         |
 | `ADMIN_API_KEY`     | Shared key required in `x-admin-key` for admin routes | —                                              |
+| `PAYOUT_ENCRYPTION_KEY` | 64-char hex (32 bytes), encrypts partner bank account number + PAN at rest | — |
 
 ## Scripts
 
@@ -70,19 +71,23 @@ All routes are prefixed with `/api`.
 - **Auth** — `POST /partners/auth/otp/request`, `POST /partners/auth/otp/verify`
 - **Profile** — `GET/PATCH /partners/me`, `POST /partners/verification` (multipart: `idType`, `idImage`, `selfieImage`), `POST /partners/availability`
 - **Earnings** — `GET /partners/dashboard` (today's numbers), `GET /partners/payout?date=YYYY-MM-DD`, `GET /partners/gifts`
+- **Wallet & withdrawals** — `GET /partners/wallet`, `GET /partners/wallet/transactions`, `GET/PUT /partners/payout-account`, `POST/GET /partners/withdrawals`
 - **Chats** — `GET /partners/chats`, `GET/POST /partners/chats/:conversationId/messages` (same conversations as the user side, mirrored for the partner's auth)
 - **Calls** — `POST /partners/calls/:callId/respond` (accept/decline), `POST /partners/calls/:callId/end`, `GET /partners/calls/history`
 
 **Admin** (`x-admin-key` header, no JWT)
 - `GET /admin/partners/pending`, `POST /admin/partners/:id/approve`, `POST /admin/partners/:id/reject`
+- **Withdrawals** — `GET /admin/withdrawals?status=`, `POST /admin/withdrawals/:id/mark-paid`, `POST /admin/withdrawals/:id/reject`
+- **Payout accounts** — `GET /admin/partners/:id/payout-account`, `POST /admin/partners/:id/payout-account/reveal|approve|reject`, `POST /admin/partners/:id/adjustment`
 
 ## How the pieces fit together
 
 - A **User** calls/chats/gifts a **Partner** — they're different Mongo collections with separate JWTs (`role: "user"` vs `role: "partner"` in the token), so a user's token can't hit partner-only routes and vice versa.
 - A **Partner** only shows up in Discover once `verificationStatus` is `approved` (submit via `/partners/verification`, approve via the admin endpoints — there's no admin UI yet, just these endpoints).
-- Going online (`POST /partners/availability`) the first time in a calendar day creates an `Attendance` row with a fixed daily pay amount (₹500, see `PARTNER_FIXED_DAILY_PAY` in `src/config/gifts.ts`).
+- Going online (`POST /partners/availability`) the first time in a calendar day creates an `Attendance` row. The ₹500 fixed daily pay (`PARTNER_FIXED_DAILY_PAY` in `src/config/gifts.ts`) is only credited once she's been online at least `MIN_ONLINE_SECONDS_FOR_FIXED_PAY` (`src/config/wallet.ts`, 4 hours by default) that day — checked on disconnect and every heartbeat tick (`src/shared/services/wallet.service.ts` `awardFixedPayIfEligible`).
 - **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Billing (20 coins/minute from the user's wallet) only happens for time between accept and end.
-- **Gifts** (`src/config/gifts.ts`) are spent from the user's coin wallet; 50% of the coin cost is credited to the partner's gift-bonus ledger (`PartnerTransaction`), which only ever grows — there's no partner-side spend/withdraw, matching "settled in person" from the UI.
+- **Gifts** (`src/config/gifts.ts`) are spent from the user's coin wallet; 50% of the coin cost is credited to the partner's gift-bonus ledger (`PartnerTransaction`).
+- **Wallet** (`src/shared/services/wallet.service.ts`): `PartnerTransaction` is an append-only ledger (gift bonus, fixed pay, withdrawal, withdrawal reversal, admin adjustment) — the balance is always the sum of its lines, nothing is ever edited or deleted. Money earned today becomes withdrawable the next day (IST). A partner requests a payout once her `PayoutAccount` (UPI or bank, bank number/PAN encrypted — `src/common/utils/encryption.ts`) is admin-approved; the Super admin pays by hand and marks the `WithdrawalRequest` paid with a bank reference number (UTR), or rejects it (money goes back to her wallet). Every admin money action is written to `AdminActivityLog`.
 - Partner KPIs/payout are computed on the fly from `CallLog` + `PartnerTransaction` + `Attendance` for a given day, not stored as a running total.
 
 ## Real-time events (Socket.io)

@@ -9,7 +9,7 @@ const spec = swaggerJsdoc({
     info: {
       title: "Mitra Partner API",
       version: "1.0.0",
-      description: `Backend API for the Mitra partner app (the people who get called): auth, profile, ID/selfie verification, availability, chats, calls, earnings. For the user-side API, see /user/api-docs. For admin endpoints (partner verification review), see /admin/api-docs.
+      description: `Backend API for the Mitra partner app (the people who get called): auth, profile, ID/selfie verification, availability, chats, calls, earnings, wallet and withdrawals. For the user-side API, see /user/api-docs. For admin endpoints (partner verification review, withdrawal payouts), see /admin/api-docs.
 
 ## Real-time events (Socket.io)
 
@@ -46,6 +46,7 @@ Sending via \`POST /partners/chats/{conversationId}/messages\` also triggers a \
     `${routesDir}/profile.routes.{ts,js}`,
     `${routesDir}/attendance.routes.{ts,js}`,
     `${routesDir}/earnings.routes.{ts,js}`,
+    `${routesDir}/wallet.routes.{ts,js}`,
     `${routesDir}/calls.routes.{ts,js}`,
     `${routesDir}/chat.routes.{ts,js}`,
   ],

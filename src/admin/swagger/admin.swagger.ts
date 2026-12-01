@@ -21,7 +21,15 @@ const spec = swaggerJsdoc({
     `${userRoutesDir}/auth.routes.{ts,js}`,
     `${routesDir}/partners.routes.{ts,js}`,
     `${routesDir}/users.routes.{ts,js}`,
+    `${routesDir}/withdrawals.routes.{ts,js}`,
+    `${routesDir}/payoutAccounts.routes.{ts,js}`,
   ],
 }) as any;
 
-export default keepTag(spec, ["Admin", "Admin Partners", "Admin Users"]);
+export default keepTag(spec, [
+  "Admin",
+  "Admin Partners",
+  "Admin Users",
+  "Admin Withdrawals",
+  "Admin Payout Accounts",
+]);

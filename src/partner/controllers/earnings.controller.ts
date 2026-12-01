@@ -9,6 +9,7 @@ import { GIFTS } from "../../config/gifts";
 import { istDateString, istDayRange } from "../../common/utils/istDay";
 import { BONUS_INR_EXPRESSION, bonusInrOf, giftValueDiamondsOf, roundInr } from "../../common/utils/giftBonus";
 import { onlineSecondsToday } from "../../shared/services/presence.service";
+import { getWalletSummary } from "../../shared/services/wallet.service";
 import { HttpError } from "../../common/utils/HttpError";
 
 export async function getDashboard(req: Request, res: Response) {
@@ -72,6 +73,7 @@ export async function getPayoutSummary(req: Request, res: Response) {
   const avgCallDurationSeconds = callsCompleted ? Math.round(totalTalkSeconds / callsCompleted) : 0;
   const fixedPay = attendance?.fixedPayAmount ?? 0;
   const giftBonus = roundInr(giftBonusAgg[0]?.total ?? 0);
+  const wallet = await getWalletSummary(partnerId);
 
   res.json({
     date,
@@ -81,7 +83,8 @@ export async function getPayoutSummary(req: Request, res: Response) {
     callsCompleted,
     totalTalkSeconds,
     avgCallDurationSeconds,
-    settlementStatus: "to_be_paid_in_person",
+    availablePaise: wallet.availablePaise,
+    pendingPaise: wallet.pendingPaise,
   });
 }
 
