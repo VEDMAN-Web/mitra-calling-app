@@ -35,6 +35,14 @@ class CreateProfileLanguageToggled extends CreateProfileEvent {
   List<Object?> get props => [language];
 }
 
+class CreateProfileAvatarPicked extends CreateProfileEvent {
+  const CreateProfileAvatarPicked(this.path);
+  final String path;
+
+  @override
+  List<Object?> get props => [path];
+}
+
 class CreateProfileSubmitted extends CreateProfileEvent {
   const CreateProfileSubmitted();
 }

@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
+import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/partner_repository.dart';
 import '../../chats/bloc/chats_bloc.dart';
@@ -70,8 +71,10 @@ class HomeScreen extends StatelessWidget {
                 ..add(const GiftRewardsStarted()),
         ),
         BlocProvider(
-          create: (_) =>
-              ProfileBloc(repository: partners)..add(const ProfileStarted()),
+          create: (ctx) => ProfileBloc(
+            repository: partners,
+            authRepository: ctx.read<AuthRepository>(),
+          )..add(const ProfileStarted()),
         ),
       ],
       child: BlocBuilder<HomeBloc, HomeState>(

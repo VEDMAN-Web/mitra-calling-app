@@ -11,6 +11,12 @@ class ChatDetailsStarted extends ChatDetailsEvent {
   const ChatDetailsStarted();
 }
 
+/// Scrolled to the end: load the next page of messages.
+class ChatDetailsMoreRequested extends ChatDetailsEvent {
+  const ChatDetailsMoreRequested();
+}
+
+/// Send tapped in the composer.
 class ChatMessageSent extends ChatDetailsEvent {
   const ChatMessageSent(this.text);
   final String text;
@@ -27,4 +33,18 @@ class ChatCallRequestDeferred extends ChatDetailsEvent {
 /// "Accept" on the video call request card.
 class ChatCallRequestAccepted extends ChatDetailsEvent {
   const ChatCallRequestAccepted();
+}
+
+/// A `message:new` for this conversation.
+class _ChatMessageReceived extends ChatDetailsEvent {
+  const _ChatMessageReceived(this.message);
+  final ChatMessage message;
+
+  @override
+  List<Object?> get props => [message];
+}
+
+/// The socket came back after a drop.
+class _ChatReconnected extends ChatDetailsEvent {
+  const _ChatReconnected();
 }

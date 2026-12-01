@@ -1,28 +1,32 @@
 part of 'upload_id_bloc.dart';
 
-enum UploadIdStatus { editing, submitting, submitted, failure }
+enum UploadIdStatus { editing, submitted }
 
 class UploadIdState extends Equatable {
   const UploadIdState({
     this.selected = IdDocumentType.aadhaar,
-    this.hasDocument = false,
+    this.documentPath,
     this.status = UploadIdStatus.editing,
   });
 
   final IdDocumentType selected;
-  final bool hasDocument;
+
+  /// Local path of the ID photo.
+  final String? documentPath;
   final UploadIdStatus status;
+
+  bool get hasDocument => documentPath != null;
 
   UploadIdState copyWith({
     IdDocumentType? selected,
-    bool? hasDocument,
+    String? documentPath,
     UploadIdStatus? status,
   }) => UploadIdState(
     selected: selected ?? this.selected,
-    hasDocument: hasDocument ?? this.hasDocument,
+    documentPath: documentPath ?? this.documentPath,
     status: status ?? this.status,
   );
 
   @override
-  List<Object?> get props => [selected, hasDocument, status];
+  List<Object?> get props => [selected, documentPath, status];
 }

@@ -11,6 +11,8 @@ import '../../../core/widgets/outline_pill_button.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../core/widgets/shimmer_loading.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/tip_card.dart';
 import '../../../data/models/chat_models.dart';
 import '../../../data/repositories/chat_repository.dart';
@@ -27,11 +29,20 @@ class ChatDetailsScreen extends StatelessWidget {
       create: (ctx) =>
           ChatDetailsBloc(repository: ctx.read<ChatRepository>(), chat: chat)
             ..add(const ChatDetailsStarted()),
-      child: BlocListener<ChatDetailsBloc, ChatDetailsState>(
-        listenWhen: (p, c) => c.acceptedCalls > p.acceptedCalls,
-        listener: (context, _) =>
-            Navigator.of(context)
-                .pushNamed(AppRoutes.videoCall, arguments: chat.name),
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<ChatDetailsBloc, ChatDetailsState>(
+            listenWhen: (p, c) => c.acceptedCalls > p.acceptedCalls,
+            listener: (context, _) =>
+                Navigator.of(context)
+                    .pushNamed(AppRoutes.videoCall, arguments: chat.name),
+          ),
+          BlocListener<ChatDetailsBloc, ChatDetailsState>(
+            listenWhen: (p, c) => p.noticeId != c.noticeId,
+            listener: (context, state) =>
+                AppSnackbar.error(context, state.notice!),
+          ),
+        ],
         child: Scaffold(
           body: LightBackground(
             child: SafeArea(
@@ -121,52 +132,133 @@ class _ChatHeader extends StatelessWidget {
   }
 }
 
-class _MessageList extends StatelessWidget {
+class _MessageList extends StatefulWidget {
   const _MessageList({required this.state});
 
   final ChatDetailsState state;
 
   @override
-  Widget build(BuildContext context) {
-    if (state.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+  State<_MessageList> createState() => _MessageListState();
+}
+
+class _MessageListState extends State<_MessageList> {
+  final _scroll = ScrollController();
+
+  @override
+  void didUpdateWidget(_MessageList old) {
+    super.didUpdateWidget(old);
+    final before = old.state.messages.items;
+    final after = widget.state.messages.items;
+    if (after.isEmpty || identical(before, after)) return;
+    final newest = after.last;
+    final isNew = before.isEmpty || before.last.id != newest.id;
+    if (!isNew || before.isEmpty) return;
+    // Follow the conversation: always for the partner's own message,
+    // otherwise only if they were already reading the latest messages.
+    final nearBottom =
+        !_scroll.hasClients ||
+        _scroll.position.maxScrollExtent - _scroll.position.pixels < 240;
+    if (newest.isMine || nearBottom) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scroll.hasClients) return;
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      });
     }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
     final bloc = context.read<ChatDetailsBloc>();
-    return ListView(
-      reverse: false,
-      padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
-      children: [
-        Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-            decoration: BoxDecoration(
-              color: AppColors.incomingBubble,
-              borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-            ),
-            child: const Text(
-              AppStrings.today,
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+    if (state.isLoading && state.messages.page == 0) {
+      return const _MessagesSkeleton();
+    }
+    if (state.error != null && state.messages.page == 0) {
+      return ErrorRetryView(
+        message: state.error!,
+        onRetry: () => bloc.add(const ChatDetailsStarted()),
+      );
+    }
+    final messages = state.messages.items;
+    return LoadMoreListener(
+      onLoadMore: () => bloc.add(const ChatDetailsMoreRequested()),
+      child: ListView(
+        controller: _scroll,
+        reverse: false,
+        padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
+        children: [
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.incomingBubble,
+                borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+              ),
+              child: const Text(
+                AppStrings.today,
+                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 22),
-        for (final m in state.messages) ...[
-          _Bubble(message: m),
+          const SizedBox(height: 22),
+          if (messages.isEmpty && !state.hasCallRequest)
+            const EmptyStateView(message: AppStrings.noMessages, emoji: '💬'),
+          for (final m in messages) ...[
+            _Bubble(message: m),
+            const SizedBox(height: 13),
+          ],
+          if (state.messages.isLoadingMore) const LoadMoreIndicator(),
+          if (state.hasCallRequest) ...[
+            const SizedBox(height: 18),
+            _CallRequestCard(
+              onLater: () => bloc.add(const ChatCallRequestDeferred()),
+              onAccept: () => bloc.add(const ChatCallRequestAccepted()),
+            ),
+          ],
           const SizedBox(height: 13),
-        ],
-        if (state.hasCallRequest) ...[
-          const SizedBox(height: 18),
-          _CallRequestCard(
-            onLater: () => bloc.add(const ChatCallRequestDeferred()),
-            onAccept: () => bloc.add(const ChatCallRequestAccepted()),
+          const TipCard(
+            prefix: AppStrings.rememberPrefix,
+            text: AppStrings.rememberText,
           ),
         ],
-        const SizedBox(height: 13),
-        const TipCard(
-          prefix: AppStrings.rememberPrefix,
-          text: AppStrings.rememberText,
-        ),
-      ],
+      ),
+    );
+  }
+}
+
+class _MessagesSkeleton extends StatelessWidget {
+  const _MessagesSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width * 0.5;
+    return AppShimmer(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 62, 18, 16),
+        children: [
+          for (var i = 0; i < 6; i++)
+            Align(
+              alignment: i.isEven
+                  ? Alignment.centerLeft
+                  : Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 13),
+                child: ShimmerBox(width: width, height: 56, radius: 20),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -326,13 +418,33 @@ class _ComposerState extends State<_Composer> {
     super.dispose();
   }
 
+  /// Text of the message waiting for the server's ack.
+  String? _pending;
+
+  /// Sends over the socket. The draft stays until the server confirms, so
+  /// nothing is lost if sending fails; taps while sending are ignored.
   void _send() {
-    context.read<ChatDetailsBloc>().add(ChatMessageSent(_controller.text));
-    _controller.clear();
+    final bloc = context.read<ChatDetailsBloc>();
+    final text = _controller.text.trim();
+    if (text.isEmpty || bloc.state.isSending) return;
+    _pending = text;
+    bloc.add(ChatMessageSent(text));
   }
 
   @override
   Widget build(BuildContext context) {
+    return BlocListener<ChatDetailsBloc, ChatDetailsState>(
+      listenWhen: (p, c) => c.sentCount != p.sentCount,
+      listener: (context, _) {
+        // Clear only if the partner hasn't started typing something else.
+        if (_controller.text.trim() == _pending) _controller.clear();
+        _pending = null;
+      },
+      child: _buildComposer(),
+    );
+  }
+
+  Widget _buildComposer() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 8, 18, 14),
       child: Row(

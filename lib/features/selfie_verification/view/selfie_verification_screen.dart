@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -7,24 +9,50 @@ import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/media_picker.dart';
 import '../../../core/widgets/page_layout.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/partner_app_bar.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../data/repositories/partner_repository.dart';
 import '../bloc/selfie_bloc.dart';
 
 class SelfieVerificationScreen extends StatelessWidget {
-  const SelfieVerificationScreen({super.key});
+  const SelfieVerificationScreen({super.key, this.args});
+
+  /// The ID picked on the previous step.
+  final SelfieArgs? args;
+
+  static Future<void> _capture(BuildContext context) async {
+    final bloc = context.read<SelfieBloc>();
+    try {
+      final path = await context.read<MediaPicker>().pickImage(
+        fromCamera: true,
+        frontCamera: true,
+      );
+      if (path != null) bloc.add(SelfieTaken(path));
+    } catch (_) {
+      if (context.mounted) AppSnackbar.error(context, AppStrings.cameraFailed);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (ctx) => SelfieBloc(repository: ctx.read<PartnerRepository>()),
+      create: (ctx) =>
+          SelfieBloc(repository: ctx.read<PartnerRepository>(), args: args),
       child: BlocListener<SelfieBloc, SelfieState>(
         listenWhen: (p, c) => p.status != c.status,
         listener: (context, state) {
           if (state.status == SelfieStatus.submitted) {
-            Navigator.of(context).pushNamed(AppRoutes.applicationStatus);
+            AppSnackbar.show(context, AppStrings.verificationSubmitted);
+            Navigator.of(context).pushNamedAndRemoveUntil(
+              AppRoutes.applicationStatus,
+              (_) => false,
+            );
+          } else if (state.status == SelfieStatus.failure &&
+              state.error != null) {
+            AppSnackbar.error(context, state.error!);
           }
         },
         child: Scaffold(
@@ -56,13 +84,17 @@ class SelfieVerificationScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 22),
-                    const Expanded(
+                    Expanded(
                       child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 45),
+                        padding: const EdgeInsets.symmetric(horizontal: 45),
                         child: Center(
                           child: AspectRatio(
                             aspectRatio: 0.74,
-                            child: _CameraPreview(),
+                            child: BlocBuilder<SelfieBloc, SelfieState>(
+                              buildWhen: (p, c) => p.selfiePath != c.selfiePath,
+                              builder: (context, state) =>
+                                  _CameraPreview(selfiePath: state.selfiePath),
+                            ),
                           ),
                         ),
                       ),
@@ -93,9 +125,7 @@ class SelfieVerificationScreen extends StatelessWidget {
                       builder: (context, state) => _ShutterButton(
                         key: const Key('selfie-shutter'),
                         busy: state.status == SelfieStatus.submitting,
-                        onTap: () => context.read<SelfieBloc>().add(
-                          const SelfieCaptureRequested(),
-                        ),
+                        onTap: () => _capture(context),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -116,10 +146,12 @@ class SelfieVerificationScreen extends StatelessWidget {
   }
 }
 
-/// Framed camera preview with white corner guides. Shows a sample frame
-/// until the camera feed is connected.
+/// Framed preview with white corner guides: the captured selfie, or a sample
+/// frame before one is taken.
 class _CameraPreview extends StatelessWidget {
-  const _CameraPreview();
+  const _CameraPreview({this.selfiePath});
+
+  final String? selfiePath;
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +173,10 @@ class _CameraPreview extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset(AppImages.partnerPortrait, fit: BoxFit.cover),
+            if (selfiePath != null)
+              Image.file(File(selfiePath!), fit: BoxFit.cover)
+            else
+              Image.asset(AppImages.partnerPortrait, fit: BoxFit.cover),
             const Padding(
               padding: EdgeInsets.all(14),
               child: CustomPaint(painter: _CornerGuidesPainter()),

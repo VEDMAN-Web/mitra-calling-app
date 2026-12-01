@@ -1,0 +1,36 @@
+/// Partner API paths, relative to [ApiConfig.baseUrl].
+class ApiEndpoints {
+  ApiEndpoints._();
+
+  // Partner Auth
+  static const String otpRequest = '/partners/auth/otp/request';
+  static const String otpResend = '/partners/auth/otp/resend';
+  static const String otpVerify = '/partners/auth/otp/verify';
+  static const String emailOtpRequest = '/partners/auth/email/otp/request';
+  static const String emailOtpResend = '/partners/auth/email/otp/resend';
+  static const String emailOtpVerify = '/partners/auth/email/otp/verify';
+  static const String logout = '/partners/auth/logout';
+
+  // Partner Profile
+  static const String me = '/partners/me';
+  static const String verification = '/partners/verification';
+  static const String availability = '/partners/availability';
+  static const String dashboard = '/partners/dashboard';
+  static const String payout = '/partners/payout';
+  static const String giftsSummary = '/partners/gifts/summary';
+  static const String gifts = '/partners/gifts';
+
+  // Partner Wallet
+  static const String wallet = '/partners/wallet';
+  static const String walletTransactions = '/partners/wallet/transactions';
+  static const String payoutAccount = '/partners/payout-account';
+  static const String withdrawals = '/partners/withdrawals';
+
+  // Partner Calls
+  static const String callHistory = '/partners/calls/history';
+
+  // Partner Chats
+  static const String chats = '/partners/chats';
+  static String chatMessages(String conversationId) =>
+      '/partners/chats/$conversationId/messages';
+}

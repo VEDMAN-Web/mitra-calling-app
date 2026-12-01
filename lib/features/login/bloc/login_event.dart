@@ -15,6 +15,15 @@ class LoginMobileChanged extends LoginEvent {
   List<Object?> get props => [mobile];
 }
 
+class LoginCountryChanged extends LoginEvent {
+  const LoginCountryChanged(this.country);
+  final CountryCode country;
+
+  @override
+  List<Object?> get props => [country];
+}
+
+/// Continue tapped (or the keyboard's done key).
 class LoginQuickSubmitted extends LoginEvent {
   const LoginQuickSubmitted();
 }

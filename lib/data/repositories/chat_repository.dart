@@ -1,70 +1,108 @@
+import '../../core/network/api_client.dart';
+import '../../core/network/api_exception.dart';
+import '../../core/network/socket_service.dart';
+import '../../core/utils/json_parsing.dart';
+import '../models/call_record.dart';
 import '../models/chat_models.dart';
+import '../models/paginated_list.dart';
+import '../services/chat_api_service.dart';
+import '../services/chat_socket_service.dart';
 
-/// Partner chats. Serves the sample conversations from the designs until the
-/// chat API is connected; async so the blocs stay unchanged when it is.
+/// Partner conversations, messages and call history: history over REST,
+/// live messages over the shared socket.
 class ChatRepository {
-  ChatRepository();
+  ChatRepository({
+    required this._api,
+    required this._socket,
+    required this._realtime,
+  });
 
-  final Map<String, List<ChatMessage>> _messages = {
-    'rahul': const [
-      ChatMessage(text: 'Hi 😊', time: '10:24 PM', isMine: false),
-      ChatMessage(
-        text: 'Are you free for a video call?',
-        time: '10:25 PM',
-        isMine: false,
-      ),
-      ChatMessage(text: 'Yes, I’m free now 🙂', time: '10:26 PM', isMine: true),
-    ],
-  };
+  factory ChatRepository.fromClient(ApiClient client, SocketService socket) =>
+      ChatRepository(
+        api: ChatApiService(client),
+        socket: socket,
+        realtime: ChatSocketService(socket),
+      );
 
-  Future<List<ChatPreview>> fetchChats() async => const [
-    ChatPreview(
-      id: 'rahul',
-      name: 'Rahul',
-      lastMessage: 'Call request • 2m',
-      time: '2m',
-      unreadCount: 1,
-      isCallRequest: true,
-    ),
-    ChatPreview(id: 'amit', name: 'Amit', lastMessage: 'Hi 👋', time: '6m'),
-    ChatPreview(
-      id: 'vikas',
-      name: 'Vikas',
-      lastMessage: 'Can we talk now?',
-      time: '10m',
-      unreadCount: 2,
-      isCallRequest: true,
-    ),
-    ChatPreview(
-      id: 'rohit',
-      name: 'Rohit',
-      lastMessage: 'Gift sent: Sticker 🎁',
-      time: '18m',
-      unreadCount: 1,
-    ),
-    ChatPreview(
-      id: 'karan',
-      name: 'Karan',
-      lastMessage: 'You free tonight?',
-      time: '25m',
-      isCallRequest: true,
-    ),
-  ];
+  final ChatApiService _api;
+  final SocketService _socket;
+  final ChatSocketService _realtime;
 
-  /// Totals behind the filter chips (the list above is the latest page).
-  Future<({int all, int unread, int calls})> fetchCounts() async =>
-      (all: 12, unread: 4, calls: 3);
+  /// The conversation open on screen, if any. Its new messages don't add
+  /// to the unread badge in the chat list.
+  String? openConversationId;
 
-  Future<List<ChatMessage>> fetchMessages(String chatId) async =>
-      List.unmodifiable(_messages[chatId] ?? const <ChatMessage>[]);
+  static const int messagesPageSize = 50;
 
-  Future<ChatMessage> sendMessage(
-    String chatId,
-    String text,
-    String time,
-  ) async {
-    final message = ChatMessage(text: text, time: time, isMine: true);
-    _messages[chatId] = [...?_messages[chatId], message];
-    return message;
+  Future<PaginatedList<ChatPreview>> fetchChats({
+    int page = 1,
+    int limit = 10,
+  }) async => PaginatedList.fromJson(
+    await _api.getChats(page: page, limit: limit),
+    itemsKey: 'conversations',
+    itemFromJson: ChatPreview.fromJson,
+    fallbackPage: page,
+    fallbackLimit: limit,
+  );
+
+  /// A page of messages, oldest to newest. Also marks the chat as read.
+  Future<PaginatedList<ChatMessage>> fetchMessages(
+    String conversationId, {
+    int page = 1,
+    int limit = messagesPageSize,
+  }) async => PaginatedList.fromJson(
+    await _api.getMessages(conversationId, page: page, limit: limit),
+    itemsKey: 'messages',
+    itemFromJson: ChatMessage.fromJson,
+    fallbackPage: page,
+    fallbackLimit: limit,
+  );
+
+  Future<PaginatedList<CallRecord>> fetchCallHistory({
+    CallStatus? status,
+    int page = 1,
+    int limit = 20,
+  }) async => PaginatedList.fromJson(
+    await _api.getCallHistory(status: status?.name, page: page, limit: limit),
+    itemsKey: 'calls',
+    itemFromJson: CallRecord.fromJson,
+    fallbackPage: page,
+    fallbackLimit: limit,
+  );
+
+  /// Holds the realtime connection open; pair with [disconnect].
+  void connect() => _socket.acquire();
+
+  /// Releases [connect]; the socket closes when nothing holds it.
+  void disconnect() => _socket.release();
+
+  /// Fires when the connection comes back after a drop, so screens can
+  /// reload what they missed.
+  Stream<void> get reconnected => _socket.reconnected;
+
+  /// Every `message:new` for the partner's conversations, including the
+  /// partner's own sends, call logs and gift entries.
+  Stream<IncomingChatMessage> get incomingMessages => _realtime.newMessages
+      .map(IncomingChatMessage.tryParse)
+      .where((m) => m != null)
+      .cast<IncomingChatMessage>();
+
+  /// Sends [text] with `message:send` and returns the saved message.
+  ///
+  /// Throws an [ApiException] with the server's error, or when offline or
+  /// the server doesn't answer in time.
+  Future<ChatMessage> sendMessage(String conversationId, String text) async {
+    final response = Json.map(
+      await _realtime.sendMessage(conversationId, text.trim()),
+    );
+    final error = Json.string(response['error']);
+    if (error != null && error.isNotEmpty) {
+      throw ApiException(error, type: ApiErrorType.badRequest);
+    }
+    final saved = Json.map(response['message']);
+    if (saved.isEmpty) {
+      throw const ApiException(SocketService.timeoutMessage);
+    }
+    return ChatMessage.fromJson(saved);
   }
 }

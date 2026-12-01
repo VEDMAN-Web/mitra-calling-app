@@ -10,7 +10,11 @@ import '../../../core/widgets/avatars.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/partner_app_bar.dart';
 import '../../../core/widgets/pressable_scale.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/shimmer_loading.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/tip_card.dart';
+import '../../../data/models/call_record.dart';
 import '../../../data/models/chat_models.dart';
 import '../bloc/chats_bloc.dart';
 
@@ -64,62 +68,93 @@ class ChatsScreen extends StatelessWidget {
                     ),
                   Expanded(
                     child: state.isLoading
-                        ? const Center(child: CircularProgressIndicator())
-                        : ListView(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppDimensions.pagePadding,
-                              14,
-                              AppDimensions.pagePadding,
-                              AppDimensions.xxl,
-                            ),
-                            children: [
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    for (final f in ChatFilter.values) ...[
-                                      _FilterChip(
-                                        label:
-                                            '${_labels[f]} ${state.counts[f] ?? 0}',
-                                        selected: state.filter == f,
-                                        onTap: () =>
-                                            bloc.add(ChatsFilterSelected(f)),
+                        ? const ShimmerList()
+                        : state.error != null && state.chats.page == 0
+                        ? ErrorRetryView(
+                            message: state.error!,
+                            onRetry: () => bloc.add(const ChatsStarted()),
+                          )
+                        : RefreshIndicator(
+                            onRefresh: () async {
+                              bloc.add(const ChatsStarted());
+                              await bloc.stream.firstWhere(
+                                (s) => !s.isRefreshing,
+                              );
+                            },
+                            child: LoadMoreListener(
+                              onLoadMore: () =>
+                                  bloc.add(const ChatsMoreRequested()),
+                              child: ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppDimensions.pagePadding,
+                                  14,
+                                  AppDimensions.pagePadding,
+                                  AppDimensions.xxl,
+                                ),
+                                children: [
+                                  SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(
+                                      children: [
+                                        for (final f in ChatFilter.values) ...[
+                                          _FilterChip(
+                                            label:
+                                                '${_labels[f]} ${state.counts[f] ?? 0}',
+                                            selected: state.filter == f,
+                                            onTap: () => bloc.add(
+                                              ChatsFilterSelected(f),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  if (state.filter == ChatFilter.calls)
+                                    ..._callRows(context, state)
+                                  else ...[
+                                    if (chats.isEmpty)
+                                      const Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: 40,
+                                        ),
+                                        child: Text(
+                                          AppStrings.noChats,
+                                          textAlign: TextAlign.center,
+                                          style: AppTypography.caption,
+                                        ),
                                       ),
-                                      const SizedBox(width: 8),
+                                    for (var i = 0; i < chats.length; i++) ...[
+                                      if (i > 0)
+                                        const Divider(
+                                          height: 1,
+                                          color: AppColors.divider,
+                                        ),
+                                      _ChatRow(
+                                        chat: chats[i],
+                                        onTap: () async {
+                                          await Navigator.of(context).pushNamed(
+                                            AppRoutes.chatDetails,
+                                            arguments: chats[i],
+                                          );
+                                          // Opening a chat marks it read.
+                                          bloc.add(const ChatsStarted());
+                                        },
+                                      ),
                                     ],
+                                    if (state.chats.isLoadingMore)
+                                      const LoadMoreIndicator(),
                                   ],
-                                ),
+                                  const SizedBox(height: 20),
+                                  const TipCard(
+                                    prefix: AppStrings.tipPrefix,
+                                    text: AppStrings.chatsTip,
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 10),
-                              if (chats.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 40),
-                                  child: Text(
-                                    AppStrings.noChats,
-                                    textAlign: TextAlign.center,
-                                    style: AppTypography.caption,
-                                  ),
-                                ),
-                              for (var i = 0; i < chats.length; i++) ...[
-                                if (i > 0)
-                                  const Divider(
-                                    height: 1,
-                                    color: AppColors.divider,
-                                  ),
-                                _ChatRow(
-                                  chat: chats[i],
-                                  onTap: () => Navigator.of(context).pushNamed(
-                                    AppRoutes.chatDetails,
-                                    arguments: chats[i],
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 20),
-                              const TipCard(
-                                prefix: AppStrings.tipPrefix,
-                                text: AppStrings.chatsTip,
-                              ),
-                            ],
+                            ),
                           ),
                   ),
                 ],
@@ -127,6 +162,98 @@ class ChatsScreen extends StatelessWidget {
             },
           ),
         ),
+      ),
+    );
+  }
+
+  List<Widget> _callRows(BuildContext context, ChatsState state) {
+    final calls = state.visibleCalls;
+    if (state.callsError != null && state.calls.page == 0) {
+      return [
+        ErrorRetryView(
+          message: state.callsError!,
+          compact: true,
+          onRetry: () => context.read<ChatsBloc>().add(const ChatsStarted()),
+        ),
+      ];
+    }
+    return [
+      if (calls.isEmpty)
+        const EmptyStateView(message: AppStrings.noCalls, emoji: '📞'),
+      for (var i = 0; i < calls.length; i++) ...[
+        if (i > 0) const Divider(height: 1, color: AppColors.divider),
+        _CallRow(call: calls[i]),
+      ],
+      if (state.calls.isLoadingMore) const LoadMoreIndicator(),
+    ];
+  }
+}
+
+class _CallRow extends StatelessWidget {
+  const _CallRow({required this.call});
+
+  final CallRecord call;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (call.status) {
+      CallStatus.completed => (AppStrings.callCompleted, AppColors.success),
+      CallStatus.missed => (AppStrings.callMissed, AppColors.decline),
+      CallStatus.declined => (AppStrings.callDeclined, AppColors.decline),
+      CallStatus.ongoing => (AppStrings.callOngoing, AppColors.purpleBright),
+      CallStatus.pending ||
+      CallStatus.unknown => (AppStrings.callPending, AppColors.textSecondary),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 18),
+      child: Row(
+        children: [
+          LetterAvatar(name: call.callerName, size: 42),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  call.callerName,
+                  style: AppTypography.rowTitle.copyWith(fontSize: 15.5),
+                ),
+                const SizedBox(height: 3),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(text: '🎥 ${AppStrings.videoCall} • '),
+                      TextSpan(
+                        text: label,
+                        style: TextStyle(
+                          color: color,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (call.durationSeconds > 0)
+                        TextSpan(
+                          text:
+                              ' • ${Formatters.talkTime(call.durationSeconds)}',
+                        ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (call.requestedAt != null)
+            Text(
+              Formatters.relative(call.requestedAt!),
+              style: AppTypography.caption,
+            ),
+        ],
       ),
     );
   }

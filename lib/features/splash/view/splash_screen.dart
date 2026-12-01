@@ -5,8 +5,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/config/splash_duration.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
-import '../../../core/router/app_router.dart';
 import '../../../core/widgets/mitra_logo.dart';
+import '../../../data/repositories/auth_repository.dart';
+import '../../../data/repositories/partner_repository.dart';
 import '../bloc/splash_bloc.dart';
 
 class SplashScreen extends StatelessWidget {
@@ -15,13 +16,15 @@ class SplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (ctx) =>
-          SplashBloc(displayDuration: ctx.read<SplashDuration>().value)
-            ..add(const SplashStarted()),
+      create: (ctx) => SplashBloc(
+        displayDuration: ctx.read<SplashDuration>().value,
+        authRepository: ctx.read<AuthRepository>(),
+        partnerRepository: ctx.read<PartnerRepository>(),
+      )..add(const SplashStarted()),
       child: BlocListener<SplashBloc, SplashState>(
         listenWhen: (_, s) => s.status == SplashStatus.completed,
-        listener: (context, _) =>
-            Navigator.of(context).pushReplacementNamed(AppRoutes.login),
+        listener: (context, state) =>
+            Navigator.of(context).pushReplacementNamed(state.nextRoute),
         child: const AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle.light,
           child: Scaffold(body: _SplashBody()),

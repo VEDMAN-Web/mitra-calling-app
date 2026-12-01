@@ -20,15 +20,16 @@ class AppStrings {
   static const String loginTitle = 'Partner quick login';
   static const String loginSubtitle =
       'Sign in to mark attendance, go online and start taking calls.';
-  static const String countryCode = '+91';
-  static const String countryFlag = '🇮🇳';
   static const String mobileHint = 'Enter mobile number';
-  static const String quickLogin = 'Quick Login';
   static const String or = 'or';
   static const String continueWithGoogle = 'Continue with Google';
   static const String loginFooter =
       'Your earnings include daily pay + 50% of gift value received from users.';
-  static const String invalidMobile = 'Enter a valid 10-digit mobile number';
+  static const String mobileRequired = 'Please enter your mobile number';
+  static const String mobileIncomplete = 'Mobile number is incomplete';
+  static String invalidMobileFor(String country) =>
+      'Enter a valid $country mobile number';
+  static const String selectCountry = 'Select country';
 
   // 03 Become a partner
   static const String welcome = 'Welcome';
@@ -97,7 +98,7 @@ class AppStrings {
   static const String selfieTip =
       'Find a bright place and look straight ahead.';
   static const String selfieDemoNote =
-      'Demo preview • real camera permission required in app';
+      'Tap the button to open your front camera';
 
   // 08 Application status
   static const String applicationStatus = 'Application status';
@@ -195,7 +196,6 @@ class AppStrings {
   static const String giftValue = 'Gift value';
   static const String yourShare = 'Your share';
   static const String totalGifts = 'Total gifts';
-  static const String giftHistoryToday = 'Gift history Today';
   static const String howThisWorks = 'How this works';
   static const String howThisWorksDesc =
       'If a user sends a ₹100 gift, your bonus is ₹50. Mitra keeps the '
@@ -209,7 +209,6 @@ class AppStrings {
   static const String giftBonusEarned = 'Gift bonus earned';
   static const String finalDayPayout = 'Final day payout';
   static const String averageCallDuration = 'Average call duration';
-  static const String settlementStatus = 'Settlement status';
   static const String minutes = 'minutes';
   static const String noWithdrawals = 'No in-app withdrawals';
   static const String noWithdrawalsDesc =
@@ -245,4 +244,126 @@ class AppStrings {
   static const String helpSafetyDesc =
       'Support, blocked users and reporting tools';
   static const String todaysStatus = 'Today’s status ';
+  static const String verificationInReviewShort =
+      'Documents under admin review';
+  static const String verificationNotSubmittedDesc =
+      'Submit your ID to get verified';
+  static const String verificationRejectedDesc =
+      'Rejected • tap to submit again';
+  static const String notVerified = 'Not verified';
+  static const String verificationRejectedBadge = 'Verification rejected';
+  static const String walletPayouts = 'Wallet & payouts';
+  static const String walletPayoutsDesc =
+      'Balance, withdrawals and payout details';
+  static const String logout = 'Log out';
+  static const String logoutDesc = 'Sign out of this device';
+  static const String logoutConfirm = 'Log out of Mitra Partner?';
+  static const String logoutConfirmDesc =
+      'You will need to verify your phone number again to sign in.';
+  static const String loggedOut = 'You have been logged out';
+  static const String cancel = 'Cancel';
+
+  // Common states
+  static const String retry = 'Retry';
+  static const String sessionExpired =
+      'Your session has expired. Please log in again.';
+  static const String loadFailed = 'Couldn’t load this. Please try again.';
+
+  // OTP
+  static const String googleUnavailable =
+      'Google sign-in is coming soon. Please use your mobile number.';
+  static const String verifyOtp = 'Verify OTP';
+  static const String enterOtp = 'Enter the 6-digit code';
+  static const String otpSentTo = 'We sent it to ';
+  static const String editNumber = 'Edit';
+  static const String didntGetCode = 'Didn’t get the code? ';
+  static const String resendIn = 'Resend OTP in ';
+  static const String resendOtp = 'Resend OTP';
+  static const String verify = 'Verify';
+  static const String invalidOtp = 'Enter the 6-digit OTP';
+  static const String otpResent = 'A new OTP has been sent';
+
+  // Profile & verification
+  static const String profileSaved = 'Profile saved';
+  static const String photoPickFailed = 'Couldn’t open your photos';
+  static const String cameraFailed = 'Couldn’t open the camera';
+  static const String missingIdDocument =
+      'Please upload your ID document first';
+  static const String verificationSubmitted = 'Documents submitted for review';
+  static const String verificationApproved = 'Verification approved';
+  static const String verificationApprovedDesc =
+      'You can now go online, receive calls and earn daily attendance pay.';
+  static const String verificationRejected = 'Verification rejected';
+  static const String verificationRejectedLongDesc =
+      'Your documents could not be approved. Please submit a clear ID and '
+      'selfie again.';
+  static const String submitAgain = 'Submit documents again';
+
+  // Dashboard
+  static const String nowOnline = 'You’re online now';
+  static const String nowOffline = 'You’re offline now';
+  static String fromGifts(String value, int percent) =>
+      'From $value total gifts • your share is $percent%';
+
+  // Gifts
+  static const String giftHistory = 'Gift history';
+  static const String noGiftsYet =
+      'No gifts yet. Gifts from users will show up here.';
+
+  // Chats & calls
+  static const String noCalls = 'No calls yet';
+  static const String noMessages = 'No messages in this chat yet';
+  static const String callLogAnswered = '📞 Call';
+  static String callLogAnsweredFor(String duration) => '📞 Call • $duration';
+  static const String callLogMissed = '📞 Missed call';
+  static const String callLogDeclined = '📞 Declined call';
+  static const String callCompleted = 'Completed';
+  static const String callMissed = 'Missed';
+  static const String callDeclined = 'Declined';
+  static const String callOngoing = 'Ongoing';
+  static const String callPending = 'Requested';
+  static const String videoCall = 'Video call';
+
+  // Payout summary
+  static const String walletAvailable = 'Wallet available';
+  static const String walletPending = 'Wallet pending';
+
+  // Wallet
+  static const String wallet = 'Wallet';
+  static const String availableBalance = 'Available balance';
+  static const String pendingLabel = 'Pending';
+  static const String earnedToday = 'Earned today';
+  static const String withdraw = 'Withdraw';
+  static const String withdrawMoney = 'Withdraw money';
+  static const String amountHint = 'Amount in ₹';
+  static const String requestWithdrawal = 'Request withdrawal';
+  static const String withdrawalRequested = 'Withdrawal requested';
+  static const String invalidAmount = 'Enter a valid amount';
+  static String maxWithdrawal(String amount) => 'Available: $amount';
+  static const String payoutDetails = 'Payout details';
+  static const String addPayoutDetails = 'Add payout details';
+  static const String addPayoutDetailsDesc =
+      'Add UPI or bank details to withdraw your earnings';
+  static const String edit = 'Edit';
+  static const String transactions = 'Transactions';
+  static const String withdrawals = 'Withdrawals';
+  static const String noTransactions = 'No wallet activity yet';
+  static const String noWithdrawalRequests = 'No withdrawal requests yet';
+  static const String statusPending = 'Pending';
+  static const String statusApproved = 'Approved';
+  static const String statusRejected = 'Rejected';
+  static const String statusPaid = 'Paid';
+
+  // Payout account
+  static const String payoutMethod = 'Payout method';
+  static const String upiId = 'UPI ID';
+  static const String upiHint = 'name@bank';
+  static const String accountHolder = 'Account holder name';
+  static const String accountNumber = 'Account number';
+  static const String ifsc = 'IFSC code';
+  static const String panOptional = 'PAN (optional)';
+  static const String payoutAccountNote =
+      'Any change is reviewed by Mitra before you can withdraw.';
+  static const String payoutSaved = 'Payout details saved • pending review';
+  static const String savePayoutDetails = 'Save payout details';
 }

@@ -1,23 +1,66 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../data/models/daily_summary.dart';
+import '../../../core/network/api_config.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../data/models/earnings_models.dart';
 import '../../../data/models/gift_record.dart';
+import '../../../data/models/paginated_list.dart';
 import '../../../data/repositories/partner_repository.dart';
 
 part 'gift_rewards_event.dart';
 part 'gift_rewards_state.dart';
 
+/// Today's gift totals plus the paginated gift history.
 class GiftRewardsBloc extends Bloc<GiftRewardsEvent, GiftRewardsState> {
-  GiftRewardsBloc({required PartnerRepository repository})
-    : _repository = repository,
-      super(const GiftRewardsState()) {
-    on<GiftRewardsStarted>((event, emit) async {
-      final summary = await _repository.fetchTodaySummary();
-      final gifts = await _repository.fetchTodayGifts();
-      emit(GiftRewardsState(summary: summary, gifts: gifts));
-    });
+  GiftRewardsBloc({required this._repository})
+    : super(const GiftRewardsState()) {
+    on<GiftRewardsStarted>(_onStarted);
+    on<GiftRewardsMoreRequested>(_onMore);
   }
 
   final PartnerRepository _repository;
+
+  /// Also used for refresh and retry.
+  Future<void> _onStarted(
+    GiftRewardsStarted event,
+    Emitter<GiftRewardsState> emit,
+  ) async {
+    if (state.isRefreshing) return;
+    emit(state.copyWith(isRefreshing: true, error: null));
+    try {
+      final summary = _repository.fetchGiftSummary();
+      final gifts = _repository.fetchGifts(limit: ApiConfig.pageSize);
+      await Future.wait([summary, gifts]);
+      emit(
+        state.copyWith(
+          summary: await summary,
+          gifts: state.gifts.withPage(await gifts, reset: true),
+          isRefreshing: false,
+        ),
+      );
+    } catch (e) {
+      emit(
+        state.copyWith(isRefreshing: false, error: ApiException.messageOf(e)),
+      );
+    }
+  }
+
+  Future<void> _onMore(
+    GiftRewardsMoreRequested event,
+    Emitter<GiftRewardsState> emit,
+  ) async {
+    if (!state.gifts.canLoadMore || state.isRefreshing) return;
+    emit(state.copyWith(gifts: state.gifts.loadingMore(true)));
+    try {
+      final page = await _repository.fetchGifts(
+        page: state.gifts.nextPage,
+        limit: ApiConfig.pageSize,
+      );
+      emit(state.copyWith(gifts: state.gifts.withPage(page)));
+    } catch (_) {
+      // Keep what is loaded; scrolling again retries.
+      emit(state.copyWith(gifts: state.gifts.loadingMore(false)));
+    }
+  }
 }

@@ -11,6 +11,11 @@ class ChatsStarted extends ChatsEvent {
   const ChatsStarted();
 }
 
+/// The list neared its end: load the next page of the active filter.
+class ChatsMoreRequested extends ChatsEvent {
+  const ChatsMoreRequested();
+}
+
 class ChatsFilterSelected extends ChatsEvent {
   const ChatsFilterSelected(this.filter);
   final ChatFilter filter;
@@ -29,4 +34,13 @@ class ChatsQueryChanged extends ChatsEvent {
 
   @override
   List<Object?> get props => [query];
+}
+
+/// A `message:new` for one of the partner's conversations.
+class _ChatsMessageReceived extends ChatsEvent {
+  const _ChatsMessageReceived(this.incoming);
+  final IncomingChatMessage incoming;
+
+  @override
+  List<Object?> get props => [incoming];
 }

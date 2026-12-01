@@ -6,12 +6,16 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_strings.dart';
+import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/mitra_logo.dart';
 import '../../../core/widgets/outline_pill_button.dart';
 import '../../../core/widgets/page_layout.dart';
+import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
-import '../../../data/repositories/partner_repository.dart';
+import '../../../core/widgets/state_views.dart';
+import '../../../data/models/country_code.dart';
+import '../../../data/repositories/auth_repository.dart';
 import '../bloc/login_bloc.dart';
 
 class LoginScreen extends StatelessWidget {
@@ -22,17 +26,17 @@ class LoginScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (ctx) => LoginBloc(repository: ctx.read<PartnerRepository>()),
+      create: (ctx) => LoginBloc(repository: ctx.read<AuthRepository>()),
       child: BlocListener<LoginBloc, LoginState>(
         listenWhen: (p, c) => p.status != c.status,
         listener: (context, state) {
           if (state.status == LoginStatus.success) {
-            Navigator.of(context).pushReplacementNamed(AppRoutes.becomePartner);
+            // Full number in E.164, e.g. "+919876543210".
+            Navigator.of(context)
+                .pushNamed(AppRoutes.otp, arguments: state.phone);
           } else if (state.status == LoginStatus.failure &&
               state.error != null) {
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(SnackBar(content: Text(state.error!)));
+            AppSnackbar.error(context, state.error!);
           }
         },
         child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -153,6 +157,71 @@ class _LoginContentState extends State<_LoginContent> {
     super.dispose();
   }
 
+  Future<void> _pickCountry(BuildContext context, CountryCode current) async {
+    final bloc = context.read<LoginBloc>();
+    final picked = await showModalBottomSheet<CountryCode>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppDimensions.radiusLg),
+        ),
+      ),
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: AppDimensions.md),
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Text(
+                AppStrings.selectCountry,
+                style: AppTypography.sectionTitle,
+              ),
+            ),
+            for (final country in CountryCode.all)
+              ListTile(
+                leading: Text(
+                  country.flag,
+                  style: const TextStyle(fontSize: 22),
+                ),
+                title: Text(country.name),
+                trailing: Text(
+                  country.dialCode,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.purpleBright,
+                  ),
+                ),
+                selected: country == current,
+                onTap: () => Navigator.of(context).pop(country),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || picked == current) return;
+    // Re-fit what was typed to the new country's length and grouping.
+    final digits = CountryCode.digitsOf(_controller.text);
+    final kept = digits.length > picked.length
+        ? digits.substring(0, picked.length)
+        : digits;
+    final text = picked.format(kept);
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    bloc
+      ..add(LoginCountryChanged(picked))
+      ..add(LoginMobileChanged(kept));
+  }
+
+  void _submit(BuildContext context) {
+    FocusScope.of(context).unfocus();
+    context.read<LoginBloc>().add(const LoginQuickSubmitted());
+  }
+
   @override
   Widget build(BuildContext context) {
     final white85 = Colors.white.withValues(alpha: 0.85);
@@ -183,24 +252,41 @@ class _LoginContentState extends State<_LoginContent> {
               style: TextStyle(fontSize: 12, color: white85),
             ),
             const SizedBox(height: 20),
-            _MobileField(
-              controller: _controller,
-              onChanged: (v) =>
-                  context.read<LoginBloc>().add(LoginMobileChanged(v)),
-              onSubmitted: () =>
-                  context.read<LoginBloc>().add(const LoginQuickSubmitted()),
+            BlocBuilder<LoginBloc, LoginState>(
+              buildWhen: (p, c) =>
+                  p.country != c.country ||
+                  p.validationMessage != c.validationMessage,
+              builder: (context, state) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _MobileField(
+                    controller: _controller,
+                    country: state.country,
+                    hasError: state.validationMessage != null,
+                    onCountryTap: () => _pickCountry(context, state.country),
+                    onChanged: (v) =>
+                        context.read<LoginBloc>().add(LoginMobileChanged(v)),
+                    onSubmitted: () => _submit(context),
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 180),
+                    alignment: Alignment.topCenter,
+                    child: state.validationMessage == null
+                        ? const SizedBox(width: double.infinity)
+                        : _ValidationMessage(state.validationMessage!),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 13),
             BlocBuilder<LoginBloc, LoginState>(
-              buildWhen: (p, c) => p.status != c.status,
+              buildWhen: (p, c) =>
+                  p.status != c.status || p.isValid != c.isValid,
               builder: (context, state) => PrimaryButton(
-                label: AppStrings.quickLogin,
+                label: AppStrings.continueLabel,
+                showArrow: true,
                 isLoading: state.status == LoginStatus.submitting,
-                leading: const Text('⚡', style: TextStyle(fontSize: 18)),
-                onPressed: () {
-                  FocusScope.of(context).unfocus();
-                  context.read<LoginBloc>().add(const LoginQuickSubmitted());
-                },
+                onPressed: state.isValid ? () => _submit(context) : null,
               ),
             ),
             const SizedBox(height: 12),
@@ -228,48 +314,114 @@ class _LoginContentState extends State<_LoginContent> {
   }
 }
 
+class _ValidationMessage extends StatelessWidget {
+  const _ValidationMessage(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 7, left: 4),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 14,
+            color: AppColors.pinkLight,
+          ),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              message,
+              key: const Key('mobile-error'),
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.pinkLight,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MobileField extends StatelessWidget {
   const _MobileField({
     required this.controller,
+    required this.country,
+    required this.hasError,
+    required this.onCountryTap,
     required this.onChanged,
     required this.onSubmitted,
   });
 
   final TextEditingController controller;
+  final CountryCode country;
+  final bool hasError;
+  final VoidCallback onCountryTap;
   final ValueChanged<String> onChanged;
   final VoidCallback onSubmitted;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
       height: 46,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.only(right: 16),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
+        border: Border.all(
+          color: hasError ? AppColors.pinkDeep : Colors.transparent,
+          width: 1.5,
+        ),
       ),
       child: Row(
         children: [
-          const Text(AppStrings.countryFlag, style: TextStyle(fontSize: 14)),
-          const SizedBox(width: 6),
-          const Text(
-            AppStrings.countryCode,
-            style: TextStyle(fontSize: 13, color: AppColors.textPrimary),
+          PressableScale(
+            key: const Key('country-picker'),
+            onTap: onCountryTap,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 14, right: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(country.flag, style: const TextStyle(fontSize: 14)),
+                  const SizedBox(width: 6),
+                  Text(
+                    country.dialCode,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(width: 14),
+          Container(width: 1, height: 22, color: AppColors.divider),
+          const SizedBox(width: 12),
           Expanded(
             child: TextField(
+              key: const Key('mobile-field'),
               controller: controller,
               onChanged: onChanged,
               onSubmitted: (_) => onSubmitted(),
               keyboardType: TextInputType.phone,
               textInputAction: TextInputAction.done,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(10),
-              ],
+              autofillHints: const [AutofillHints.telephoneNumberNational],
+              inputFormatters: [PhoneNumberFormatter(country)],
               style: const TextStyle(
                 fontSize: 13,
+                letterSpacing: 0.4,
                 color: AppColors.textPrimary,
               ),
               decoration: const InputDecoration(
@@ -282,6 +434,49 @@ class _MobileField extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Keeps digits only (dropping a pasted country code), caps the length for
+/// the country and groups the digits for readability: "98765 43210".
+class PhoneNumberFormatter extends TextInputFormatter {
+  PhoneNumberFormatter(this.country);
+
+  final CountryCode country;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final raw = newValue.text;
+    var digits = CountryCode.digitsOf(raw);
+    final dial = CountryCode.digitsOf(country.dialCode);
+    // A pasted "+91 98765 43210" keeps only the national part.
+    if (raw.trimLeft().startsWith('+') && digits.startsWith(dial)) {
+      digits = digits.substring(dial.length);
+    }
+    if (digits.length > country.length) {
+      digits = digits.substring(0, country.length);
+    }
+    // Keep the cursor after the same number of digits.
+    final cursor = newValue.selection.baseOffset.clamp(0, raw.length);
+    final atEnd = cursor == raw.length;
+    final before = atEnd
+        ? digits.length
+        : CountryCode.digitsOf(raw.substring(0, cursor)).length
+              .clamp(0, digits.length);
+    final text = country.format(digits);
+    var offset = 0;
+    var seen = 0;
+    while (offset < text.length && seen < before) {
+      if (text[offset] != ' ') seen++;
+      offset++;
+    }
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }

@@ -10,10 +10,13 @@ import '../../../core/widgets/icon_tile.dart';
 import '../../../core/widgets/list_card.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/partner_app_bar.dart';
+import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/stat_tile.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/tip_card.dart';
-import '../../../data/models/daily_summary.dart';
+import '../../../data/models/earnings_models.dart';
 import '../../../data/models/gift_record.dart';
+import '../../../data/models/paginated_list.dart';
 import '../bloc/gift_rewards_bloc.dart';
 
 class GiftRewardsScreen extends StatelessWidget {
@@ -33,9 +36,32 @@ class GiftRewardsScreen extends StatelessWidget {
               PartnerAppBar(title: AppStrings.giftRewards, onBack: onBack),
               Expanded(
                 child: BlocBuilder<GiftRewardsBloc, GiftRewardsState>(
-                  builder: (context, state) => state.isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : _Content(summary: state.summary!, gifts: state.gifts),
+                  builder: (context, state) {
+                    final bloc = context.read<GiftRewardsBloc>();
+                    if (state.summary != null) {
+                      return RefreshIndicator(
+                        onRefresh: () async {
+                          bloc.add(const GiftRewardsStarted());
+                          await bloc.stream.firstWhere((s) => !s.isRefreshing);
+                        },
+                        child: LoadMoreListener(
+                          onLoadMore: () =>
+                              bloc.add(const GiftRewardsMoreRequested()),
+                          child: _Content(
+                            summary: state.summary!,
+                            gifts: state.gifts,
+                          ),
+                        ),
+                      );
+                    }
+                    if (state.error != null) {
+                      return ErrorRetryView(
+                        message: state.error!,
+                        onRetry: () => bloc.add(const GiftRewardsStarted()),
+                      );
+                    }
+                    return const ShimmerPage();
+                  },
                 ),
               ),
             ],
@@ -49,12 +75,13 @@ class GiftRewardsScreen extends StatelessWidget {
 class _Content extends StatelessWidget {
   const _Content({required this.summary, required this.gifts});
 
-  final DailySummary summary;
-  final List<GiftRecord> gifts;
+  final GiftSummary summary;
+  final PagedItems<GiftRecord> gifts;
 
   @override
   Widget build(BuildContext context) {
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
         AppDimensions.pagePadding,
         16,
@@ -69,62 +96,67 @@ class _Content extends StatelessWidget {
             Expanded(
               child: StatTile(
                 label: AppStrings.giftValue,
-                value: Formatters.rupees(summary.giftValue),
+                value: Formatters.diamonds(summary.giftDiamonds),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: StatTile(
                 label: AppStrings.yourShare,
-                value: '${summary.giftSharePercent}%',
+                value: '${summary.sharePercent}%',
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: StatTile(
                 label: AppStrings.totalGifts,
-                value: '${summary.giftCount}',
+                value: '${summary.giftsCount}',
               ),
             ),
           ],
         ),
         const SizedBox(height: 30),
-        const Text(
-          AppStrings.giftHistoryToday,
-          style: AppTypography.sectionTitle,
-        ),
+        const Text(AppStrings.giftHistory, style: AppTypography.sectionTitle),
         const SizedBox(height: 15),
-        ListCard(
-          dividerIndent: 15,
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          children: [
-            for (final gift in gifts)
-              ListCardRow(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                leading: IconTile(
-                  emoji: gift.emoji,
-                  size: 40,
-                  radius: 12,
-                  background: AppColors.giftTint,
-                ),
-                title: gift.name,
-                subtitle:
-                    '${gift.from} • ${gift.time} • '
-                    '${AppStrings.valuePrefix}${Formatters.rupees(gift.value)}',
-                trailing: Text(
-                  '+${Formatters.rupees(gift.bonus)}',
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.success,
+        if (gifts.items.isEmpty)
+          const EmptyStateView(message: AppStrings.noGiftsYet, emoji: '🎁')
+        else
+          ListCard(
+            dividerIndent: 15,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            children: [
+              for (final gift in gifts.items)
+                ListCardRow(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  leading: IconTile(
+                    emoji: gift.emoji,
+                    size: 40,
+                    radius: 12,
+                    background: AppColors.giftTint,
+                  ),
+                  title: gift.name,
+                  subtitle: [
+                    if (gift.from.isNotEmpty) gift.from,
+                    if (gift.createdAt != null)
+                      Formatters.dateTime(gift.createdAt!),
+                    '${AppStrings.valuePrefix}'
+                        '${Formatters.diamonds(gift.valueDiamonds)}',
+                  ].join(' • '),
+                  trailing: Text(
+                    '+${Formatters.rupees(gift.bonus)}',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.success,
+                    ),
                   ),
                 ),
-              ),
-          ],
-        ),
+            ],
+          ),
+        if (gifts.isLoadingMore) const LoadMoreIndicator(),
         const SizedBox(height: 15),
         const TipCard(
           title: AppStrings.howThisWorks,
@@ -139,7 +171,7 @@ class _Content extends StatelessWidget {
 class _BonusCard extends StatelessWidget {
   const _BonusCard({required this.summary});
 
-  final DailySummary summary;
+  final GiftSummary summary;
 
   @override
   Widget build(BuildContext context) {
@@ -169,7 +201,7 @@ class _BonusCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  Formatters.rupees(summary.giftBonus),
+                  Formatters.rupees(summary.bonusInr),
                   style: AppTypography.amount.copyWith(fontSize: 30),
                 ),
                 const SizedBox(height: 14),

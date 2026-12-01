@@ -10,3 +10,7 @@ sealed class GiftRewardsEvent extends Equatable {
 class GiftRewardsStarted extends GiftRewardsEvent {
   const GiftRewardsStarted();
 }
+
+class GiftRewardsMoreRequested extends GiftRewardsEvent {
+  const GiftRewardsMoreRequested();
+}

@@ -1,31 +1,25 @@
-import '../../core/constants/app_images.dart';
-import '../../core/constants/app_strings.dart';
-import '../models/application_step.dart';
-import '../models/daily_summary.dart';
+import '../../core/network/api_client.dart';
+import '../../core/storage/session_storage.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/utils/json_parsing.dart';
+import '../models/earnings_models.dart';
 import '../models/gift_record.dart';
 import '../models/id_document_type.dart';
+import '../models/paginated_list.dart';
 import '../models/partner_profile.dart';
+import '../services/partner_api_service.dart';
 
-/// Partner profile, onboarding and earnings data.
-///
-/// The partner backend is not wired into this app yet, so this serves the
-/// sample data from the designs. Every method is async so the blocs will not
-/// need to change when it is swapped for API calls.
+/// Partner profile, verification, availability and earnings.
 class PartnerRepository {
-  PartnerRepository();
+  PartnerRepository({required this._api, required this._storage});
 
-  PartnerProfile _profile = const PartnerProfile(
-    displayName: 'Riya',
-    age: 24,
-    languages: ['Hindi', 'English'],
-    about: 'Friendly, calm and active every evening ✨',
-    photo: AppImages.partnerPortrait,
-    partnerId: 'PRT48219',
-    isVerified: true,
-  );
+  factory PartnerRepository.fromClient(
+    ApiClient client,
+    SessionStorage storage,
+  ) => PartnerRepository(api: PartnerApiService(client), storage: storage);
 
-  bool _isOnline = true;
-  IdDocumentType? _document;
+  final PartnerApiService _api;
+  final SessionStorage _storage;
 
   /// Languages a partner can pick on the profile form.
   static const List<String> availableLanguages = [
@@ -34,86 +28,118 @@ class PartnerRepository {
     'Gujarati',
   ];
 
-  /// Signs in with a 10-digit Indian mobile number.
-  Future<void> quickLogin(String mobile) async {}
+  Future<PartnerProfile> fetchProfile() async =>
+      _cache(_partnerFrom(await _api.getMe()));
 
-  Future<void> googleLogin() async {}
-
-  Future<PartnerProfile> fetchProfile() async => _profile;
-
-  Future<PartnerProfile> saveProfile(PartnerProfile profile) async {
-    _profile = profile;
-    return _profile;
+  /// Saves the editable fields. [avatarPath] uploads a new photo.
+  Future<PartnerProfile> updateProfile({
+    required String name,
+    required List<String> languages,
+    required String bio,
+    String? avatarPath,
+  }) async {
+    final fields = {
+      'name': name.trim(),
+      'languages': languages,
+      'bio': bio.trim(),
+    };
+    final body = avatarPath == null
+        ? await _api.updateMe(fields)
+        : await _api.updateMeWithAvatar(fields, avatarPath);
+    final updated = _partnerFrom(body);
+    // Some responses omit fields; fall back to a fresh read.
+    return updated.id.isEmpty ? fetchProfile() : _cache(updated);
   }
 
-  Future<void> submitIdDocument(IdDocumentType type) async => _document = type;
+  /// Uploads the ID and selfie; the status becomes in_review.
+  Future<void> submitVerification({
+    required IdDocumentType idType,
+    required String idImagePath,
+    required String selfieImagePath,
+  }) async {
+    await _api.submitVerification(
+      idType: idType.apiValue,
+      idImagePath: idImagePath,
+      selfieImagePath: selfieImagePath,
+    );
+    final cached = _storage.partnerJson;
+    if (cached != null) {
+      await _storage.savePartnerJson({
+        ...cached,
+        'verificationStatus': VerificationStatus.inReview.apiValue,
+      });
+    }
+  }
 
-  IdDocumentType? get submittedDocument => _document;
+  /// Returns the availability the server settled on.
+  Future<bool> setOnline(bool online) async {
+    final json = Json.map(await _api.setAvailability(online));
+    final partner = Json.map(json['partner']);
+    return Json.boolean(
+      json['isOnline'] ?? partner['isOnline'],
+      fallback: online,
+    );
+  }
 
-  Future<void> submitSelfie() async {}
+  Future<DashboardSummary> fetchDashboard() async =>
+      DashboardSummary.fromJson(Json.map(await _api.getDashboard()));
 
-  Future<List<ApplicationStep>> fetchApplicationSteps() async => const [
-    ApplicationStep(title: AppStrings.profileSubmitted, isDone: true),
-    ApplicationStep(title: AppStrings.documentsUploaded, isDone: true),
-    ApplicationStep(title: AppStrings.underReview, isDone: false),
-  ];
+  Future<PayoutSummary> fetchPayout({DateTime? date}) async =>
+      PayoutSummary.fromJson(
+        Json.map(
+          await _api.getPayout(
+            date: date == null ? null : Formatters.apiDate(date),
+          ),
+        ),
+      );
 
-  Future<bool> fetchOnlineStatus() async => _isOnline;
+  Future<GiftSummary> fetchGiftSummary({DateTime? date}) async =>
+      GiftSummary.fromJson(
+        Json.map(
+          await _api.getGiftSummary(
+            date: date == null ? null : Formatters.apiDate(date),
+          ),
+        ),
+      );
 
-  Future<bool> setOnline(bool online) async => _isOnline = online;
-
-  Future<DailySummary> fetchTodaySummary() async => DailySummary(
-    date: DateTime(2026, 11, 22),
-    fixedPay: 500,
-    giftValue: 800,
-    giftCount: 9,
-    callsCompleted: 12,
-    talkMinutes: 96,
-    settlementStatus: 'To be paid in person',
+  Future<PaginatedList<GiftRecord>> fetchGifts({
+    int page = 1,
+    int limit = 20,
+  }) async => PaginatedList.fromJson(
+    await _api.getGifts(page: page, limit: limit),
+    itemsKey: 'transactions',
+    itemFromJson: GiftRecord.fromJson,
+    fallbackPage: page,
+    fallbackLimit: limit,
   );
 
   /// Gifts the user sends during a live call with [caller].
+  ///
+  /// Live gifts arrive over the realtime (Socket.io) channel, which has no
+  /// REST endpoint; this sample event keeps the call screen's gift toast
+  /// working until that channel is connected.
   Stream<GiftRecord> liveCallGifts(String caller) => Stream.fromFuture(
     Future.delayed(
       const Duration(seconds: 2),
       () => GiftRecord(
+        id: 'live',
         name: 'Sticker',
         emoji: '🎁',
         from: caller,
-        time: '',
-        value: 100,
+        valueDiamonds: 100,
+        bonus: 50,
       ),
     ),
   );
 
-  Future<List<GiftRecord>> fetchTodayGifts() async => const [
-    GiftRecord(
-      name: 'Rose Gift',
-      emoji: '🌹',
-      from: 'Rahul',
-      time: '10:41 PM',
-      value: 100,
-    ),
-    GiftRecord(
-      name: 'Umbrella Gift',
-      emoji: '☂️',
-      from: 'Amit',
-      time: '9:58 PM',
-      value: 200,
-    ),
-    GiftRecord(
-      name: 'Sticker Gift',
-      emoji: '🎀',
-      from: 'Vikas',
-      time: '9:14 PM',
-      value: 100,
-    ),
-    GiftRecord(
-      name: 'Gift Box',
-      emoji: '💝',
-      from: 'Rohit',
-      time: '8:31 PM',
-      value: 400,
-    ),
-  ];
+  PartnerProfile _partnerFrom(Object? body) {
+    final json = Json.map(body);
+    final partner = json['partner'];
+    return PartnerProfile.fromJson(partner is Map ? Json.map(partner) : json);
+  }
+
+  Future<PartnerProfile> _cache(PartnerProfile profile) async {
+    await _storage.savePartnerJson(profile.toJson());
+    return profile;
+  }
 }

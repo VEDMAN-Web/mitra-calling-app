@@ -6,14 +6,16 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/media_picker.dart';
 import '../../../core/widgets/dashed_border_box.dart';
+import '../../../core/widgets/image_source_sheet.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/partner_app_bar.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/step_dots.dart';
 import '../../../data/models/id_document_type.dart';
-import '../../../data/repositories/partner_repository.dart';
 import '../bloc/upload_id_bloc.dart';
 
 class UploadIdScreen extends StatelessWidget {
@@ -22,12 +24,18 @@ class UploadIdScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (ctx) => UploadIdBloc(repository: ctx.read<PartnerRepository>()),
+      create: (_) => UploadIdBloc(),
       child: BlocConsumer<UploadIdBloc, UploadIdState>(
         listenWhen: (p, c) => p.status != c.status,
         listener: (context, state) {
           if (state.status == UploadIdStatus.submitted) {
-            Navigator.of(context).pushNamed(AppRoutes.selfieVerification);
+            Navigator.of(context).pushNamed(
+              AppRoutes.selfieVerification,
+              arguments: SelfieArgs(
+                idType: state.selected,
+                idImagePath: state.documentPath!,
+              ),
+            );
           }
         },
         builder: (context, state) {
@@ -71,8 +79,7 @@ class UploadIdScreen extends StatelessWidget {
                               const SizedBox(height: 9),
                               _UploadBox(
                                 hasDocument: state.hasDocument,
-                                onTap: () =>
-                                    bloc.add(const UploadIdDocumentPicked()),
+                                onTap: () => _pickDocument(context),
                               ),
                               const SizedBox(height: 4),
                               const Text(
@@ -84,8 +91,6 @@ class UploadIdScreen extends StatelessWidget {
                               PrimaryButton(
                                 label: AppStrings.continueLabel,
                                 showArrow: true,
-                                isLoading:
-                                    state.status == UploadIdStatus.submitting,
                                 onPressed: state.hasDocument
                                     ? () => bloc.add(const UploadIdSubmitted())
                                     : null,
@@ -104,6 +109,24 @@ class UploadIdScreen extends StatelessWidget {
         },
       ),
     );
+  }
+
+  Future<void> _pickDocument(BuildContext context) async {
+    final bloc = context.read<UploadIdBloc>();
+    final picker = context.read<MediaPicker>();
+    final fromCamera = await showImageSourceSheet(context);
+    if (fromCamera == null) return;
+    try {
+      final path = await picker.pickImage(fromCamera: fromCamera);
+      if (path != null) bloc.add(UploadIdDocumentPicked(path));
+    } catch (_) {
+      if (context.mounted) {
+        AppSnackbar.error(
+          context,
+          fromCamera ? AppStrings.cameraFailed : AppStrings.photoPickFailed,
+        );
+      }
+    }
   }
 }
 

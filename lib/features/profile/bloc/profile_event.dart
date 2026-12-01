@@ -10,3 +10,8 @@ sealed class ProfileEvent extends Equatable {
 class ProfileStarted extends ProfileEvent {
   const ProfileStarted();
 }
+
+/// Logs out on the server, then clears the saved session on this device.
+class ProfileLogoutRequested extends ProfileEvent {
+  const ProfileLogoutRequested();
+}

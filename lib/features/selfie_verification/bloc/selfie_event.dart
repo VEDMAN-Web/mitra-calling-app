@@ -7,7 +7,11 @@ sealed class SelfieEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-/// Shutter tapped.
-class SelfieCaptureRequested extends SelfieEvent {
-  const SelfieCaptureRequested();
+/// A selfie was captured; it is submitted right away.
+class SelfieTaken extends SelfieEvent {
+  const SelfieTaken(this.path);
+  final String path;
+
+  @override
+  List<Object?> get props => [path];
 }

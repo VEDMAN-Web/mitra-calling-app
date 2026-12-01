@@ -6,7 +6,10 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/media_picker.dart';
 import '../../../core/widgets/avatars.dart';
+import '../../../core/widgets/shimmer_loading.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/labeled_text_field.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/partner_app_bar.dart';
@@ -32,8 +35,13 @@ class CreateProfileScreen extends StatelessWidget {
       child: BlocListener<CreateProfileBloc, CreateProfileState>(
         listenWhen: (p, c) => p.status != c.status,
         listener: (context, state) {
+          if (state.status == CreateProfileStatus.failure &&
+              state.error != null) {
+            AppSnackbar.error(context, state.error!);
+          }
           if (state.status != CreateProfileStatus.saved) return;
           if (isEditing) {
+            AppSnackbar.show(context, AppStrings.profileSaved);
             Navigator.of(context).pop();
           } else {
             Navigator.of(context).pushNamed(AppRoutes.identityVerification);
@@ -52,13 +60,26 @@ class CreateProfileScreen extends StatelessWidget {
                   Expanded(
                     child: BlocBuilder<CreateProfileBloc, CreateProfileState>(
                       buildWhen: (p, c) =>
-                          (p.profile == null) != (c.profile == null),
-                      builder: (context, state) => state.profile == null
-                          ? const Center(child: CircularProgressIndicator())
-                          : _Form(
-                              initial: state.profile!,
-                              isEditing: isEditing,
-                            ),
+                          (p.profile == null) != (c.profile == null) ||
+                          (p.status == CreateProfileStatus.loadFailure) !=
+                              (c.status == CreateProfileStatus.loadFailure),
+                      builder: (context, state) {
+                        if (state.profile != null) {
+                          return _Form(
+                            initial: state.profile!,
+                            isEditing: isEditing,
+                          );
+                        }
+                        if (state.status == CreateProfileStatus.loadFailure) {
+                          return ErrorRetryView(
+                            message: state.error ?? AppStrings.loadFailed,
+                            onRetry: () => context
+                                .read<CreateProfileBloc>()
+                                .add(const CreateProfileStarted()),
+                          );
+                        }
+                        return const _FormSkeleton();
+                      },
                     ),
                   ),
                 ],
@@ -83,8 +104,18 @@ class _Form extends StatefulWidget {
 
 class _FormState extends State<_Form> {
   late final _name = TextEditingController(text: widget.initial.displayName);
-  late final _age = TextEditingController(text: '${widget.initial.age}');
+  late final _age = TextEditingController(text: '${widget.initial.age ?? ''}');
   late final _about = TextEditingController(text: widget.initial.about);
+
+  Future<void> _pickPhoto() async {
+    final bloc = context.read<CreateProfileBloc>();
+    try {
+      final path = await context.read<MediaPicker>().pickImage();
+      if (path != null) bloc.add(CreateProfileAvatarPicked(path));
+    } catch (_) {
+      if (mounted) AppSnackbar.error(context, AppStrings.photoPickFailed);
+    }
+  }
 
   @override
   void dispose() {
@@ -123,21 +154,27 @@ class _FormState extends State<_Form> {
             ),
             const SizedBox(height: 22),
             Center(
-              child: RingAvatar(
-                asset: widget.initial.photo,
-                size: 116,
-                badge: PressableScale(
-                  onTap: () {},
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.purpleBright,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.white, width: 2.5),
+              child: BlocBuilder<CreateProfileBloc, CreateProfileState>(
+                buildWhen: (p, c) => p.avatarPath != c.avatarPath,
+                builder: (context, state) => RingAvatar(
+                  image: RingAvatar.imageFor(
+                    url: widget.initial.avatarUrl,
+                    filePath: state.avatarPath,
+                  ),
+                  size: 116,
+                  badge: PressableScale(
+                    onTap: _pickPhoto,
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.purpleBright,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.white, width: 2.5),
+                      ),
+                      child: const Text('📷', style: TextStyle(fontSize: 14)),
                     ),
-                    child: const Text('📷', style: TextStyle(fontSize: 14)),
                   ),
                 ),
               ),
@@ -164,7 +201,10 @@ class _FormState extends State<_Form> {
                 spacing: 7,
                 runSpacing: 7,
                 children: [
-                  for (final language in PartnerRepository.availableLanguages)
+                  for (final language in {
+                    ...PartnerRepository.availableLanguages,
+                    ...widget.initial.languages,
+                  })
                     _LanguageChip(
                       label: language,
                       selected:
@@ -201,6 +241,45 @@ class _FormState extends State<_Form> {
               ),
             ),
             const SizedBox(height: AppDimensions.xxl),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FormSkeleton extends StatelessWidget {
+  const _FormSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget field() => const Padding(
+      padding: EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ShimmerBox(width: 90, height: 12, radius: 6),
+          SizedBox(height: 8),
+          ShimmerBox(height: AppDimensions.fieldHeight),
+        ],
+      ),
+    );
+    return ContentWidth(
+      child: AppShimmer(
+        child: ListView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppDimensions.pagePadding,
+            vertical: 40,
+          ),
+          children: [
+            const Center(
+              child: ShimmerBox(width: 116, height: 116, circle: true),
+            ),
+            const SizedBox(height: 26),
+            field(),
+            field(),
+            field(),
           ],
         ),
       ),

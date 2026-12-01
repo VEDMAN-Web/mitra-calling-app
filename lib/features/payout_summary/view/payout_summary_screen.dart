@@ -9,7 +9,9 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/list_card.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/partner_app_bar.dart';
-import '../../../data/models/daily_summary.dart';
+import '../../../core/widgets/shimmer_loading.dart';
+import '../../../core/widgets/state_views.dart';
+import '../../../data/models/earnings_models.dart';
 import '../../../data/repositories/partner_repository.dart';
 import '../bloc/payout_summary_bloc.dart';
 
@@ -30,10 +32,44 @@ class PayoutSummaryScreen extends StatelessWidget {
                 children: [
                   const PartnerAppBar(title: AppStrings.dailyPayoutSummary),
                   Expanded(
-                    child: BlocBuilder<PayoutSummaryBloc, PayoutSummaryState>(
-                      builder: (context, state) => state.summary == null
-                          ? const Center(child: CircularProgressIndicator())
-                          : _Content(summary: state.summary!),
+                    child: BlocConsumer<PayoutSummaryBloc, PayoutSummaryState>(
+                      listenWhen: (p, c) =>
+                          c.error != null &&
+                          c.summary != null &&
+                          p.error != c.error,
+                      listener: (context, state) =>
+                          AppSnackbar.error(context, state.error!),
+                      builder: (context, state) {
+                        final bloc = context.read<PayoutSummaryBloc>();
+                        if (state.summary != null) {
+                          return Stack(
+                            children: [
+                              RefreshIndicator(
+                                onRefresh: () async {
+                                  bloc.add(const PayoutSummaryStarted());
+                                  await bloc.stream.firstWhere(
+                                    (s) => !s.isLoading,
+                                  );
+                                },
+                                child: _Content(
+                                  summary: state.summary!,
+                                  onPickDate: () => _pickDate(context, state),
+                                ),
+                              ),
+                              if (state.isLoading)
+                                const LinearProgressIndicator(minHeight: 2),
+                            ],
+                          );
+                        }
+                        if (state.error != null) {
+                          return ErrorRetryView(
+                            message: state.error!,
+                            onRetry: () =>
+                                bloc.add(const PayoutSummaryStarted()),
+                          );
+                        }
+                        return const ShimmerPage(heroHeight: 220, tiles: 0);
+                      },
                     ),
                   ),
                 ],
@@ -44,17 +80,31 @@ class PayoutSummaryScreen extends StatelessWidget {
       ),
     );
   }
+
+  Future<void> _pickDate(BuildContext context, PayoutSummaryState state) async {
+    final bloc = context.read<PayoutSummaryBloc>();
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: state.summary?.date ?? now,
+      firstDate: DateTime(now.year - 2),
+      lastDate: now,
+    );
+    if (picked != null) bloc.add(PayoutSummaryDateChanged(picked));
+  }
 }
 
 class _Content extends StatelessWidget {
-  const _Content({required this.summary});
+  const _Content({required this.summary, required this.onPickDate});
 
-  final DailySummary summary;
+  final PayoutSummary summary;
+  final VoidCallback onPickDate;
 
   @override
   Widget build(BuildContext context) {
     const minutes = AppStrings.minutes;
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
         AppDimensions.pagePadding,
         16,
@@ -62,7 +112,7 @@ class _Content extends StatelessWidget {
         AppDimensions.xxl,
       ),
       children: [
-        _TotalCard(summary: summary),
+        _TotalCard(summary: summary, onPickDate: onPickDate),
         const SizedBox(height: 15),
         ListCard(
           dividerIndent: 15,
@@ -81,9 +131,13 @@ class _Content extends StatelessWidget {
               value: '${summary.avgCallMinutes} $minutes',
             ),
             _KpiRow(
-              label: AppStrings.settlementStatus,
-              value: summary.settlementStatus,
+              label: AppStrings.walletAvailable,
+              value: Formatters.paise(summary.availablePaise),
               valueColor: AppColors.success,
+            ),
+            _KpiRow(
+              label: AppStrings.walletPending,
+              value: Formatters.paise(summary.pendingPaise),
             ),
           ],
         ),
@@ -137,9 +191,10 @@ class _Content extends StatelessWidget {
 }
 
 class _TotalCard extends StatelessWidget {
-  const _TotalCard({required this.summary});
+  const _TotalCard({required this.summary, required this.onPickDate});
 
-  final DailySummary summary;
+  final PayoutSummary summary;
+  final VoidCallback onPickDate;
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +203,7 @@ class _TotalCard extends StatelessWidget {
       height: 1,
       color: Colors.white.withValues(alpha: 0.25),
     );
-    Widget row(String label, int amount, {bool bold = false}) => Padding(
+    Widget row(String label, num amount, {bool bold = false}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 13),
       child: Row(
         children: [
@@ -189,9 +244,19 @@ class _TotalCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${AppStrings.forPrefix}${Formatters.date(summary.date)}',
-            style: TextStyle(fontSize: 11, color: soft),
+          GestureDetector(
+            onTap: onPickDate,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${AppStrings.forPrefix}${Formatters.date(summary.date)}',
+                  style: TextStyle(fontSize: 11, color: soft),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.calendar_today_rounded, size: 11, color: soft),
+              ],
+            ),
           ),
           const SizedBox(height: 2),
           Text(

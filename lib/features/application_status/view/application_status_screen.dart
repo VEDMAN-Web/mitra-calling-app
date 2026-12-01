@@ -10,7 +10,9 @@ import '../../../core/router/app_router.dart';
 import '../../../core/widgets/outline_pill_button.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/partner_app_bar.dart';
-import '../../../data/models/application_step.dart';
+import '../../../core/widgets/shimmer_loading.dart';
+import '../../../core/widgets/state_views.dart';
+import '../../../data/models/partner_profile.dart';
 import '../../../data/repositories/partner_repository.dart';
 import '../../home/view/home_screen.dart';
 import '../bloc/application_status_bloc.dart';
@@ -58,46 +60,92 @@ class ApplicationStatusScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 28),
-                            const Text(
-                              AppStrings.verificationInReview,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 30,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              AppStrings.verificationInReviewDesc,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 15,
-                                height: 1.55,
-                                color: white,
-                              ),
+                            BlocBuilder<
+                              ApplicationStatusBloc,
+                              ApplicationStatusState
+                            >(
+                              buildWhen: (p, c) => p.status != c.status,
+                              builder: (context, state) {
+                                final (title, desc) = switch (state.status) {
+                                  VerificationStatus.approved => (
+                                    AppStrings.verificationApproved,
+                                    AppStrings.verificationApprovedDesc,
+                                  ),
+                                  VerificationStatus.rejected => (
+                                    AppStrings.verificationRejected,
+                                    AppStrings.verificationRejectedLongDesc,
+                                  ),
+                                  _ => (
+                                    AppStrings.verificationInReview,
+                                    AppStrings.verificationInReviewDesc,
+                                  ),
+                                };
+                                return Column(
+                                  children: [
+                                    Text(
+                                      title,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 30,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      desc,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        height: 1.55,
+                                        color: white,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 32),
                             BlocBuilder<
                               ApplicationStatusBloc,
                               ApplicationStatusState
                             >(
-                              builder: (context, state) =>
-                                  _StepsCard(steps: state.steps),
+                              builder: (context, state) => _StepsCard(
+                                state: state,
+                                onRetry: () => context
+                                    .read<ApplicationStatusBloc>()
+                                    .add(const ApplicationStatusStarted()),
+                              ),
                             ),
                             const SizedBox(height: 25),
                             const _NotifyCard(),
                             const SizedBox(height: 35),
                             const Spacer(),
-                            OutlinePillButton(
-                              label: AppStrings.viewSubmittedProfile,
-                              borderRadius: AppDimensions.radiusLg,
-                              onPressed: () => Navigator.of(context)
-                                  .pushNamedAndRemoveUntil(
-                                    AppRoutes.home,
-                                    (_) => false,
-                                    arguments: HomeTab.me.index,
-                                  ),
+                            BlocBuilder<
+                              ApplicationStatusBloc,
+                              ApplicationStatusState
+                            >(
+                              buildWhen: (p, c) => p.status != c.status,
+                              builder: (context, state) =>
+                                  state.status == VerificationStatus.rejected
+                                  ? OutlinePillButton(
+                                      label: AppStrings.submitAgain,
+                                      borderRadius: AppDimensions.radiusLg,
+                                      onPressed: () => Navigator.of(context)
+                                          .pushNamed(
+                                            AppRoutes.identityVerification,
+                                          ),
+                                    )
+                                  : OutlinePillButton(
+                                      label: AppStrings.viewSubmittedProfile,
+                                      borderRadius: AppDimensions.radiusLg,
+                                      onPressed: () => Navigator.of(context)
+                                          .pushNamedAndRemoveUntil(
+                                            AppRoutes.home,
+                                            (_) => false,
+                                            arguments: HomeTab.me.index,
+                                          ),
+                                    ),
                             ),
                             const SizedBox(height: AppDimensions.lg),
                           ],
@@ -116,12 +164,14 @@ class ApplicationStatusScreen extends StatelessWidget {
 }
 
 class _StepsCard extends StatelessWidget {
-  const _StepsCard({required this.steps});
+  const _StepsCard({required this.state, required this.onRetry});
 
-  final List<ApplicationStep> steps;
+  final ApplicationStatusState state;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final steps = state.steps;
     return Container(
       constraints: const BoxConstraints(minHeight: 170),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -132,6 +182,24 @@ class _StepsCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (state.isLoading)
+            AppShimmer(
+              child: Column(
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14),
+                      child: ShimmerBox(height: 28, radius: 8),
+                    ),
+                ],
+              ),
+            ),
+          if (state.error != null)
+            ErrorRetryView(
+              message: state.error!,
+              onRetry: onRetry,
+              compact: true,
+            ),
           for (var i = 0; i < steps.length; i++) ...[
             if (i > 0) const Divider(height: 1, color: AppColors.divider),
             SizedBox(

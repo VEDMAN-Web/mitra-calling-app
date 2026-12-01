@@ -1,0 +1,32 @@
+/// Central API configuration.
+///
+/// Override the base URL per build with
+/// `--dart-define=API_BASE_URL=https://example.com/api`.
+class ApiConfig {
+  ApiConfig._();
+
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/api',
+  );
+
+  /// Socket.IO server (same host as the API, without `/api`). Override with
+  /// `--dart-define=SOCKET_URL=https://example.com`.
+  static const String socketUrl = String.fromEnvironment(
+    'SOCKET_URL',
+    defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms',
+  );
+
+  /// How long to wait for the server to acknowledge an emitted event.
+  static const Duration socketAckTimeout = Duration(seconds: 15);
+
+  static const Duration connectTimeout = Duration(seconds: 20);
+  static const Duration receiveTimeout = Duration(seconds: 30);
+  static const Duration sendTimeout = Duration(seconds: 60);
+
+  /// Default page size for paginated lists.
+  static const int pageSize = 20;
+
+  /// The chats endpoint defaults to 10 per page.
+  static const int chatsPageSize = 10;
+}

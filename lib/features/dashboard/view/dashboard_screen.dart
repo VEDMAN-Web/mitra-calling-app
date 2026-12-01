@@ -10,9 +10,11 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/mitra_logo.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/pressable_scale.dart';
+import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/stat_tile.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/tip_card.dart';
-import '../../../data/models/daily_summary.dart';
+import '../../../data/models/earnings_models.dart';
 import '../bloc/dashboard_bloc.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -23,36 +25,70 @@ class DashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LightBackground(
-      child: SafeArea(
-        bottom: false,
-        child: BlocBuilder<DashboardBloc, DashboardState>(
-          builder: (context, state) {
-            final summary = state.summary;
-            return SingleChildScrollView(
-              child: ContentWidth(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _Header(
-                      name: state.profile?.displayName ?? '',
-                      isOnline: state.isOnline,
-                      onToggle: (v) => context.read<DashboardBloc>().add(
-                        DashboardOnlineToggled(v),
-                      ),
+    final bloc = context.read<DashboardBloc>();
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<DashboardBloc, DashboardState>(
+          listenWhen: (p, c) => p.actionErrorId != c.actionErrorId,
+          listener: (context, state) =>
+              AppSnackbar.error(context, state.actionError!),
+        ),
+        BlocListener<DashboardBloc, DashboardState>(
+          listenWhen: (p, c) => p.toggleCount != c.toggleCount,
+          listener: (context, state) => AppSnackbar.show(
+            context,
+            state.isOnline ? AppStrings.nowOnline : AppStrings.nowOffline,
+          ),
+        ),
+      ],
+      child: LightBackground(
+        child: SafeArea(
+          bottom: false,
+          child: BlocBuilder<DashboardBloc, DashboardState>(
+            builder: (context, state) {
+              final summary = state.summary;
+              final gifts = state.gifts;
+              return RefreshIndicator(
+                onRefresh: () async {
+                  bloc.add(const DashboardStarted());
+                  await bloc.stream.firstWhere((s) => !s.isRefreshing);
+                },
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: ContentWidth(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _Header(
+                          name: state.profile?.displayName ?? '',
+                          isOnline: state.isOnline,
+                          onToggle: (v) => bloc.add(DashboardOnlineToggled(v)),
+                        ),
+                        if (summary != null && gifts != null)
+                          _Body(
+                            summary: summary,
+                            gifts: gifts,
+                            onOpenRewards: onOpenRewards,
+                          )
+                        else if (state.error != null)
+                          ErrorRetryView(
+                            message: state.error!,
+                            compact: true,
+                            onRetry: () => bloc.add(const DashboardStarted()),
+                          )
+                        else
+                          const ShimmerPage(
+                            heroHeight: 130,
+                            rows: 1,
+                            scrollable: false,
+                          ),
+                      ],
                     ),
-                    if (summary == null)
-                      const Padding(
-                        padding: EdgeInsets.all(40),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else
-                      _Body(summary: summary, onOpenRewards: onOpenRewards),
-                  ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -206,9 +242,14 @@ class _Toggle extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.summary, required this.onOpenRewards});
+  const _Body({
+    required this.summary,
+    required this.gifts,
+    required this.onOpenRewards,
+  });
 
-  final DailySummary summary;
+  final DashboardSummary summary;
+  final GiftSummary gifts;
   final VoidCallback onOpenRewards;
 
   @override
@@ -244,9 +285,10 @@ class _Body extends StatelessWidget {
                     gradient: AppColors.giftBonusGradient,
                     label: AppStrings.todaysGiftBonus,
                     amount: Formatters.rupees(summary.giftBonus),
-                    note:
-                        'From ${Formatters.rupees(summary.giftValue)} total '
-                        'gifts • your share is ${summary.giftSharePercent}%',
+                    note: AppStrings.fromGifts(
+                      Formatters.diamonds(gifts.giftDiamonds),
+                      gifts.sharePercent,
+                    ),
                     onTap: onOpenRewards,
                   ),
                 ),

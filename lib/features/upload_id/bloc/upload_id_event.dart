@@ -17,7 +17,11 @@ class UploadIdTypeSelected extends UploadIdEvent {
 
 /// The partner chose a photo of the document.
 class UploadIdDocumentPicked extends UploadIdEvent {
-  const UploadIdDocumentPicked();
+  const UploadIdDocumentPicked(this.path);
+  final String path;
+
+  @override
+  List<Object?> get props => [path];
 }
 
 class UploadIdSubmitted extends UploadIdEvent {

@@ -11,13 +11,10 @@ part 'video_call_state.dart';
 
 class VideoCallBloc extends Bloc<VideoCallEvent, VideoCallState> {
   VideoCallBloc({
-    required PartnerRepository repository,
-    required String callerName,
-    Duration tick = const Duration(seconds: 1),
-  }) : _repository = repository,
-       _callerName = callerName,
-       _tick = tick,
-       super(const VideoCallState()) {
+    required this._repository,
+    required this._callerName,
+    this._tick = const Duration(seconds: 1),
+  }) : super(const VideoCallState()) {
     on<VideoCallStarted>(_onStarted);
     on<VideoCallTicked>(
       (e, emit) =>
