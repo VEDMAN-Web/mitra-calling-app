@@ -1,0 +1,115 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/constants/app_strings.dart';
+import '../../../core/widgets/app_bottom_nav.dart';
+import '../../../data/repositories/chat_repository.dart';
+import '../../../data/repositories/partner_repository.dart';
+import '../../chats/bloc/chats_bloc.dart';
+import '../../chats/view/chats_screen.dart';
+import '../../dashboard/bloc/dashboard_bloc.dart';
+import '../../dashboard/view/dashboard_screen.dart';
+import '../../gift_rewards/bloc/gift_rewards_bloc.dart';
+import '../../gift_rewards/view/gift_rewards_screen.dart';
+import '../../profile/bloc/profile_bloc.dart';
+import '../../profile/view/profile_screen.dart';
+import '../bloc/home_bloc.dart';
+
+enum HomeTab { home, chats, rewards, me }
+
+/// Bottom-tab shell. Each tab's bloc lives here so its state survives tab
+/// switches.
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key, this.initialTab = 0});
+
+  final int initialTab;
+
+  static const List<NavItem> _items = [
+    NavItem(AppStrings.navHome, Icons.home_outlined, Icons.home_outlined),
+    NavItem(
+      AppStrings.navChats,
+      Icons.chat_bubble_outline_rounded,
+      Icons.chat_bubble_rounded,
+    ),
+    NavItem(
+      AppStrings.navRewards,
+      Icons.card_giftcard_outlined,
+      Icons.card_giftcard_rounded,
+    ),
+    NavItem(
+      AppStrings.navMe,
+      Icons.person_outline_rounded,
+      Icons.person_rounded,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final partners = context.read<PartnerRepository>();
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (_) => HomeBloc(
+            initialTab: initialTab.clamp(0, HomeTab.values.length - 1),
+          ),
+        ),
+        BlocProvider(
+          create: (_) =>
+              DashboardBloc(repository: partners)
+                ..add(const DashboardStarted()),
+        ),
+        BlocProvider(
+          create: (ctx) =>
+              ChatsBloc(repository: ctx.read<ChatRepository>())
+                ..add(const ChatsStarted()),
+        ),
+        BlocProvider(
+          create: (_) =>
+              GiftRewardsBloc(repository: partners)
+                ..add(const GiftRewardsStarted()),
+        ),
+        BlocProvider(
+          create: (_) =>
+              ProfileBloc(repository: partners)..add(const ProfileStarted()),
+        ),
+      ],
+      child: BlocBuilder<HomeBloc, HomeState>(
+        builder: (context, state) {
+          void selectTab(HomeTab tab) =>
+              context.read<HomeBloc>().add(HomeTabSelected(tab.index));
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.dark,
+            child: PopScope(
+              // Back on another tab returns to Home before leaving the app.
+              canPop: state.tabIndex == HomeTab.home.index,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) selectTab(HomeTab.home);
+              },
+              child: Scaffold(
+                body: IndexedStack(
+                  index: state.tabIndex,
+                  children: [
+                    DashboardScreen(
+                      onOpenRewards: () => selectTab(HomeTab.rewards),
+                    ),
+                    const ChatsScreen(),
+                    GiftRewardsScreen(onBack: () => selectTab(HomeTab.home)),
+                    ProfileScreen(
+                      onOpenAvailability: () => selectTab(HomeTab.home),
+                    ),
+                  ],
+                ),
+                bottomNavigationBar: AppBottomNav(
+                  items: _items,
+                  currentIndex: state.tabIndex,
+                  onTap: (i) => selectTab(HomeTab.values[i]),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

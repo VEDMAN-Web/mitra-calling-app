@@ -1,0 +1,354 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/app_dimensions.dart';
+import '../../../core/constants/app_strings.dart';
+import '../../../core/constants/app_typography.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/mitra_logo.dart';
+import '../../../core/widgets/page_layout.dart';
+import '../../../core/widgets/pressable_scale.dart';
+import '../../../core/widgets/stat_tile.dart';
+import '../../../core/widgets/tip_card.dart';
+import '../../../data/models/daily_summary.dart';
+import '../bloc/dashboard_bloc.dart';
+
+class DashboardScreen extends StatelessWidget {
+  const DashboardScreen({super.key, required this.onOpenRewards});
+
+  /// Switches the shell to the Rewards tab.
+  final VoidCallback onOpenRewards;
+
+  @override
+  Widget build(BuildContext context) {
+    return LightBackground(
+      child: SafeArea(
+        bottom: false,
+        child: BlocBuilder<DashboardBloc, DashboardState>(
+          builder: (context, state) {
+            final summary = state.summary;
+            return SingleChildScrollView(
+              child: ContentWidth(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Header(
+                      name: state.profile?.displayName ?? '',
+                      isOnline: state.isOnline,
+                      onToggle: (v) => context.read<DashboardBloc>().add(
+                        DashboardOnlineToggled(v),
+                      ),
+                    ),
+                    if (summary == null)
+                      const Padding(
+                        padding: EdgeInsets.all(40),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else
+                      _Body(summary: summary, onOpenRewards: onOpenRewards),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.name,
+    required this.isOnline,
+    required this.onToggle,
+  });
+
+  final String name;
+  final bool isOnline;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final minHeight = (MediaQuery.sizeOf(context).height * 0.41).clamp(
+      250.0,
+      380.0,
+    );
+    return Container(
+      constraints: BoxConstraints(minHeight: minHeight),
+      padding: const EdgeInsets.fromLTRB(
+        AppDimensions.pagePadding,
+        10,
+        AppDimensions.pagePadding,
+        AppDimensions.xxl,
+      ),
+      decoration: const BoxDecoration(
+        gradient: AppColors.dashboardHeaderGradient,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              MitraLogo(fontSize: 26),
+              SizedBox(width: 8),
+              PartnerBadge(fontSize: 10),
+              Spacer(),
+              Text('🔔', style: TextStyle(fontSize: 26)),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Text(
+            '${AppStrings.hiPrefix}$name 👋',
+            style: TextStyle(
+              fontSize: 14,
+              color: Colors.white.withValues(alpha: 0.88),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            AppStrings.readyForToday,
+            style: TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.w700,
+              color: AppColors.white,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _OnlineCard(isOnline: isOnline, onToggle: onToggle),
+        ],
+      ),
+    );
+  }
+}
+
+class _OnlineCard extends StatelessWidget {
+  const _OnlineCard({required this.isOnline, required this.onToggle});
+
+  final bool isOnline;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isOnline ? AppColors.success : AppColors.textSecondary;
+    return PressableScale(
+      onTap: () => onToggle(!isOnline),
+      scale: 0.99,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        height: 57,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: isOnline ? AppColors.onlineCard : AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                isOnline ? AppStrings.youAreOnline : AppStrings.youAreOffline,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+            ),
+            _Toggle(value: isOnline),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Green pill switch matching the design (the whole card is the tap target).
+class _Toggle extends StatelessWidget {
+  const _Toggle({required this.value});
+
+  final bool value;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: 53,
+      height: 30,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: value ? AppColors.onlineToggle : AppColors.offline,
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: AnimatedAlign(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: const BoxDecoration(
+            color: AppColors.white,
+            shape: BoxShape.circle,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Body extends StatelessWidget {
+  const _Body({required this.summary, required this.onOpenRewards});
+
+  final DailySummary summary;
+  final VoidCallback onOpenRewards;
+
+  @override
+  Widget build(BuildContext context) {
+    void openPayout() =>
+        Navigator.of(context).pushNamed(AppRoutes.payoutSummary);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppDimensions.pagePadding,
+        31,
+        AppDimensions.pagePadding,
+        AppDimensions.lg,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _EarningCard(
+                    gradient: AppColors.fixedPayGradient,
+                    label: AppStrings.todaysFixedPay,
+                    amount: Formatters.rupees(summary.fixedPay),
+                    note: AppStrings.fixedPayNote,
+                    onTap: openPayout,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _EarningCard(
+                    gradient: AppColors.giftBonusGradient,
+                    label: AppStrings.todaysGiftBonus,
+                    amount: Formatters.rupees(summary.giftBonus),
+                    note:
+                        'From ${Formatters.rupees(summary.giftValue)} total '
+                        'gifts • your share is ${summary.giftSharePercent}%',
+                    onTap: onOpenRewards,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 26),
+          const Text(AppStrings.todaysKpis, style: AppTypography.sectionTitle),
+          const SizedBox(height: 15),
+          Row(
+            children: [
+              Expanded(
+                child: StatTile(
+                  emoji: '☎️',
+                  value: '${summary.callsCompleted}',
+                  label: AppStrings.callsCompleted,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatTile(
+                  emoji: '⏱️',
+                  value: '${summary.talkMinutes}m',
+                  label: AppStrings.totalTalkTime,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatTile(
+                  emoji: '📈',
+                  value: '${summary.avgCallMinutes}m',
+                  label: AppStrings.avgCallDuration,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 15),
+          GestureDetector(
+            onTap: openPayout,
+            child: TipCard(
+              title:
+                  '${AppStrings.totalDayPayout}'
+                  '${Formatters.rupees(summary.totalPayout)}',
+              text: AppStrings.totalDayPayoutDesc,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EarningCard extends StatelessWidget {
+  const _EarningCard({
+    required this.gradient,
+    required this.label,
+    required this.amount,
+    required this.note,
+    required this.onTap,
+  });
+
+  final Gradient gradient;
+  final String label;
+  final String amount;
+  final String note;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final soft = Colors.white.withValues(alpha: 0.9);
+    return PressableScale(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
+        decoration: BoxDecoration(
+          gradient: gradient,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.purpleBright.withValues(alpha: 0.18),
+              blurRadius: 16,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(fontSize: 11.5, color: soft)),
+            const SizedBox(height: 10),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(amount, style: AppTypography.amount),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              note,
+              style: TextStyle(fontSize: 11, height: 1.35, color: soft),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

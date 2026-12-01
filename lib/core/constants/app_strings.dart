@@ -1,0 +1,248 @@
+class AppStrings {
+  AppStrings._();
+
+  static const String appName = 'mitra';
+  static const String appTitle = 'Mitra Partner';
+  static const String partner = 'Partner';
+  static const String continueLabel = 'Continue';
+  static const String save = 'Save';
+
+  static String todaysStatusText(int minutes, int calls) =>
+      'You were online for $minutes minutes and completed $calls calls';
+
+  // 01 Splash
+  static const String splashTagline =
+      'Daily attendance pay\n+ bonus from gifts';
+  static const String splashFooter =
+      'Go online. Talk to users. Track your gift bonus.';
+
+  // 02 Quick login
+  static const String loginTitle = 'Partner quick login';
+  static const String loginSubtitle =
+      'Sign in to mark attendance, go online and start taking calls.';
+  static const String countryCode = '+91';
+  static const String countryFlag = '🇮🇳';
+  static const String mobileHint = 'Enter mobile number';
+  static const String quickLogin = 'Quick Login';
+  static const String or = 'or';
+  static const String continueWithGoogle = 'Continue with Google';
+  static const String loginFooter =
+      'Your earnings include daily pay + 50% of gift value received from users.';
+  static const String invalidMobile = 'Enter a valid 10-digit mobile number';
+
+  // 03 Become a partner
+  static const String welcome = 'Welcome';
+  static const String becomeA = 'Become a ';
+  static const String mitraPartner = 'Mitra Partner';
+  static const String becomeSubtitle =
+      'You will be paid a fixed daily amount for showing up and talking to '
+      'users. Gifts bring extra bonus.';
+  static const String fixedDailyPay = 'Fixed daily pay';
+  static const String fixedDailyPayDesc =
+      'Attendance-based payout handled directly by Mitra';
+  static const String giftBonus50 = '50% gift bonus';
+  static const String giftBonus50Desc =
+      'Keep half of the value of gifts sent by users';
+  static const String kpisTracked = 'KPIs tracked daily';
+  static const String kpisTrackedDesc =
+      'Calls completed, talk time and average duration';
+  static const String startRegistration = 'Start registration';
+
+  // 04 Create profile
+  static const String createProfile = 'Create your profile';
+  static const String createProfileSubtitle =
+      'This is what users will see when you go online.';
+  static const String displayName = 'Display name';
+  static const String age = 'Age';
+  static const String ageHint = 'Age comes from your verified documents';
+  static const String languages = 'Languages';
+  static const String aboutYou = 'About you';
+  static const String profileNote =
+      'Keep your profile genuine. Real photos and clear bios help improve '
+      'call performance.';
+
+  // 05 Identity verification
+  static const String identityVerification = 'Identity verification';
+  static const String verifyIdentity = 'Verify your identity';
+  static const String verifyIdentitySubtitle =
+      'Required before you can go online and appear in the user app.';
+  static const String proofOfAge = 'Proof of age (18+)';
+  static const String proofOfAgeDesc = 'Valid ID for age verification';
+  static const String selfieVerification = 'Selfie verification';
+  static const String selfieVerificationDesc = 'Match your selfie with your ID';
+  static const String partnerApproval = 'Partner approval';
+  static const String partnerApprovalDesc =
+      'Needed before going online and getting attendance pay';
+  static const String privacyTitle = 'Your information stays private';
+  static const String privacyDesc =
+      'Documents are used only for verification and admin review.';
+  static const String startVerification = 'Start verification';
+
+  // 06 Upload ID
+  static const String uploadIdProof = 'Upload ID proof';
+  static const String chooseYourId = 'Choose your ID';
+  static const String chooseYourIdSubtitle =
+      'Use a valid government document for age and identity verification.';
+  static const String uploadDocumentPhoto = 'Upload document photo';
+  static const String uploadDocumentHint = 'Clear and readable • JPG or PNG';
+  static const String idDocumentSelected = 'ID document selected';
+  static const String tapToUpload = 'Tap to choose a photo';
+  static const String uploadIdNote =
+      'Once approved, your account can be switched online from the dashboard.';
+
+  // 07 Selfie
+  static const String takeSelfie = 'Take a quick selfie';
+  static const String takeSelfieSubtitle =
+      'Make sure your face is clearly visible for admin approval.';
+  static const String selfieTip =
+      'Find a bright place and look straight ahead.';
+  static const String selfieDemoNote =
+      'Demo preview • real camera permission required in app';
+
+  // 08 Application status
+  static const String applicationStatus = 'Application status';
+  static const String verificationInReview = 'Verification in review';
+  static const String verificationInReviewDesc =
+      'Once approved, you can set yourself online, receive calls and become '
+      'eligible for daily attendance pay.';
+  static const String profileSubmitted = 'Profile submitted';
+  static const String documentsUploaded = 'Documents uploaded';
+  static const String underReview = 'Under review';
+  static const String done = 'Done';
+  static const String pending = 'Pending';
+  static const String weWillNotify = 'We’ll notify you';
+  static const String weWillNotifyDesc =
+      'Approval is required before your profile becomes visible to users.';
+  static const String viewSubmittedProfile = 'View submitted profile';
+
+  // 09 Dashboard
+  static const String hiPrefix = 'Hi ';
+  static const String readyForToday = 'You’re ready for today';
+  static const String youAreOnline = 'You’re Online';
+  static const String youAreOffline = 'You’re Offline';
+  static const String todaysFixedPay = 'Today’s fixed pay';
+  static const String fixedPayNote =
+      'Attendance marked • settled by Mitra directly';
+  static const String todaysGiftBonus = 'Today’s gift bonus';
+  static const String todaysKpis = 'Today’s KPIs';
+  static const String callsCompleted = 'Calls completed';
+  static const String totalTalkTime = 'Total talk time';
+  static const String avgCallDuration = 'Avg call duration';
+  static const String totalDayPayout = 'Total day payout: ';
+  static const String totalDayPayoutDesc =
+      'Fixed pay + gift bonus. Final settlement is done directly by your '
+      'team, not through app withdrawal.';
+
+  // Bottom navigation
+  static const String navHome = 'Home';
+  static const String navChats = 'Chats';
+  static const String navRewards = 'Rewards';
+  static const String navMe = 'Me';
+
+  // 10 Chats
+  static const String chats = 'Chats';
+  static const String filterAll = 'All';
+  static const String filterUnread = 'Unread';
+  static const String filterCalls = 'Calls';
+  static const String noChats = 'No chats here yet';
+  static const String tipPrefix = 'Tip: ';
+  static const String chatsTip =
+      'New calls and time spent on calls are tracked by admin for daily KPI '
+      'measurement.';
+
+  // 11 Chat + call request
+  static const String online = 'Online';
+  static const String today = 'Today';
+  static const String videoCallRequest = 'Video Call Request';
+  static const String videoCallRequestDesc =
+      'User request received • tap to join';
+  static const String later = 'Later';
+  static const String accept = 'Accept';
+  static const String rememberPrefix = 'Remember: ';
+  static const String rememberText =
+      'Going on more completed calls and staying longer improves your KPI '
+      'performance for the day.';
+  static const String typeMessage = 'Type a message...';
+
+  // 12 Incoming call
+  static const String incomingCallRequest = 'Incoming call request';
+  static const String videoCallRequestLower = 'Video call request';
+  static const String callsCountKpi =
+      'Calls and talk time count toward today’s KPI';
+  static const String decline = 'Decline';
+  static const String incomingFooter =
+      'Accept to start the call and become busy in the app.';
+
+  // 13 Live video call
+  static const String live = 'Live';
+  static const String todayKpiPrefix = 'Today KPI +';
+  static const String receivedSuffix = ' received';
+  static const String bonusAddedSuffix = ' bonus added';
+  static const String userPrefix = 'User: ';
+  static const String mute = 'Mute';
+  static const String unmute = 'Unmute';
+  static const String gifts = 'Gifts';
+  static const String cam = 'Cam';
+  static const String end = 'End';
+  static const String liveCallFooter =
+      'During live calls, gifts sent by the user add 50% bonus to your daily '
+      'payout.';
+
+  // 14 Gift rewards
+  static const String giftRewards = 'Gift rewards';
+  static const String giftShareToday =
+      'Your 50% share from gifts received today';
+  static const String giftValue = 'Gift value';
+  static const String yourShare = 'Your share';
+  static const String totalGifts = 'Total gifts';
+  static const String giftHistoryToday = 'Gift history Today';
+  static const String howThisWorks = 'How this works';
+  static const String howThisWorksDesc =
+      'If a user sends a ₹100 gift, your bonus is ₹50. Mitra keeps the '
+      'remaining ₹50 before fees and costs.';
+  static const String valuePrefix = 'value ';
+
+  // 15 Payout summary
+  static const String dailyPayoutSummary = 'Daily payout summary';
+  static const String forPrefix = 'For ';
+  static const String totalSuffix = ' total';
+  static const String giftBonusEarned = 'Gift bonus earned';
+  static const String finalDayPayout = 'Final day payout';
+  static const String averageCallDuration = 'Average call duration';
+  static const String settlementStatus = 'Settlement status';
+  static const String minutes = 'minutes';
+  static const String noWithdrawals = 'No in-app withdrawals';
+  static const String noWithdrawalsDesc =
+      'Partners do not cash out through the app. Mitra settles the total '
+      'directly in person after combining attendance pay and gift bonus.';
+  static const String settlementMethod = 'Settlement method';
+  static const String settlementMethodDesc =
+      'Handled directly by your operations/admin team';
+  static const String kpiTracking = 'KPI tracking';
+  static const String kpiTrackingDesc =
+      'Admin panel measures calls per day, total talk time and overall '
+      'durations';
+  static const String attendanceEligible = 'Attendance eligible';
+  static const String attendanceEligibleDesc =
+      'You were online and active today';
+
+  // 16 Profile
+  static const String myProfile = 'My profile';
+  static const String verifiedPartner = 'Verified Partner';
+  static const String partnerIdPrefix = 'Partner ID • ';
+  static const String editProfile = 'Edit profile';
+  static const String editProfileDesc = 'Photos, bio and languages';
+  static const String verificationStatus = 'Verification status';
+  static const String verificationStatusDesc =
+      'Approved and eligible to go online';
+  static const String kpiPayoutPolicy = 'KPI & payout policy';
+  static const String kpiPayoutPolicyDesc =
+      'Calls, talk time, attendance pay and gift bonus rules';
+  static const String availabilitySettings = 'Availability settings';
+  static const String availabilitySettingsDesc =
+      'Go online / offline and notification preferences';
+  static const String helpSafety = 'Help & safety';
+  static const String helpSafetyDesc =
+      'Support, blocked users and reporting tools';
+  static const String todaysStatus = 'Today’s status ';
+}

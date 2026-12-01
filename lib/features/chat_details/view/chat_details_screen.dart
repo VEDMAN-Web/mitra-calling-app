@@ -1,0 +1,395 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/app_dimensions.dart';
+import '../../../core/constants/app_strings.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/widgets/avatars.dart';
+import '../../../core/widgets/icon_tile.dart';
+import '../../../core/widgets/outline_pill_button.dart';
+import '../../../core/widgets/page_layout.dart';
+import '../../../core/widgets/pressable_scale.dart';
+import '../../../core/widgets/primary_button.dart';
+import '../../../core/widgets/tip_card.dart';
+import '../../../data/models/chat_models.dart';
+import '../../../data/repositories/chat_repository.dart';
+import '../bloc/chat_details_bloc.dart';
+
+class ChatDetailsScreen extends StatelessWidget {
+  const ChatDetailsScreen({super.key, required this.chat});
+
+  final ChatPreview chat;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (ctx) =>
+          ChatDetailsBloc(repository: ctx.read<ChatRepository>(), chat: chat)
+            ..add(const ChatDetailsStarted()),
+      child: BlocListener<ChatDetailsBloc, ChatDetailsState>(
+        listenWhen: (p, c) => c.acceptedCalls > p.acceptedCalls,
+        listener: (context, _) =>
+            Navigator.of(context)
+                .pushNamed(AppRoutes.videoCall, arguments: chat.name),
+        child: Scaffold(
+          body: LightBackground(
+            child: SafeArea(
+              child: ContentWidth(
+                child: Column(
+                  children: [
+                    _ChatHeader(chat: chat),
+                    const Divider(height: 1, color: AppColors.divider),
+                    Expanded(
+                      child: BlocBuilder<ChatDetailsBloc, ChatDetailsState>(
+                        builder: (context, state) => _MessageList(state: state),
+                      ),
+                    ),
+                    const _Composer(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatHeader extends StatelessWidget {
+  const _ChatHeader({required this.chat});
+
+  final ChatPreview chat;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.surface,
+      height: 74,
+      padding: const EdgeInsets.symmetric(horizontal: AppDimensions.md),
+      child: Row(
+        children: [
+          PressableScale(
+            onTap: () => Navigator.of(context).maybePop(),
+            child: const SizedBox(
+              width: 36,
+              height: 44,
+              child: Icon(
+                Icons.arrow_back_ios_new_rounded,
+                size: 22,
+                color: AppColors.heading,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          LetterAvatar(name: chat.name, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  chat.name,
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.heading,
+                  ),
+                ),
+                if (chat.isOnline)
+                  const Text(
+                    AppStrings.online,
+                    style: TextStyle(fontSize: 11, color: AppColors.success),
+                  ),
+              ],
+            ),
+          ),
+          PressableScale(
+            onTap: () =>
+                Navigator.of(context)
+                    .pushNamed(AppRoutes.incomingCall, arguments: chat.name),
+            child: const Padding(
+              padding: EdgeInsets.all(6),
+              child: Text('📞', style: TextStyle(fontSize: 24)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageList extends StatelessWidget {
+  const _MessageList({required this.state});
+
+  final ChatDetailsState state;
+
+  @override
+  Widget build(BuildContext context) {
+    if (state.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final bloc = context.read<ChatDetailsBloc>();
+    return ListView(
+      reverse: false,
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
+      children: [
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppColors.incomingBubble,
+              borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+            ),
+            child: const Text(
+              AppStrings.today,
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+          ),
+        ),
+        const SizedBox(height: 22),
+        for (final m in state.messages) ...[
+          _Bubble(message: m),
+          const SizedBox(height: 13),
+        ],
+        if (state.hasCallRequest) ...[
+          const SizedBox(height: 18),
+          _CallRequestCard(
+            onLater: () => bloc.add(const ChatCallRequestDeferred()),
+            onAccept: () => bloc.add(const ChatCallRequestAccepted()),
+          ),
+        ],
+        const SizedBox(height: 13),
+        const TipCard(
+          prefix: AppStrings.rememberPrefix,
+          text: AppStrings.rememberText,
+        ),
+      ],
+    );
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = message.isMine;
+    final maxWidth = MediaQuery.sizeOf(context).width * 0.66;
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: maxWidth,
+          minWidth: maxWidth * 0.5,
+        ),
+        padding: const EdgeInsets.fromLTRB(15, 13, 15, 10),
+        decoration: BoxDecoration(
+          color: mine ? null : AppColors.incomingBubble,
+          gradient: mine ? AppColors.outgoingBubbleGradient : null,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(20),
+            topRight: const Radius.circular(20),
+            bottomLeft: Radius.circular(mine ? 20 : 4),
+            bottomRight: Radius.circular(mine ? 4 : 20),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              message.text,
+              style: TextStyle(
+                fontSize: 14.5,
+                color: mine ? AppColors.white : AppColors.heading,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              message.time,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 9.5,
+                color: mine
+                    ? Colors.white.withValues(alpha: 0.85)
+                    : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CallRequestCard extends StatelessWidget {
+  const _CallRequestCard({required this.onLater, required this.onAccept});
+
+  final VoidCallback onLater;
+  final VoidCallback onAccept;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: AppColors.requestCardBg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.requestCardBorder),
+      ),
+      child: Column(
+        children: [
+          const Row(
+            children: [
+              IconTile(
+                emoji: '🎥',
+                size: 44,
+                radius: 13,
+                background: AppColors.requestIconBg,
+              ),
+              SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppStrings.videoCallRequest,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.heading,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      AppStrings.videoCallRequestDesc,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.requestSubtitle,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 13),
+          Row(
+            children: [
+              Expanded(
+                child: OutlineAccentButton(
+                  label: AppStrings.later,
+                  color: AppColors.pinkDeep,
+                  onPressed: onLater,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: PrimaryButton(
+                  label: AppStrings.accept,
+                  height: 40,
+                  borderRadius: AppDimensions.radiusPill,
+                  gradient: AppColors.purpleButtonGradient,
+                  labelStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.white,
+                  ),
+                  onPressed: onAccept,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Composer extends StatefulWidget {
+  const _Composer();
+
+  @override
+  State<_Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends State<_Composer> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    context.read<ChatDetailsBloc>().add(ChatMessageSent(_controller.text));
+    _controller.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 18, 14),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.add_rounded,
+            size: 26,
+            color: AppColors.purpleBright,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: AppColors.composerBg,
+                borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+                border: Border.all(color: AppColors.fieldBorder),
+              ),
+              alignment: Alignment.centerLeft,
+              child: TextField(
+                controller: _controller,
+                onSubmitted: (_) => _send(),
+                textInputAction: TextInputAction.send,
+                style: const TextStyle(fontSize: 14, color: AppColors.heading),
+                decoration: const InputDecoration(
+                  hintText: AppStrings.typeMessage,
+                  hintStyle: TextStyle(
+                    fontSize: 14,
+                    color: AppColors.textSecondary,
+                  ),
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          PressableScale(
+            onTap: _send,
+            scale: 0.9,
+            child: Container(
+              width: 37,
+              height: 37,
+              decoration: const BoxDecoration(
+                color: AppColors.sendButton,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.send_rounded,
+                size: 18,
+                color: AppColors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
