@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/chat_log.dart';
+import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/chat_message.dart';
 import '../../../data/repositories/chat_repository.dart';
 
@@ -10,21 +14,49 @@ part 'chat_details_state.dart';
 
 /// Loads one chat's messages from `GET /api/chats/{id}/messages`, page by
 /// page: page 1 holds the newest [pageSize] messages, higher pages older
-/// ones.
+/// ones. New messages of this conversation arrive live (`message:new`),
+/// and [ChatDetailsMessageSent] sends one (`message:send`).
 class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
   ChatDetailsBloc({
     required ChatRepository repository,
-    required this.conversationId,
+    required String conversationId,
+    this.partnerId = '',
   }) : _repository = repository,
+       _conversationId = conversationId,
        super(const ChatDetailsState()) {
     on<ChatDetailsLoaded>(_onLoaded);
     on<ChatDetailsOlderRequested>(_onOlderRequested);
+    on<ChatDetailsMessageReceived>(_onMessageReceived);
+    on<ChatDetailsResynced>(_onResynced);
+    on<ChatDetailsMessageSent>(_onMessageSent);
+    _subscriptions = [
+      _repository.incomingMessages.listen(
+        (m) => add(ChatDetailsMessageReceived(m)),
+      ),
+      _repository.reconnected.listen((_) => add(const ChatDetailsResynced())),
+    ];
+    ChatLog.log(
+      ChatLog.open,
+      'chat opened: conversationId=${conversationId.isEmpty ? '(none yet)' : conversationId} '
+      'partnerId=${partnerId.isEmpty ? '-' : partnerId} '
+      'socketConnected=${_repository.isLiveConnected}',
+    );
   }
 
   static const int pageSize = 30;
 
   final ChatRepository _repository;
-  final String conversationId;
+
+  /// The other person (finds the conversation when it did not exist yet).
+  final String partnerId;
+
+  String _conversationId;
+
+  /// Empty when there is no conversation with the partner yet (opened from
+  /// Profile Details); set once one appears.
+  String get conversationId => _conversationId;
+
+  late final List<StreamSubscription<Object?>> _subscriptions;
 
   /// A request is running: another one is ignored (no duplicate calls).
   bool _busy = false;
@@ -36,7 +68,7 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
     if (_busy) return;
     // No conversation with this partner yet (opened from Profile Details):
     // an empty chat, nothing to load.
-    if (conversationId.isEmpty) {
+    if (_conversationId.isEmpty) {
       emit(
         const ChatDetailsState(
           status: ChatDetailsStatus.success,
@@ -50,19 +82,23 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
     emit(state.copyWith(status: ChatDetailsStatus.loading, clearError: true));
     try {
       final response = await _repository.getMessages(
-        conversationId,
+        _conversationId,
         page: 1,
         limit: pageSize,
       );
       emit(
-        ChatDetailsState(
+        state.copyWith(
           status: ChatDetailsStatus.success,
-          messages: merge(const [], response.messages),
+          // Live messages that arrived while loading are kept.
+          messages: merge(state.messages, response.messages),
           page: 1,
           hasMore: response.hasMore,
+          isLoadingMore: false,
+          loadMoreFailed: false,
         ),
       );
-    } catch (e) {
+    } catch (e, stack) {
+      ChatLog.failure('loading messages of $_conversationId failed', e, stack);
       emit(
         state.copyWith(
           status: ChatDetailsStatus.failure,
@@ -86,7 +122,7 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
     try {
       final next = state.page + 1;
       final response = await _repository.getMessages(
-        conversationId,
+        _conversationId,
         page: next,
         limit: pageSize,
       );
@@ -100,11 +136,157 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
           isLoadingMore: false,
         ),
       );
-    } catch (_) {
+    } catch (e, stack) {
+      ChatLog.failure('loading older messages failed', e, stack);
       emit(state.copyWith(isLoadingMore: false, loadMoreFailed: true));
     } finally {
       _busy = false;
     }
+  }
+
+  /// `message:new`: kept when it belongs to this conversation (each
+  /// message once, in time order).
+  Future<void> _onMessageReceived(
+    ChatDetailsMessageReceived event,
+    Emitter<ChatDetailsState> emit,
+  ) async {
+    final incoming = event.message;
+    // No conversation was known: the first message with this partner may
+    // have just created it.
+    if (_conversationId.isEmpty && !await _adopt(incoming.conversationId)) {
+      return;
+    }
+    if (incoming.conversationId != _conversationId) return;
+    emit(state.copyWith(messages: merge(state.messages, [incoming.message])));
+  }
+
+  /// Whether [conversationId] is the conversation with [partnerId] (it
+  /// then becomes this chat's).
+  Future<bool> _adopt(String conversationId) async {
+    if (partnerId.isEmpty) return false;
+    try {
+      final chat = await _repository.findChatWithPartner(partnerId);
+      if (chat == null || chat.id != conversationId) return false;
+      if (_conversationId.isEmpty) {
+        _conversationId = chat.id;
+        ChatLog.log(ChatLog.open, 'conversation appeared: $conversationId');
+      }
+      return _conversationId == conversationId;
+    } catch (e, stack) {
+      ChatLog.failure(
+        'finding the conversation with $partnerId failed',
+        e,
+        stack,
+      );
+      return false;
+    }
+  }
+
+  /// Back online after a connection loss: the newest page is merged in, so
+  /// messages sent meanwhile appear (older pages already loaded stay).
+  Future<void> _onResynced(
+    ChatDetailsResynced event,
+    Emitter<ChatDetailsState> emit,
+  ) async {
+    if (_conversationId.isEmpty || _busy) return;
+    if (state.status == ChatDetailsStatus.failure) {
+      // The first load failed (e.g. offline): load again.
+      add(const ChatDetailsLoaded());
+      return;
+    }
+    if (state.status != ChatDetailsStatus.success) return;
+    try {
+      final response = await _repository.getMessages(
+        _conversationId,
+        page: 1,
+        limit: pageSize,
+      );
+      emit(state.copyWith(messages: merge(state.messages, response.messages)));
+    } catch (e, stack) {
+      // The list stays; the next reconnect or reopen tries again.
+      ChatLog.failure('reload after reconnect failed', e, stack);
+    }
+  }
+
+  /// `message:send` with this conversation's id. While it waits for the
+  /// ack [ChatDetailsState.isSending] is true; the saved message is added
+  /// (and not again when its `message:new` arrives).
+  Future<void> _onMessageSent(
+    ChatDetailsMessageSent event,
+    Emitter<ChatDetailsState> emit,
+  ) async {
+    final text = event.text.trim();
+    if (text.isEmpty || state.isSending) return;
+    emit(state.copyWith(isSending: true, clearSendError: true));
+    try {
+      if (_conversationId.isEmpty && partnerId.isNotEmpty) {
+        // It may have been created since the screen opened.
+        final chat = await _repository.findChatWithPartner(partnerId);
+        if (chat != null && _conversationId.isEmpty) {
+          _conversationId = chat.id;
+          ChatLog.log(ChatLog.open, 'found conversationId=${chat.id}');
+        }
+      }
+      final ChatMessage saved;
+      if (_conversationId.isNotEmpty && _repository.isLiveConnected) {
+        // Documented real-time path: message:send {conversationId, text}.
+        saved = await _repository.sendMessage(
+          conversationId: _conversationId,
+          text: text,
+        );
+      } else if (partnerId.isNotEmpty) {
+        // No conversation yet (message:send needs its id and the socket
+        // cannot create one), or the socket is down: the documented
+        // POST /api/chats/message creates the conversation if needed.
+        ChatLog.log(
+          ChatLog.send,
+          'POST /api/chats/message {partnerId: $partnerId, chatRole: user} '
+          '(${_conversationId.isEmpty ? 'no conversation yet' : 'socket not connected'})',
+        );
+        final result = await _repository.sendUserMessage(
+          partnerId: partnerId,
+          message: text,
+        );
+        if (_conversationId.isEmpty) {
+          _conversationId = result.conversationId;
+          ChatLog.log(
+            ChatLog.open,
+            'conversation created: conversationId=$_conversationId',
+          );
+        }
+        ChatLog.log(ChatLog.send, 'saved _id=${result.message.id}');
+        saved = result.message;
+      } else {
+        // Opened from the chat list (it always has the conversation id),
+        // with the socket down: message:send cannot be emitted.
+        saved = await _repository.sendMessage(
+          conversationId: _conversationId,
+          text: text,
+        );
+      }
+      emit(
+        state.copyWith(
+          isSending: false,
+          messages: merge(state.messages, [saved]),
+        ),
+      );
+    } catch (e, stack) {
+      ChatLog.failure(
+        'send failed (conversationId=${_conversationId.isEmpty ? '-' : _conversationId}, '
+        'partnerId=${partnerId.isEmpty ? '-' : partnerId})',
+        e,
+        stack,
+      );
+      emit(state.copyWith(isSending: false, sendError: _message(e)));
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    return super.close();
   }
 
   /// [current] plus [incoming] without duplicates (same id), oldest first.

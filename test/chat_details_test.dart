@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mitra_user_app/core/network/chat_socket_service.dart';
 import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/data/models/chat_message.dart';
 import 'package:mitra_user_app/data/models/chat_preview.dart';
@@ -15,6 +16,15 @@ import 'package:mitra_user_app/features/wallet/bloc/wallet_bloc.dart';
 /// Server with [total] messages m0 (oldest) .. m{total-1} (newest), paged
 /// like the API: page 1 = newest, oldest first within a page.
 class _FakeChatRepo implements ChatRepository {
+  @override
+  Stream<IncomingChatMessage> get incomingMessages => const Stream.empty();
+
+  @override
+  Stream<void> get reconnected => const Stream.empty();
+
+  @override
+  bool get isLiveConnected => true;
+
   _FakeChatRepo({this.total = 0});
 
   int total;
@@ -48,6 +58,29 @@ class _FakeChatRepo implements ChatRepository {
       page: page,
       limit: limit,
       messages: [for (var i = start; i < end; i++) message(i)],
+    );
+  }
+
+  /// `message:send` calls (conversation id, text).
+  final List<(String, String)> sent = [];
+  Completer<void>? sendGate;
+  ApiException? sendError;
+
+  @override
+  Future<ChatMessage> sendMessage({
+    required String conversationId,
+    required String text,
+  }) async {
+    sent.add((conversationId, text));
+    await sendGate?.future;
+    final e = sendError;
+    if (e != null) throw e;
+    return ChatMessage(
+      id: 'sent-${sent.length}',
+      type: ChatMessageType.text,
+      fromMe: true,
+      text: text,
+      createdAt: DateTime(2026, 11, 28, 10),
     );
   }
 
@@ -223,7 +256,7 @@ void main() {
       );
     }
 
-    testWidgets('shows the header, messages, rate and Unlock Chat', (
+    testWidgets('shows the header, messages, rate and the message field', (
       tester,
     ) async {
       final repo = _FakeChatRepo(total: 3);
@@ -237,12 +270,66 @@ void main() {
       expect(find.text('Message 2'), findsOneWidget);
       expect(find.text('9:00 AM'), findsOneWidget);
       expect(find.text('2,100 / Min'), findsOneWidget);
-      expect(find.text('Unlock Chat'), findsOneWidget);
+      expect(find.text('Unlock Chat'), findsNothing);
+      expect(find.byKey(const ValueKey('chat-input')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-send')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no Unlock Chat; type and Send: message:send, shown, '
+        'field cleared', (tester) async {
+      final repo = _FakeChatRepo(total: 0);
+      await pump(tester, repo);
+      await tester.pumpAndSettle();
+      expect(find.text('Unlock Chat'), findsNothing);
+      // Nothing typed: nothing sent.
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await tester.pump();
+      expect(repo.sent, isEmpty);
+      await tester.enterText(
+        find.byKey(const ValueKey('chat-input')),
+        ' Hello Niharika ',
+      );
+      repo.sendGate = Completer<void>();
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await tester.pump();
+      expect(repo.sent, [('c1', 'Hello Niharika')]);
+      // Waiting for the ack: a spinner, and a second tap sends nothing.
       expect(
-        find.text('Unlock private chat to message Niharika anytime'),
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-send')),
+          matching: find.byType(CircularProgressIndicator),
+        ),
         findsOneWidget,
       );
-      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await tester.pump();
+      expect(repo.sent, hasLength(1));
+      repo.sendGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Hello Niharika'), findsOneWidget);
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('chat-input')),
+      );
+      expect(field.controller!.text, isEmpty);
+    });
+
+    testWidgets('failed send keeps the text and shows the error', (
+      tester,
+    ) async {
+      final repo = _FakeChatRepo(total: 0)
+        ..sendError = const ApiException('Message could not be delivered');
+      await pump(tester, repo);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('chat-input')), 'Hi');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(repo.sent, [('c1', 'Hi')]);
+      expect(find.text('Message could not be delivered'), findsOneWidget);
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('chat-input')),
+      );
+      expect(field.controller!.text, 'Hi');
     });
 
     testWidgets('empty and error states', (tester) async {

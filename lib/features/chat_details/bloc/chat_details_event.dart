@@ -16,3 +16,28 @@ class ChatDetailsLoaded extends ChatDetailsEvent {
 class ChatDetailsOlderRequested extends ChatDetailsEvent {
   const ChatDetailsOlderRequested();
 }
+
+/// `message:new` from the socket (any conversation; others are ignored).
+class ChatDetailsMessageReceived extends ChatDetailsEvent {
+  const ChatDetailsMessageReceived(this.message);
+
+  final IncomingChatMessage message;
+
+  @override
+  List<Object?> get props => [message.conversationId, message.message];
+}
+
+/// The socket reconnected: the newest messages are loaded again.
+class ChatDetailsResynced extends ChatDetailsEvent {
+  const ChatDetailsResynced();
+}
+
+/// Sends [text] to this conversation (`message:send`).
+class ChatDetailsMessageSent extends ChatDetailsEvent {
+  const ChatDetailsMessageSent(this.text);
+
+  final String text;
+
+  @override
+  List<Object?> get props => [text];
+}

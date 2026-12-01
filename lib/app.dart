@@ -6,6 +6,7 @@ import 'core/config/startup_popups.dart';
 import 'core/media/image_picker_service.dart';
 import 'core/media/ringtone_service.dart';
 import 'core/network/api_service.dart';
+import 'core/network/chat_socket_service.dart';
 import 'core/permissions/permission_service.dart';
 import 'core/network/dio_client.dart';
 import 'core/network/token_manager.dart';
@@ -114,8 +115,17 @@ class MitraApp extends StatelessWidget {
         RepositoryProvider.value(value: startupPopups),
         // Home's call flow and loaded chats, for screens opened on top of it.
         RepositoryProvider(create: (_) => HomeActions()),
+        // The app's single chat socket (connected while Home is open).
         RepositoryProvider(
-          create: (ctx) => ChatRepository(apiService: ctx.read<ApiService>()),
+          create: (ctx) =>
+              ChatSocketService(tokenManager: ctx.read<TokenManager>()),
+          dispose: (socket) => socket.dispose(),
+        ),
+        RepositoryProvider(
+          create: (ctx) => ChatRepository(
+            apiService: ctx.read<ApiService>(),
+            socket: ctx.read<ChatSocketService>(),
+          ),
         ),
         RepositoryProvider(
           create: (ctx) =>

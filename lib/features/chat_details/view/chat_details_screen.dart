@@ -17,7 +17,8 @@ import '../../wallet/bloc/wallet_bloc.dart';
 import '../bloc/chat_details_bloc.dart';
 
 /// One conversation: messages from the API (paged, older ones load while
-/// scrolling up), the video-call rate and the "Unlock Chat" bar.
+/// scrolling up), the video-call rate and the message field. New messages
+/// arrive live over the chat socket.
 class ChatDetailsScreen extends StatelessWidget {
   const ChatDetailsScreen({super.key, required this.chat});
 
@@ -29,6 +30,7 @@ class ChatDetailsScreen extends StatelessWidget {
       create: (ctx) => ChatDetailsBloc(
         repository: ctx.read<ChatRepository>(),
         conversationId: chat.id,
+        partnerId: chat.partnerId,
       )..add(const ChatDetailsLoaded()),
       child: _ChatDetailsView(chat: chat),
     );
@@ -75,10 +77,7 @@ class _ChatDetailsView extends StatelessWidget {
               ],
             ),
           ),
-          _UnlockBar(
-            name: chat.name,
-            onUnlock: () => _comingSoon(context, 'Chat with'),
-          ),
+          const _Composer(),
         ],
       ),
     );
@@ -579,21 +578,63 @@ class _CallRatePill extends StatelessWidget {
   }
 }
 
-/// Bottom panel: lock badge, hint and "Unlock Chat".
-class _UnlockBar extends StatelessWidget {
-  const _UnlockBar({required this.name, required this.onUnlock});
+/// Bottom panel: message field and Send button (`message:send` over the
+/// chat socket). The field clears once the message is saved; a failed send
+/// keeps the text and shows why.
+class _Composer extends StatefulWidget {
+  const _Composer();
 
-  final String name;
-  final VoidCallback onUnlock;
+  @override
+  State<_Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends State<_Composer> {
+  final _controller = TextEditingController();
+
+  /// Text that was sent and is waiting for its ack.
+  String? _pending;
+
+  void _send() {
+    final bloc = context.read<ChatDetailsBloc>();
+    final text = _controller.text.trim();
+    if (text.isEmpty || bloc.state.isSending) return;
+    _pending = text;
+    bloc.add(ChatDetailsMessageSent(text));
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      clipBehavior: Clip.none,
-      alignment: Alignment.topCenter,
-      children: [
-        Container(
-          margin: const EdgeInsets.only(top: 14),
+    return BlocConsumer<ChatDetailsBloc, ChatDetailsState>(
+      listenWhen: (a, b) => a.isSending && !b.isSending,
+      listener: (context, state) {
+        final sent = _pending;
+        _pending = null;
+        if (state.sendError == null) {
+          // Saved: clear the field (unless the user typed something new).
+          if (sent != null && _controller.text.trim() == sent) {
+            _controller.clear();
+          }
+          return;
+        }
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              key: const ValueKey('chat-send-error'),
+              content: Text(state.sendError!),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      },
+      buildWhen: (a, b) => a.isSending != b.isSending,
+      builder: (context, state) {
+        return Container(
           decoration: BoxDecoration(
             color: AppColors.pinkTint,
             borderRadius: const BorderRadius.vertical(
@@ -607,47 +648,91 @@ class _UnlockBar extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppDimensions.lg,
-                AppDimensions.xxl,
+                AppDimensions.md,
                 AppDimensions.lg,
                 AppDimensions.sm,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              child: Row(
                 children: [
-                  Text(
-                    AppStrings.unlockChatHint(name),
-                    textAlign: TextAlign.center,
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.textPrimary,
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('chat-input'),
+                      controller: _controller,
+                      minLines: 1,
+                      maxLines: 4,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      style: AppTypography.body.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: AppStrings.chatInputHint,
+                        hintStyle: AppTypography.body.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                        filled: true,
+                        fillColor: AppColors.surface,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppDimensions.radiusPill,
+                          ),
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppDimensions.radiusPill,
+                          ),
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppDimensions.radiusPill,
+                          ),
+                          borderSide: const BorderSide(
+                            color: AppColors.purpleBright,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: AppDimensions.md),
-                  PrimaryButton(
-                    key: const ValueKey('chat-unlock'),
-                    label: AppStrings.unlockChat,
-                    icon: Icons.lock_open_rounded,
-                    onPressed: onUnlock,
+                  const SizedBox(width: AppDimensions.sm),
+                  PressableScale(
+                    key: const ValueKey('chat-send'),
+                    onTap: state.isSending ? null : _send,
+                    child: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: const BoxDecoration(
+                        gradient: AppColors.headerGradient,
+                        shape: BoxShape.circle,
+                      ),
+                      child: state.isSending
+                          ? const Padding(
+                              padding: EdgeInsets.all(13),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.send_rounded,
+                              size: 20,
+                              color: Colors.white,
+                            ),
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-        ),
-        Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.pinkLight),
-          ),
-          child: const Icon(
-            Icons.lock_open_rounded,
-            size: 16,
-            color: AppColors.pinkDeep,
-          ),
-        ),
-      ],
+        );
+      },
     );
   }
 }

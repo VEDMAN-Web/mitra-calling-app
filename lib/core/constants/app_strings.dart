@@ -133,9 +133,7 @@ class AppStrings {
   static const String callRejected = 'Rejected';
   static const String callMissed = 'Missed';
   static const String callVideo = 'Video call';
-  static const String unlockChat = 'Unlock Chat';
-  static String unlockChatHint(String name) =>
-      'Unlock private chat to message $name anytime';
+  static const String chatInputHint = 'Type a message…';
   static const String chatCallRate = '2,100 / Min';
 
   static const String walletTitle = 'My wallet ✨';

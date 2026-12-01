@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/network/chat_log.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
@@ -712,7 +713,8 @@ class _BottomActionsState extends State<_BottomActions> {
         found ??= await context.read<ChatRepository>().findChatWithPartner(
           profile.id,
         );
-      } catch (_) {
+      } catch (e, stack) {
+        ChatLog.failure('opening the chat with ${profile.id} failed', e, stack);
         if (mounted) _snack(AppStrings.chatOpenFailed);
         return;
       }

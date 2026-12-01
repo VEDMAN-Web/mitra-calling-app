@@ -1,14 +1,80 @@
 import 'package:dio/dio.dart';
 
 import '../../core/network/api_endpoints.dart';
+import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
+import '../../core/network/chat_socket_service.dart';
 import '../models/chat_message.dart';
 import '../models/chat_preview.dart';
 
 class ChatRepository {
-  ChatRepository({required ApiService apiService}) : _api = apiService;
+  ChatRepository({required ApiService apiService, ChatSocketService? socket})
+    : _api = apiService,
+      _socket = socket;
 
   final ApiService _api;
+
+  /// Real-time chat (Socket.IO). Null (tests): no live updates, and
+  /// [sendMessage] fails.
+  final ChatSocketService? _socket;
+
+  /// `message:new`: every new message of the user's conversations (sent by
+  /// either side, call records included), each once.
+  Stream<IncomingChatMessage> get incomingMessages =>
+      _socket?.messages ?? const Stream.empty();
+
+  /// The live connection came back after a loss: messages may have been
+  /// missed meanwhile, so lists should reload.
+  Stream<void> get reconnected => _socket?.reconnected ?? const Stream.empty();
+
+  /// The chat socket is connected (sending over it can work).
+  bool get isLiveConnected => _socket?.isConnected ?? false;
+
+  /// `POST /api/chats/message` `{partnerId, message, chatRole: "user"}`:
+  /// sends as this user, creating the conversation with [partnerId] when
+  /// there is none yet. Returns `{conversationId, message}`; the server
+  /// also broadcasts it as `message:new`. Throws `ApiException`.
+  Future<({String conversationId, ChatMessage message})> sendUserMessage({
+    required String partnerId,
+    required String message,
+  }) async {
+    final response = await _api.post(
+      ApiEndpoints.chatMessage,
+      data: {'partnerId': partnerId, 'message': message, 'chatRole': 'user'},
+    );
+    final data = response.data;
+    final saved = data is Map ? data['message'] : null;
+    final conversationId = data is Map ? '${data['conversationId'] ?? ''}' : '';
+    if (saved is! Map || conversationId.isEmpty) {
+      throw const ApiException(
+        'Unexpected server response.',
+        type: ApiErrorType.parsing,
+      );
+    }
+    return (
+      conversationId: conversationId,
+      message: ChatMessage.fromJson(Map<String, dynamic>.from(saved)),
+    );
+  }
+
+  /// `message:send` `{conversationId, text}` over the socket; the saved
+  /// message from the ack. Throws `ApiException` on failure (e.g. blocked
+  /// by the partner, no connection).
+  Future<ChatMessage> sendMessage({
+    required String conversationId,
+    required String text,
+  }) {
+    final socket = _socket;
+    if (socket == null) {
+      return Future.error(
+        const ApiException(
+          'No connection. Please try again.',
+          type: ApiErrorType.noConnection,
+        ),
+      );
+    }
+    return socket.sendMessage(conversationId: conversationId, text: text);
+  }
 
   /// `GET /api/chats?page=&limit=`: one page of the user's conversations
   /// (page 1 = first). Throws `ApiException` on failure. The Bearer token is

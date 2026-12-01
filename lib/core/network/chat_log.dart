@@ -1,0 +1,26 @@
+import 'package:flutter/foundation.dart';
+
+/// Debug-only chat logs with fixed prefixes. Tokens are never logged.
+class ChatLog {
+  ChatLog._();
+
+  static const socket = 'CHAT_SOCKET';
+  static const connect = 'CHAT_CONNECT';
+  static const joinRoom = 'CHAT_JOIN_ROOM';
+  static const open = 'CHAT_OPEN';
+  static const send = 'CHAT_SEND_MESSAGE';
+  static const receive = 'CHAT_RECEIVE_MESSAGE';
+  static const error = 'CHAT_ERROR';
+
+  static void log(String tag, String message) {
+    if (kDebugMode) debugPrint('[$tag] $message');
+  }
+
+  /// The real failure behind a user-facing message: exception and stack.
+  static void failure(String where, Object e, [StackTrace? stack]) {
+    if (!kDebugMode) return;
+    debugPrint('[$error] $where: ${e.runtimeType}: $e');
+    if (e is Error && stack == null) stack = e.stackTrace;
+    if (stack != null) debugPrint('[$error] $stack');
+  }
+}

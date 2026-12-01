@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mitra_user_app/core/network/chat_socket_service.dart';
 import 'package:mitra_user_app/core/network/api_response.dart';
 import 'package:mitra_user_app/core/network/api_service.dart';
 import 'package:mitra_user_app/data/models/chat_message.dart';
@@ -43,6 +44,15 @@ class _ChatsApi extends Fake implements ApiService {
 }
 
 class _MessagesRepo extends Fake implements ChatRepository {
+  @override
+  Stream<IncomingChatMessage> get incomingMessages => const Stream.empty();
+
+  @override
+  Stream<void> get reconnected => const Stream.empty();
+
+  @override
+  bool get isLiveConnected => true;
+
   int calls = 0;
 
   @override

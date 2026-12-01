@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -16,6 +18,28 @@ class ChatsBloc extends Bloc<ChatsEvent, ChatsState> {
     on<ChatsLoaded>(_onLoaded);
     on<ChatsRefreshed>(_onRefreshed);
     on<ChatsNextPageRequested>(_onNextPage);
+    // A new message (`message:new`) or the socket back online: last
+    // message, time and unread count are reloaded (queued refreshes merge).
+    _subscriptions = [
+      _repository.incomingMessages.listen((_) => _liveRefresh()),
+      _repository.reconnected.listen((_) => _liveRefresh()),
+    ];
+  }
+
+  late final List<StreamSubscription<Object?>> _subscriptions;
+
+  void _liveRefresh() {
+    // Only once the list was loaded (the first load shows its own state).
+    if (isClosed || state.status != ChatsStatus.success) return;
+    add(const ChatsRefreshed());
+  }
+
+  @override
+  Future<void> close() async {
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    return super.close();
   }
 
   /// Chats per page.

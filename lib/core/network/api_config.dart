@@ -2,7 +2,7 @@
 class ApiConfig {
   ApiConfig._();
 
-  static const String baseUrl = 'https://143-244-141-17.sslip.io';
+  static const String baseUrl = 'https://rm8gcwsk-5000.inc1.devtunnels.ms';
 
   static const Duration connectTimeout = Duration(seconds: 20);
   static const Duration sendTimeout = Duration(seconds: 20);

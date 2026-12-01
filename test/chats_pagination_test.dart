@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mitra_user_app/core/network/chat_socket_service.dart';
 import 'package:mitra_user_app/data/models/chat_preview.dart';
 import 'package:mitra_user_app/data/repositories/chat_repository.dart';
 import 'package:mitra_user_app/features/chats/bloc/chats_bloc.dart';
@@ -16,6 +17,15 @@ ChatPreview _chat(int i) => ChatPreview(
 /// Serves [total] chats page by page. With [hold], each request waits
 /// until [release] is called.
 class _Repo extends Fake implements ChatRepository {
+  @override
+  Stream<IncomingChatMessage> get incomingMessages => const Stream.empty();
+
+  @override
+  Stream<void> get reconnected => const Stream.empty();
+
+  @override
+  bool get isLiveConnected => true;
+
   _Repo(this.total);
 
   int total;

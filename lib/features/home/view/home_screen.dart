@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/config/startup_popups.dart';
 import '../../../core/media/ringtone_service.dart';
+import '../../../core/network/chat_socket_service.dart';
 import '../../../core/notifications/message_notification_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../data/repositories/call_limit_repository.dart';
@@ -276,8 +277,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       },
       loadedChats: () => chats.state.chats,
     );
+    // Real-time chat for as long as the user is logged in (Home is open).
+    _chatSocket = context.read<ChatSocketService>()..connect();
     WidgetsBinding.instance.addPostFrameCallback((_) => _showStartupPopups());
   }
+
+  late final ChatSocketService _chatSocket;
 
   /// Background: message notifications go to the device's notification
   /// scheduler; foreground: back to the in-app banner.
@@ -291,6 +296,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         bloc.add(const MessageNotificationsAppBackgrounded());
       case AppLifecycleState.resumed:
         bloc.add(const MessageNotificationsAppResumed());
+        // The OS may have dropped the socket in the background.
+        _chatSocket.connect();
       case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
         break;
@@ -413,6 +420,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
     // Home is going away (e.g. logout): no message banner left behind.
     MessageNotificationBanner.hide();
+    // Logged out or session expired: close the chat socket.
+    _chatSocket.disconnect();
     super.dispose();
   }
 
