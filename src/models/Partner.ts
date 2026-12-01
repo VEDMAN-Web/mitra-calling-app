@@ -8,7 +8,6 @@ export interface IPartner extends Document {
   _id: Types.ObjectId;
   partnerCode?: string;
   googleId?: string;
-  isGuest: boolean;
   phone?: string;
   email?: string;
   name: string;
@@ -37,7 +36,6 @@ const partnerSchema = new Schema<IPartner>(
   {
     partnerCode: { type: String, unique: true, sparse: true },
     googleId: { type: String, unique: true, sparse: true },
-    isGuest: { type: Boolean, required: true, default: false },
     phone: { type: String, unique: true, sparse: true },
     email: { type: String, unique: true, sparse: true, lowercase: true },
     name: { type: String, required: true },

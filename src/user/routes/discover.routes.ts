@@ -47,8 +47,8 @@ router.get("/", asyncHandler(listDiscoverFeed));
  * @openapi
  * /discover/{partnerId}/videos:
  *   get:
- *     summary: Get a partner's next unwatched video
- *     description: Returns the partner's id and the next video (Google Drive link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, `video` is null for that user.
+ *     summary: Get a partner's next unwatched video, or a real video-call flag
+ *     description: For a VIP partner who is online and not already on a call, returns `flag: "real"` (no video) so the app can start a real Agora video call instead. Otherwise returns `flag: "video"` with the partner's next video (Google Drive link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, `video` is null for that user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -57,13 +57,14 @@ router.get("/", asyncHandler(listDiscoverFeed));
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: Partner's next unwatched video for the current user (or null if exhausted)
+ *         description: Either a real-call flag (VIP partner free to call) or the partner's next unwatched video for the current user (or null if exhausted)
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
  *                 _id: { type: string }
+ *                 flag: { type: string, enum: [real, video], description: "'real' = start a real video call; 'video' = play the returned video" }
  *                 video:
  *                   type: object
  *                   nullable: true

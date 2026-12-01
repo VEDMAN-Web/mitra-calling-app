@@ -19,6 +19,7 @@ export const schemas = {
       avatarUrl: { type: "string" },
       imageUrl: { type: "string" },
       diamondBalance: { type: "number" },
+      isVipUnlock: { type: "boolean" },
     },
   },
   Message: {
@@ -35,7 +36,6 @@ export const schemas = {
     type: "object",
     properties: {
       _id: { type: "string" },
-      isGuest: { type: "boolean" },
       phone: { type: "string" },
       email: { type: "string" },
       name: { type: "string" },
@@ -64,6 +64,7 @@ export const schemas = {
       label: { type: "string" },
       priceInr: { type: "number" },
       bestValue: { type: "boolean" },
+      vipUnlock: { type: "boolean" },
     },
   },
   CallLog: {

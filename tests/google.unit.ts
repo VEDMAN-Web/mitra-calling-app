@@ -73,7 +73,6 @@ async function main(): Promise<void> {
       createdIds.push(String(first.partner._id));
       assert.strictEqual(first.isNewPartner, true);
       assert.strictEqual(first.partner.isVip, true);
-      assert.strictEqual(first.partner.isGuest, false);
       assert.strictEqual(first.partner.email, email);
       assert.strictEqual(typeof first.token, "string");
     });

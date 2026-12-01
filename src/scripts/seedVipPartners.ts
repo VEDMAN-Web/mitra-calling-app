@@ -75,7 +75,6 @@ async function main() {
   for (const name of NEW_PARTNER_NAMES) {
     const image = randomDummyGirlImage();
     const partner = await Partner.create({
-      isGuest: false,
       phone: String(nextPhoneNumber++),
       name,
       age: randomAge(),
