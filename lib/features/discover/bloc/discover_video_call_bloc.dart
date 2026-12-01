@@ -101,10 +101,11 @@ class DiscoverVideoCallBloc
       );
       return;
     }
-    if (!_freeCall.isFreeVideoUsed) {
-      // The cached flag flips at once; the disk write runs in background.
-      unawaited(_freeCall.markFreeVideoUsed());
-      _start(profile, videos, emit);
+    if (!_freeCall.isFreeCallUsed) {
+      // The app's one free first call: no dialog. The cached flag flips at
+      // once; the disk write runs in the background.
+      unawaited(_freeCall.markFreeCallUsed());
+      _start(profile, videos, emit, isFreeCall: true);
       return;
     }
     emit(
@@ -155,14 +156,16 @@ class DiscoverVideoCallBloc
   void _start(
     ProfileModel profile,
     PartnerVideosResponse videos,
-    Emitter<DiscoverVideoCallState> emit,
-  ) {
+    Emitter<DiscoverVideoCallState> emit, {
+    bool isFreeCall = false,
+  }) {
     _timer?.cancel();
     _shownSeconds = 0;
     emit(
       state._copy(
         videoCall: profile,
         videos: videos,
+        isFreeCall: isFreeCall,
         clearPending: true,
         clearChecking: true,
       ),
@@ -180,7 +183,9 @@ class DiscoverVideoCallBloc
     _timer?.cancel();
     _logCall(profile.id, _shownSeconds);
     _shownSeconds = 0;
-    emit(state._copy(clearVideoCall: true, clearVideos: true));
+    emit(
+      state._copy(clearVideoCall: true, clearVideos: true, isFreeCall: false),
+    );
   }
 
   void _onDurationShown(

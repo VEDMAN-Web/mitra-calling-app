@@ -10,7 +10,13 @@ class DiscoverVideoCallState extends Equatable {
     this.busyNotice = 0,
     this.callLogNotice = 0,
     this.discoverRefreshNotice = 0,
+    this.isFreeCall = false,
   });
+
+  /// [videoCall] is the app's one free first call (no payment dialog
+  /// before or after it).
+
+  final bool isFreeCall;
 
   /// New each time the Discover list should be refreshed (a video-icon tap
   /// found no video).
@@ -56,6 +62,7 @@ class DiscoverVideoCallState extends Equatable {
     int? busyNotice,
     int? callLogNotice,
     int? discoverRefreshNotice,
+    bool? isFreeCall,
   }) => DiscoverVideoCallState(
     videoCall: clearVideoCall ? null : videoCall ?? this.videoCall,
     pendingProfile: clearPending ? null : pendingProfile ?? this.pendingProfile,
@@ -67,6 +74,7 @@ class DiscoverVideoCallState extends Equatable {
     busyNotice: busyNotice ?? this.busyNotice,
     callLogNotice: callLogNotice ?? this.callLogNotice,
     discoverRefreshNotice: discoverRefreshNotice ?? this.discoverRefreshNotice,
+    isFreeCall: isFreeCall ?? this.isFreeCall,
   );
 
   @override
@@ -79,5 +87,6 @@ class DiscoverVideoCallState extends Equatable {
     busyNotice,
     callLogNotice,
     discoverRefreshNotice,
+    isFreeCall,
   ];
 }

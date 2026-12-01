@@ -92,6 +92,15 @@ class AppStrings {
   static const String maybeLater = 'Maybe later';
   static const String retry = 'Retry';
 
+  // Logout (Profile menu).
+  static const String logoutMenu = 'Logout';
+  static const String logoutTitle = 'Logout?';
+  static const String logoutMessage =
+      'Are you sure you want to logout? You will need to log in again to '
+      'continue.';
+  static const String logoutCancel = 'Cancel';
+  static const String logoutConfirm = 'Logout';
+
   // Exit App dialog (back pressed on Home).
   static const String exitAppMessage = 'Are you sure you want to exit the app?';
   static const String exitAppYes = 'Yes';

@@ -17,6 +17,10 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
     on<CoinBalanceRequested>(_onBalanceRequested);
     on<CoinPackagesRequested>(_onPackagesRequested);
     on<CoinPackSelected>(_onPackSelected);
+    on<WalletReset>((_, emit) {
+      _noticeCounter = 0;
+      emit(const WalletState());
+    });
   }
 
   final WalletRepository _repository;

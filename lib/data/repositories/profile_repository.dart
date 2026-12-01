@@ -1,3 +1,5 @@
+import '../../core/constants/app_strings.dart';
+
 import 'package:dio/dio.dart';
 
 import '../../core/network/api_endpoints.dart';
@@ -26,6 +28,7 @@ class ProfileRepository {
       title: 'Safety & privacy',
     ),
     ProfileMenuItem(type: ProfileMenuType.helpSupport, title: 'Help & support'),
+    ProfileMenuItem(type: ProfileMenuType.logout, title: AppStrings.logoutMenu),
   ];
 
   /// `GET /api/users/me`. Throws `ApiException` on failure.

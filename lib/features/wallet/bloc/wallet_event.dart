@@ -19,6 +19,11 @@ class CoinBalanceRequested extends WalletEvent {
 }
 
 /// Fetch the coin packs from the API (first open of the screen, or Retry).
+/// Logged out: forget the previous user's balance and packs.
+class WalletReset extends WalletEvent {
+  const WalletReset();
+}
+
 class CoinPackagesRequested extends WalletEvent {
   const CoinPackagesRequested();
 }

@@ -151,6 +151,32 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// The video-call screen of a call started from a Discover card.
   Route<void>? _discoverCallRoute;
 
+  /// The Diamond Purchase dialog shown after a call is open (never twice).
+  bool _purchaseAfterCallOpen = false;
+
+  /// A video call (incoming or from Discover) just ended: once its screen
+  /// is gone, offer diamonds with the existing Diamond Purchase dialog.
+  /// Skipped if another call is on by then or another dialog is open.
+  void _showPurchaseAfterCall() {
+    if (_purchaseAfterCallOpen) return;
+    // After this frame: the call screen has been removed completely.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _purchaseAfterCallOpen || _ranOutDialogOpen) return;
+      if (_callOn(
+        context.read<IncomingCallBloc>().state,
+        context.read<DiscoverVideoCallBloc>().state,
+      )) {
+        return;
+      }
+      _purchaseAfterCallOpen = true;
+      try {
+        await showDiamondPurchaseDialog(context);
+      } finally {
+        _purchaseAfterCallOpen = false;
+      }
+    });
+  }
+
   /// "The Host is Busy" (the video API found nothing to play), never over
   /// a call that is ringing or on screen by then.
   void _showHostBusy(BuildContext context) {
@@ -417,6 +443,20 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         BlocListener<IncomingCallBloc, IncomingCallState>(
           listenWhen: (a, b) => a.call != b.call || a.videoCall != b.videoCall,
           listener: _onCallChanged,
+        ),
+        // An accepted incoming video call ended (End, time up): diamonds,
+        // except after the free first call.
+        BlocListener<IncomingCallBloc, IncomingCallState>(
+          listenWhen: (a, b) =>
+              a.videoCall != null && b.videoCall == null && !a.isFreeCall,
+          listener: (_, _) => _showPurchaseAfterCall(),
+        ),
+        // A video call from the Discover video icon ended: diamonds,
+        // except after the free first call.
+        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
+          listenWhen: (a, b) =>
+              a.videoCall != null && b.videoCall == null && !a.isFreeCall,
+          listener: (_, _) => _showPurchaseAfterCall(),
         ),
         // A call's outcome (declined, missed, ended) was saved: reload the
         // chat list so its latest activity shows without pull-to-refresh.

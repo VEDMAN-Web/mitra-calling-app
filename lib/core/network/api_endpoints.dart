@@ -3,6 +3,9 @@ class ApiEndpoints {
   ApiEndpoints._();
 
   static const String guestLogin = '/api/auth/guest';
+
+  /// POST (Bearer token): ends the current login on the server.
+  static const String logout = '/api/auth/logout';
   static const String coinPackages = '/api/coins/packages';
   static const String coinBalance = '/api/coins/balance';
   static const String coinPurchase = '/api/coins/purchase';

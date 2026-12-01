@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mitra_user_app/core/network/api_config.dart';
 import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/data/models/partner_details_response.dart';
 import 'package:mitra_user_app/data/models/profile_media.dart';
@@ -71,7 +72,7 @@ void main() {
       ],
     );
     expect(p.media.map((m) => m.url), [
-      'https://rm8gcwsk-5000.inc1.devtunnels.ms/uploads/a.jpg',
+      '${ApiConfig.baseUrl}/uploads/a.jpg',
       'https://h/b.jpg',
       'https://h/c.jpg',
       'https://h/d.jpg',

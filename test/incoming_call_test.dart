@@ -1303,4 +1303,75 @@ void _screenTests() {
       });
     });
   });
+
+  group('one free first call for the whole app (incoming)', () {
+    void tick(FakeAsync async, int seconds) {
+      async.elapse(Duration(seconds: seconds));
+      async.flushMicrotasks();
+    }
+
+    test('the first accepted call is the free one: marked, no dialog, '
+        'even with the daily limit used up', () async {
+      SharedPreferences.setMockInitialValues({
+        'accepted_calls_date': '2026-11-28',
+        'accepted_calls_count': 3,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final freeCall = FreeCallRepository(prefs: prefs);
+      final limit = CallLimitRepository(
+        prefs: prefs,
+        now: () => DateTime(2026, 11, 28, 12),
+      );
+      fakeAsync((async) {
+        final bloc = IncomingCallBloc(
+          repository: _FakeRepo(),
+          ringtone: _FakeRingtone(),
+          session: IncomingCallSession(),
+          callLimit: limit,
+          freeCall: freeCall,
+          random: Random(5),
+        )..add(const IncomingCallStarted());
+        tick(async, 7);
+        final caller = bloc.state.call!;
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, caller);
+        expect(bloc.state.isFreeCall, isTrue);
+        expect(bloc.state.limitNotice, 0, reason: 'no Diamond Purchase');
+        expect(bloc.state.freeCallNotice, 0, reason: 'no Reward dialog');
+        expect(freeCall.isFreeCallUsed, isTrue);
+        bloc.add(const IncomingCallHungUp());
+        async.flushMicrotasks();
+        expect(bloc.state.isFreeCall, isFalse);
+        bloc.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('used by a Call-icon call (or an older build): Accept shows the '
+        'Reward dialog', () async {
+      for (final used in ['free_call_used', 'free_discover_video_used']) {
+        SharedPreferences.setMockInitialValues({used: true});
+        final freeCall = FreeCallRepository(
+          prefs: await SharedPreferences.getInstance(),
+        );
+        fakeAsync((async) {
+          final bloc = IncomingCallBloc(
+            repository: _FakeRepo(),
+            ringtone: _FakeRingtone(),
+            session: IncomingCallSession(),
+            freeCall: freeCall,
+            random: Random(5),
+          )..add(const IncomingCallStarted());
+          tick(async, 7);
+          bloc.add(const IncomingCallAccepted());
+          async.flushMicrotasks();
+          expect(bloc.state.videoCall, isNull, reason: used);
+          expect(bloc.state.freeCallNotice, isNot(0), reason: used);
+          bloc.close();
+          async.flushMicrotasks();
+        });
+      }
+    });
+  });
 }

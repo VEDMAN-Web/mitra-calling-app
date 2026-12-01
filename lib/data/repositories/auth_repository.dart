@@ -1,4 +1,5 @@
 import '../../core/network/api_endpoints.dart';
+import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
 import '../../core/network/token_manager.dart';
 import '../models/guest_login_response.dart';
@@ -33,7 +34,17 @@ class AuthRepository {
     return false;
   }
 
-  /// Explicit logout: the only place (besides an expired token) where the
-  /// saved login is removed.
-  Future<void> logout() => _tokenManager.clearToken();
+  /// Explicit logout: `POST /api/auth/logout` (the Bearer token is attached
+  /// by the Dio interceptor), then the saved login (token, user id, guest
+  /// flag) is removed from SharedPreferences, so a restart opens Login.
+  /// A 401 means the server already ended this login: logged out too.
+  /// Any other failure throws `ApiException` and keeps the login.
+  Future<void> logout() async {
+    try {
+      await _api.post(ApiEndpoints.logout);
+    } on ApiException catch (e) {
+      if (e.statusCode != 401) rethrow;
+    }
+    await _tokenManager.clearToken();
+  }
 }

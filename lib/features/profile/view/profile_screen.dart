@@ -18,6 +18,7 @@ import '../../../data/models/guest_user_model.dart';
 import '../../../data/models/profile_menu_item.dart';
 import '../../discover/bloc/discover_bloc.dart';
 import '../../home/bloc/home_bloc.dart';
+import '../../logout/view/logout_dialog.dart';
 import '../bloc/profile_bloc.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -105,6 +106,8 @@ class ProfileScreen extends StatelessWidget {
                             } else if (item.type ==
                                 ProfileMenuType.editProfile) {
                               _openEdit(context);
+                            } else if (item.type == ProfileMenuType.logout) {
+                              showLogoutDialog(context);
                             }
                           },
                         ),
@@ -556,6 +559,7 @@ class _MenuTile extends StatelessWidget {
     ProfileMenuType.coinsPayments => '💎',
     ProfileMenuType.safetyPrivacy => '🛡️',
     ProfileMenuType.helpSupport => '💬',
+    ProfileMenuType.logout => '🚪',
   };
 
   @override

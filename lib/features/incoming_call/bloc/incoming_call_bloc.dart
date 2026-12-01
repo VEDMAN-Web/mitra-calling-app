@@ -86,6 +86,7 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
           pendingCall: state.pendingCall,
           videos: state.videos,
           hostBusyNotice: state.hostBusyNotice,
+          isFreeCall: state.isFreeCall,
           callLogNotice: ++_callLogNoticeId,
         ),
       ),
@@ -414,7 +415,10 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
   }) {
     final freeCall = _freeCall;
     final limit = _callLimit;
-    if (!rewarded && limit != null && !limit.canAcceptToday) {
+    // The app's one free first call: no payment dialog (not even the daily
+    // limit's Diamond Purchase).
+    final isFreeCall = freeCall != null && !freeCall.isFreeCallUsed;
+    if (!rewarded && !isFreeCall && limit != null && !limit.canAcceptToday) {
       emit(IncomingCallState(limitNotice: ++_limitNoticeId));
       // No video call took place: logged like a declined call.
       _logCall(profile.id, CallLogStatus.reject, 0);
@@ -432,6 +436,7 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
         videoIndex: index,
         videoDuration: duration,
         videos: videos,
+        isFreeCall: isFreeCall,
       ),
     );
     // Counted exactly once per accepted call (saved in the background).

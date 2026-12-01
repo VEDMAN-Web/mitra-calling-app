@@ -93,16 +93,16 @@ void main() {
       async.flushMicrotasks();
       expect(bloc.state.videoCall, _a);
       expect(bloc.state.accessNotice, 0);
-      expect(freeCall.isFreeVideoUsed, isTrue);
-      // The incoming-call free call is a separate flag.
-      expect(freeCall.isFreeCallUsed, isFalse);
+      expect(bloc.state.isFreeCall, isTrue);
+      // The app's one free call (shared with incoming calls) is used.
+      expect(freeCall.isFreeCallUsed, isTrue);
       bloc.close();
     });
   });
 
   test('after the free video: dialog, Watch Ad connects that partner, '
       'and every next tap asks again', () async {
-    final freeCall = await makeFreeCall({'free_discover_video_used': true});
+    final freeCall = await makeFreeCall({'free_call_used': true});
     fakeAsync((async) {
       final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall);
 
@@ -139,7 +139,7 @@ void main() {
   });
 
   test('closing the dialog without the ad connects nothing', () async {
-    final freeCall = await makeFreeCall({'free_discover_video_used': true});
+    final freeCall = await makeFreeCall({'free_call_used': true});
     fakeAsync((async) {
       final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
         ..add(const DiscoverVideoCallRequested(_a));
@@ -201,7 +201,7 @@ void main() {
       expect(bloc.state.checkingProfile, isNull);
       expect(bloc.state.accessNotice, 0);
       // The free video is not used up by a host without a video.
-      expect(free.isFreeVideoUsed, isFalse);
+      expect(free.isFreeCallUsed, isFalse);
     }
 
     test('no video -> Host is Busy', () async {
@@ -246,7 +246,7 @@ void main() {
 
     test("each tap fetches the tapped partner's videos, which the call "
         'plays', () async {
-      final freeCall = await makeFreeCall({'free_discover_video_used': true});
+      final freeCall = await makeFreeCall({'free_call_used': true});
       fakeAsync((async) {
         final bloc = DiscoverVideoCallBloc(
           repository: repo,
@@ -332,7 +332,7 @@ void main() {
         expect(repo.videoRequests, isEmpty);
         expect(bloc.state.isCallActive, isFalse);
         expect(bloc.state.busyNotice, 0);
-        expect(freeCall.isFreeVideoUsed, isFalse);
+        expect(freeCall.isFreeCallUsed, isFalse);
 
         // The incoming call ended: the next tap works normally.
         incoming = false;
@@ -345,7 +345,7 @@ void main() {
 
     test('checking, waiting in the dialog and in a call all count as an '
         'active call', () async {
-      final freeCall = await makeFreeCall({'free_discover_video_used': true});
+      final freeCall = await makeFreeCall({'free_call_used': true});
       fakeAsync((async) {
         final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
           ..add(const DiscoverVideoCallRequested(_a));
@@ -359,6 +359,49 @@ void main() {
         bloc.add(const DiscoverVideoCallEnded());
         async.flushMicrotasks();
         expect(bloc.state.isCallActive, isFalse);
+        bloc.close();
+      });
+    });
+  });
+
+  group('one free first call for the whole app', () {
+    test('used by an incoming call: the Call icon asks (dialog)', () async {
+      final freeCall = await makeFreeCall({'free_call_used': true});
+      fakeAsync((async) {
+        final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
+          ..add(const DiscoverVideoCallRequested(_a));
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, isNull);
+        expect(bloc.state.accessNotice, isNot(0));
+        bloc.close();
+      });
+    });
+
+    test('an install that used the old Call-icon free video has had its '
+        'free call', () async {
+      final freeCall = await makeFreeCall({'free_discover_video_used': true});
+      expect(freeCall.isFreeCallUsed, isTrue);
+    });
+
+    test('free call ends: not free any more; the next call is a normal '
+        'one', () async {
+      final freeCall = await makeFreeCall();
+      fakeAsync((async) {
+        final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
+          ..add(const DiscoverVideoCallRequested(_a));
+        async.flushMicrotasks();
+        expect(bloc.state.isFreeCall, isTrue);
+        bloc.add(const DiscoverVideoCallEnded());
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, isNull);
+        expect(bloc.state.isFreeCall, isFalse);
+        bloc.add(const DiscoverVideoCallRequested(_b));
+        async.flushMicrotasks();
+        expect(bloc.state.accessNotice, isNot(0), reason: 'Reward dialog');
+        bloc.add(const DiscoverVideoCallAdWatched());
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, _b);
+        expect(bloc.state.isFreeCall, isFalse);
         bloc.close();
       });
     });

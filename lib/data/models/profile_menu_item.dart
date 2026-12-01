@@ -1,6 +1,12 @@
 import 'package:equatable/equatable.dart';
 
-enum ProfileMenuType { editProfile, coinsPayments, safetyPrivacy, helpSupport }
+enum ProfileMenuType {
+  editProfile,
+  coinsPayments,
+  safetyPrivacy,
+  helpSupport,
+  logout,
+}
 
 class ProfileMenuItem extends Equatable {
   const ProfileMenuItem({required this.type, required this.title});

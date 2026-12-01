@@ -13,7 +13,12 @@ class IncomingCallState extends Equatable {
     this.callLogNotice = 0,
     this.videos,
     this.hostBusyNotice = 0,
+    this.isFreeCall = false,
   });
+
+  /// [videoCall] is the app's one free first call (no payment dialog
+  /// before or after it).
+  final bool isFreeCall;
 
   /// The caller's videos fetched on Accept, for [pendingCall] /
   /// [videoCall]: the call screen plays them without a second request.
@@ -70,6 +75,7 @@ class IncomingCallState extends Equatable {
     pendingCall: pendingCall,
     callLogNotice: callLogNotice ?? this.callLogNotice,
     videos: videos,
+    isFreeCall: isFreeCall,
   );
 
   @override
@@ -85,5 +91,6 @@ class IncomingCallState extends Equatable {
     callLogNotice,
     videos,
     hostBusyNotice,
+    isFreeCall,
   ];
 }
