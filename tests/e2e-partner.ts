@@ -279,6 +279,50 @@ async function main(): Promise<void> {
     check("8. gift_received notification says +₹5", giftNote?.body?.startsWith("+₹5 from "), `body=${giftNote?.body}`);
   });
 
+  // 8b: real-time partner:status_changed broadcast to connected users
+  await step("8b. partner:status_changed broadcasts online/offline to all connected users", async () => {
+    const statusEvents: any[] = [];
+    const statusEvents2: any[] = [];
+    const onStatus = (e: any) => {
+      if (e.partnerId === partner.id) statusEvents.push(e);
+    };
+    const onStatus2 = (e: any) => {
+      if (e.partnerId === partner.id) statusEvents2.push(e);
+    };
+    user1Socket!.on("partner:status_changed", onStatus);
+    user2Socket!.on("partner:status_changed", onStatus2);
+
+    // Partner is online going into this step (from step 5 onward); going offline must emit once.
+    await call("POST", "/partners/availability", partner.token, { isOnline: false });
+    await sleep(300);
+    // A repeat "offline" call is a no-op - must NOT emit a duplicate event.
+    await call("POST", "/partners/availability", partner.token, { isOnline: false });
+    await sleep(300);
+    await call("POST", "/partners/availability", partner.token, { isOnline: true });
+    await sleep(300);
+
+    const unauthorized = await call("POST", "/partners/availability", user1.token, { isOnline: true });
+
+    user1Socket!.off("partner:status_changed", onStatus);
+    user2Socket!.off("partner:status_changed", onStatus2);
+
+    check(
+      "8b. exactly one offline then one online event, no duplicates",
+      statusEvents.length === 2 && statusEvents[0].status === "offline" && statusEvents[1].status === "online",
+      JSON.stringify(statusEvents)
+    );
+    check(
+      "8b. broadcast reaches every connected user, not just one",
+      statusEvents2.length === 2 && statusEvents2[1].status === "online",
+      JSON.stringify(statusEvents2)
+    );
+    check(
+      "8b. a user token cannot call the partner availability endpoint",
+      unauthorized.status === 401,
+      `status=${unauthorized.status}`
+    );
+  });
+
   // P3: block, report, and enforcement
   await step("P3. block hides chat, refuses calls and messages; unblock restores", async () => {
     const blockRes = await call("POST", `/partners/blocks/${user1.id}`, partner.token);
@@ -313,12 +357,23 @@ async function main(): Promise<void> {
 
   // 9
   await step("9. after all sockets close, partner goes offline; online time counted", async () => {
+    const offlineEvents: any[] = [];
+    const onOffline = (e: any) => {
+      if (e.partnerId === partner.id) offlineEvents.push(e);
+    };
+    user1Socket!.on("partner:status_changed", onOffline);
     partnerSocket!.disconnect();
     await sleep(PRESENCE_GRACE_MS + 1500);
+    user1Socket!.off("partner:status_changed", onOffline);
     const me = await call("GET", "/partners/me", partner.token);
     const dash = await call("GET", "/partners/dashboard", partner.token);
     check("9. isOnline false after grace", me.body.partner?.isOnline === false);
     check("9. online seconds today > 0", dash.body.onlineSecondsToday > 0, `onlineSecondsToday=${dash.body.onlineSecondsToday}`);
+    check(
+      "9. losing the socket (after grace) broadcasts offline exactly once",
+      offlineEvents.length === 1 && offlineEvents[0].status === "offline",
+      JSON.stringify(offlineEvents)
+    );
   });
 
   // 10

@@ -4,6 +4,7 @@ import { Attendance } from "../../models/Attendance";
 import { PRESENCE_GRACE_MS } from "../../config/presence";
 import { istDateString, istDayRange } from "../../common/utils/istDay";
 import { isConnected } from "../../sockets/connections";
+import { broadcastPartnerStatus } from "../../sockets/chat.socket";
 import { awardFixedPayIfEligible } from "./wallet.service";
 
 const offlineTimers = new Map<string, NodeJS.Timeout>();
@@ -22,8 +23,16 @@ function secondsBetween(from: Date, to: Date): number {
 
 export async function goOnline(partnerId: string): Promise<void> {
   const now = new Date();
-  await Partner.updateOne({ _id: partnerId }, { $set: { isOnline: true } });
-  await Partner.updateOne({ _id: partnerId, onlineSince: null }, { $set: { onlineSince: now } });
+  // findOneAndUpdate (new: false) returns the pre-update doc atomically, so we know whether this
+  // call actually flipped her online - that's what decides whether to broadcast the status event.
+  const previous = await Partner.findOneAndUpdate(
+    { _id: partnerId },
+    { $set: { isOnline: true } },
+    { new: false }
+  ).select("isOnline onlineSince");
+  if (!previous?.onlineSince) {
+    await Partner.updateOne({ _id: partnerId }, { $set: { onlineSince: now } });
+  }
   await Attendance.findOneAndUpdate(
     { partnerId, date: istDateString(now) },
     { $setOnInsert: { firstOnlineAt: now } },
@@ -31,18 +40,24 @@ export async function goOnline(partnerId: string): Promise<void> {
   );
   // Online over REST with no socket: the grace timer still applies, so she is not stuck online forever.
   if (!isConnected("partner", partnerId)) scheduleOffline(partnerId, now);
+  if (!previous?.isOnline) broadcastPartnerStatus(partnerId, "online", now);
 }
 
 export async function goOffline(partnerId: string, at: Date = new Date()): Promise<void> {
   clearOfflineTimer(partnerId);
-  const partner = await Partner.findById(partnerId).select("onlineSince");
-  if (partner?.onlineSince) {
-    const date = istDateString(partner.onlineSince);
+  const previous = await Partner.findOneAndUpdate(
+    { _id: partnerId },
+    { $set: { isOnline: false }, $unset: { onlineSince: 1 } },
+    { new: false }
+  ).select("onlineSince isOnline");
+
+  if (previous?.onlineSince) {
+    const date = istDateString(previous.onlineSince);
     const attendance = await Attendance.findOneAndUpdate(
       { partnerId, date },
       {
-        $inc: { onlineSeconds: secondsBetween(partner.onlineSince, at) },
-        $setOnInsert: { firstOnlineAt: partner.onlineSince },
+        $inc: { onlineSeconds: secondsBetween(previous.onlineSince, at) },
+        $setOnInsert: { firstOnlineAt: previous.onlineSince },
       },
       { upsert: true, new: true }
     );
@@ -50,7 +65,7 @@ export async function goOffline(partnerId: string, at: Date = new Date()): Promi
       console.error(`Wallet: failed to check fixed pay for partner ${partnerId}`, err)
     );
   }
-  await Partner.updateOne({ _id: partnerId }, { $set: { isOnline: false }, $unset: { onlineSince: 1 } });
+  if (previous?.isOnline) broadcastPartnerStatus(partnerId, "offline", at);
 }
 
 function scheduleOffline(partnerId: string, disconnectedAt: Date): void {

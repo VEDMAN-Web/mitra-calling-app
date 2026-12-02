@@ -48,7 +48,7 @@ router.get("/", asyncHandler(listDiscoverFeed));
  * /discover/{partnerId}/videos:
  *   get:
  *     summary: Get a partner's next unwatched video, or a real video-call flag
- *     description: For a VIP partner who is online and not already on a call, returns `flag: "real"` (no video) so the app can start a real Agora video call instead. Otherwise returns `flag: "video"` with the partner's next video (Google Drive link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, `video` is null for that user.
+ *     description: For a VIP partner who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Google Drive link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -70,6 +70,7 @@ router.get("/", asyncHandler(listDiscoverFeed));
  *                   nullable: true
  *                   properties:
  *                     url: { type: string, description: "Pass this to the mark-watched endpoint" }
+ *                     index: { type: integer, description: "Index of this url within the partner's videos array" }
  *       400:
  *         description: Invalid partner id
  *       404:

@@ -1,15 +1,18 @@
 import fs from "fs";
 import path from "path";
 import multer from "multer";
+import { HttpError } from "../common/utils/HttpError";
 
 export const UPLOADS_ROOT = path.join(process.cwd(), "uploads");
 const PARTNER_DOCS_DIR = path.join(UPLOADS_ROOT, "partners");
 const USER_IMAGES_DIR = path.join(UPLOADS_ROOT, "users");
 export const PARTNER_PREVIEW_CLIPS_DIR = path.join(UPLOADS_ROOT, "partnerPreviewClips");
+const CHAT_IMAGES_DIR = path.join(UPLOADS_ROOT, "chat");
 
 fs.mkdirSync(PARTNER_DOCS_DIR, { recursive: true });
 fs.mkdirSync(USER_IMAGES_DIR, { recursive: true });
 fs.mkdirSync(PARTNER_PREVIEW_CLIPS_DIR, { recursive: true });
+fs.mkdirSync(CHAT_IMAGES_DIR, { recursive: true });
 
 function makeStorage(dir: string) {
   return multer.diskStorage({
@@ -63,6 +66,19 @@ export const uploadPartnerMedia = multer({
   },
 });
 
+// One chat image per message: multer's .single() already rejects more than one file for the field.
+export const uploadChatImage = multer({
+  storage: makeStorage(CHAT_IMAGES_DIR),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (!file.mimetype.startsWith("image/")) {
+      cb(new HttpError(400, "image must be an image file"));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
 export function uploadedFileUrl(filename: string): string {
   return `/uploads/partners/${filename}`;
 }
@@ -73,6 +89,10 @@ export function uploadedUserFileUrl(filename: string): string {
 
 export function uploadedPreviewClipUrl(filename: string): string {
   return `/uploads/partnerPreviewClips/${filename}`;
+}
+
+export function uploadedChatImageUrl(filename: string): string {
+  return `/uploads/chat/${filename}`;
 }
 
 export async function deleteUserImage(imageUrl: string): Promise<void> {

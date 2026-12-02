@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
-import { listConversations, getMessages, logCall, sendChatMessage } from "../../shared/controllers/chat.controller";
+import { uploadChatImage } from "../../config/upload";
+import { listConversations, getMessages, logCall, sendChatMessage, sendChatImage } from "../../shared/controllers/chat.controller";
 
 const router = Router();
 router.use(requireUserAuth);
@@ -60,6 +61,37 @@ router.get("/", asyncHandler(listConversations));
  *         description: Not a participant of this conversation
  */
 router.get("/:conversationId/messages", asyncHandler(getMessages));
+
+/**
+ * @openapi
+ * /chats/{conversationId}/messages/image:
+ *   post:
+ *     summary: Send an image message
+ *     description: Uploads a single image (max 2MB) into the conversation and broadcasts it in real time to both sides.
+ *     tags: [Chats]
+ *     parameters:
+ *       - in: path
+ *         name: conversationId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [image]
+ *             properties:
+ *               image: { type: string, format: binary, description: "One image, up to 2MB" }
+ *     responses:
+ *       201:
+ *         description: Image message posted into the conversation
+ *       400:
+ *         description: image file is required, is not an image, or is larger than 2MB
+ *       403:
+ *         description: Not a participant of this conversation
+ */
+router.post("/:conversationId/messages/image", uploadChatImage.single("image"), asyncHandler(sendChatImage));
 
 /**
  * @openapi

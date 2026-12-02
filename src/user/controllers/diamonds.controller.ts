@@ -1,7 +1,8 @@
 import { Request, Response } from "express";
+import { Types } from "mongoose";
 import { User } from "../../models/User";
 import { Transaction } from "../../models/Transaction";
-import { DIAMOND_PACKAGES } from "../../config/diamondPackages";
+import { DiamondPackage } from "../../models/DiamondPackage";
 import { HttpError } from "../../common/utils/HttpError";
 
 export async function getBalance(req: Request, res: Response) {
@@ -11,12 +12,15 @@ export async function getBalance(req: Request, res: Response) {
 }
 
 export async function listPackages(_req: Request, res: Response) {
-  res.json({ packages: DIAMOND_PACKAGES });
+  const packages = await DiamondPackage.find().sort({ createdAt: 1 });
+  res.json({ packages });
 }
 
 export async function purchasePackage(req: Request, res: Response) {
   const { packageId } = req.body as { packageId?: string };
-  const pack = DIAMOND_PACKAGES.find((p) => p.id === packageId);
+  if (!packageId || !Types.ObjectId.isValid(packageId)) throw new HttpError(400, "Invalid packageId");
+
+  const pack = await DiamondPackage.findById(packageId);
   if (!pack) throw new HttpError(400, "Invalid packageId");
 
   // Demo purchase only: no real payment is processed.

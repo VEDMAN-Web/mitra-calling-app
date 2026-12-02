@@ -59,6 +59,28 @@ export async function postMessage(
   return { conversation, message };
 }
 
+export async function postImageMessage(
+  conversationId: string,
+  actor: Actor,
+  imageUrl: string
+): Promise<{ conversation: IConversation; message: IMessage }> {
+  const conversation = await assertParticipant(conversationId, actor);
+
+  const message = await Message.create({
+    conversationId: conversation._id,
+    senderRole: actor.role,
+    type: "image",
+    imageUrl,
+  });
+
+  conversation.lastMessage = { text: "📷 Photo", senderRole: actor.role, createdAt: message.createdAt };
+  if (actor.role === "user") conversation.userLastReadAt = message.createdAt;
+  else conversation.partnerLastReadAt = message.createdAt;
+  await conversation.save();
+
+  return { conversation, message };
+}
+
 export async function postMessageAs(
   conversationId: string,
   actor: Actor,

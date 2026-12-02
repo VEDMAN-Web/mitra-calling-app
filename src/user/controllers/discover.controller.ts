@@ -128,9 +128,10 @@ export async function getPartnerVideos(req: Request, res: Response) {
   const view = await PartnerVideoView.findOne({ userId: req.userId, partnerId }).select("watchedUrls");
   const watched = new Set(view?.watchedUrls || []);
 
-  const url = (partner.videos || []).find((v) => !watched.has(v));
+  const index = (partner.videos || []).findIndex((v) => !watched.has(v));
+  const url = index === -1 ? undefined : partner.videos![index];
 
-  res.json({ _id: partner._id, flag: "video", video: url ? { url } : null });
+  res.json({ _id: partner._id, flag: "video", video: url ? { url, index } : null });
 }
 
 export async function markPartnerVideoWatched(req: Request, res: Response) {
