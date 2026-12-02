@@ -4,8 +4,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
-import '../../../core/router/app_router.dart';
+import '../../../core/services/media_picker.dart';
 import '../../../core/widgets/avatars.dart';
+import '../../../core/widgets/image_source_sheet.dart';
 import '../../../core/widgets/icon_tile.dart';
 import '../../../core/widgets/outline_pill_button.dart';
 import '../../../core/widgets/page_layout.dart';
@@ -29,20 +30,9 @@ class ChatDetailsScreen extends StatelessWidget {
       create: (ctx) =>
           ChatDetailsBloc(repository: ctx.read<ChatRepository>(), chat: chat)
             ..add(const ChatDetailsStarted()),
-      child: MultiBlocListener(
-        listeners: [
-          BlocListener<ChatDetailsBloc, ChatDetailsState>(
-            listenWhen: (p, c) => c.acceptedCalls > p.acceptedCalls,
-            listener: (context, _) =>
-                Navigator.of(context)
-                    .pushNamed(AppRoutes.videoCall, arguments: chat.name),
-          ),
-          BlocListener<ChatDetailsBloc, ChatDetailsState>(
-            listenWhen: (p, c) => p.noticeId != c.noticeId,
-            listener: (context, state) =>
-                AppSnackbar.error(context, state.notice!),
-          ),
-        ],
+      child: BlocListener<ChatDetailsBloc, ChatDetailsState>(
+        listenWhen: (p, c) => p.noticeId != c.noticeId,
+        listener: (context, state) => AppSnackbar.error(context, state.notice!),
         child: Scaffold(
           body: LightBackground(
             child: SafeArea(
@@ -115,15 +105,6 @@ class _ChatHeader extends StatelessWidget {
                     style: TextStyle(fontSize: 11, color: AppColors.success),
                   ),
               ],
-            ),
-          ),
-          PressableScale(
-            onTap: () =>
-                Navigator.of(context)
-                    .pushNamed(AppRoutes.incomingCall, arguments: chat.name),
-            child: const Padding(
-              padding: EdgeInsets.all(6),
-              child: Text('📞', style: TextStyle(fontSize: 24)),
             ),
           ),
         ],
@@ -293,13 +274,16 @@ class _Bubble extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              message.text,
-              style: TextStyle(
-                fontSize: 14.5,
-                color: mine ? AppColors.white : AppColors.heading,
+            if (message.isImage)
+              _ImageContent(message: message)
+            else
+              Text(
+                message.text,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  color: mine ? AppColors.white : AppColors.heading,
+                ),
               ),
-            ),
             const SizedBox(height: 8),
             Text(
               message.time,
@@ -312,6 +296,55 @@ class _Bubble extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The photo inside a chat bubble.
+class _ImageContent extends StatelessWidget {
+  const _ImageContent({required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = message.isMine;
+    final soft = mine
+        ? Colors.white.withValues(alpha: 0.85)
+        : AppColors.textSecondary;
+    return ClipRRect(
+      key: ValueKey('image-message-${message.id}'),
+      borderRadius: BorderRadius.circular(14),
+      child: Image.network(
+        message.imageUrl!,
+        width: double.infinity,
+        height: 200,
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, progress) => progress == null
+            ? child
+            : SizedBox(
+                height: 200,
+                child: Center(
+                  child: CircularProgressIndicator(strokeWidth: 2, color: soft),
+                ),
+              ),
+        errorBuilder: (context, _, _) => SizedBox(
+          height: 120,
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.broken_image_outlined, color: soft),
+                const SizedBox(height: 6),
+                Text(
+                  AppStrings.imageUnavailable,
+                  style: TextStyle(fontSize: 11.5, color: soft),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -421,6 +454,21 @@ class _ComposerState extends State<_Composer> {
   /// Text of the message waiting for the server's ack.
   String? _pending;
 
+  /// + button: pick a photo (camera or gallery) and send it.
+  Future<void> _attach() async {
+    final bloc = context.read<ChatDetailsBloc>();
+    if (bloc.state.isSending) return;
+    final picker = context.read<MediaPicker>();
+    final fromCamera = await showImageSourceSheet(context);
+    if (fromCamera == null || !mounted) return;
+    try {
+      final path = await picker.pickImage(fromCamera: fromCamera);
+      if (path != null) bloc.add(ChatImageSent(path));
+    } catch (_) {
+      if (mounted) AppSnackbar.error(context, AppStrings.imagePickFailed);
+    }
+  }
+
   /// Sends over the socket. The draft stays until the server confirms, so
   /// nothing is lost if sending fails; taps while sending are ignored.
   void _send() {
@@ -449,10 +497,30 @@ class _ComposerState extends State<_Composer> {
       padding: const EdgeInsets.fromLTRB(14, 8, 18, 14),
       child: Row(
         children: [
-          const Icon(
-            Icons.add_rounded,
-            size: 26,
-            color: AppColors.purpleBright,
+          BlocSelector<ChatDetailsBloc, ChatDetailsState, bool>(
+            selector: (state) => state.isSendingImage,
+            builder: (context, uploading) => PressableScale(
+              key: const Key('attach-image'),
+              onTap: uploading ? null : _attach,
+              scale: 0.9,
+              child: SizedBox(
+                width: 26,
+                height: 26,
+                child: uploading
+                    ? const Padding(
+                        padding: EdgeInsets.all(3),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: AppColors.purpleBright,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.add_rounded,
+                        size: 26,
+                        color: AppColors.purpleBright,
+                      ),
+              ),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(

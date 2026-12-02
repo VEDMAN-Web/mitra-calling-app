@@ -18,16 +18,30 @@ class ChatPreview extends Equatable {
     this.lastActivity,
   });
 
+  /// A usable name, or null if missing/blank.
+  static String? _nameOf(Object? value) {
+    final name = Json.string(value)?.trim();
+    return name == null || name.isEmpty ? null : name;
+  }
+
   factory ChatPreview.fromJson(Map<String, dynamic> json) {
     final user = Json.map(
-      Json.pick(json, const ['user', 'otherUser', 'participant', 'userId']),
+      Json.pick(json, const [
+        'other',
+        'user',
+        'otherUser',
+        'participant',
+        'userId',
+      ]),
     );
     final last = json['lastMessage'];
     final lastMap = Json.map(last);
+    final lastType = Json.string(lastMap['type']) ?? '';
     final lastText = last is String
         ? last
+        : lastType == 'image'
+        ? AppStrings.imageMessagePreview
         : (Json.string(lastMap['text']) ?? '');
-    final lastType = Json.string(lastMap['type']) ?? '';
     final activity = Json.date(
       Json.pick(json, const ['lastMessageAt', 'updatedAt']) ??
           lastMap['createdAt'],
@@ -35,7 +49,7 @@ class ChatPreview extends Equatable {
     return ChatPreview(
       id: Json.id(json['_id'] ?? json['id'] ?? json['conversationId']),
       userId: Json.id(user['_id'] ?? user['id'] ?? json['userId']),
-      name: Json.string(user['name']) ?? Json.string(json['name']) ?? 'User',
+      name: _nameOf(user['name']) ?? _nameOf(json['name']) ?? 'User',
       lastMessage: lastText,
       time: activity == null ? '' : Formatters.relative(activity),
       unreadCount: Json.integer(json['unreadCount']) ?? 0,
@@ -67,7 +81,7 @@ class ChatPreview extends Equatable {
       id: id,
       userId: userId,
       name: name,
-      lastMessage: message.text,
+      lastMessage: message.previewText,
       time: Formatters.relative(at),
       unreadCount: countUnread ? unreadCount + 1 : unreadCount,
       isCallRequest: isCallRequest,
@@ -109,6 +123,7 @@ class ChatMessage extends Equatable {
     this.id = '',
     this.conversationId = '',
     this.isCallLog = false,
+    this.imageUrl,
     this.createdAt,
   });
 
@@ -118,7 +133,11 @@ class ChatMessage extends Equatable {
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     final createdAt = Json.date(json['createdAt']);
     final call = Json.map(json['call']);
-    final isCall = Json.string(json['type']) == 'call' || call.isNotEmpty;
+    final type = Json.string(json['type']);
+    final isCall = type == 'call' || call.isNotEmpty;
+    final imageUrl = Json.string(json['imageUrl']);
+    final isImage =
+        !isCall && imageUrl != null && imageUrl.isNotEmpty && type != 'text';
     return ChatMessage(
       id: Json.id(json['_id'] ?? json['id']),
       conversationId: Json.id(json['conversationId']),
@@ -126,6 +145,7 @@ class ChatMessage extends Equatable {
       time: createdAt == null ? '' : Formatters.time(createdAt),
       isMine: Json.string(json['senderRole']) == 'partner',
       isCallLog: isCall,
+      imageUrl: isImage ? imageUrl : null,
       createdAt: createdAt,
     );
   }
@@ -153,7 +173,15 @@ class ChatMessage extends Equatable {
 
   /// A finished call's log entry (`type: "call"`).
   final bool isCallLog;
+
+  /// Full URL of an image message (`type: "image"`); null for other types.
+  final String? imageUrl;
   final DateTime? createdAt;
+
+  bool get isImage => imageUrl != null;
+
+  /// What a chat list row shows for this message.
+  String get previewText => isImage ? AppStrings.imageMessagePreview : text;
 
   @override
   List<Object?> get props => [
@@ -163,6 +191,7 @@ class ChatMessage extends Equatable {
     time,
     isMine,
     isCallLog,
+    imageUrl,
     createdAt,
   ];
 }

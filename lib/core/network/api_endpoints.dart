@@ -33,4 +33,8 @@ class ApiEndpoints {
   static const String chats = '/partners/chats';
   static String chatMessages(String conversationId) =>
       '/partners/chats/$conversationId/messages';
+
+  /// Sends one image (`multipart/form-data`, field `image`, up to 2MB).
+  static String chatImage(String conversationId) =>
+      '/partners/chats/$conversationId/messages/image';
 }

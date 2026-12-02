@@ -41,8 +41,6 @@ final _screens = <(String, Object?, String)>[
   (AppRoutes.home, HomeTab.home.index, AppStrings.readyForToday),
   (AppRoutes.home, HomeTab.chats.index, 'Karan'),
   (AppRoutes.chatDetails, _rahul, AppStrings.videoCallRequest),
-  (AppRoutes.incomingCall, 'Rahul', AppStrings.incomingCallRequest),
-  (AppRoutes.videoCall, 'Rahul', AppStrings.liveCallFooter),
   (AppRoutes.home, HomeTab.rewards.index, AppStrings.giftHistory),
   (AppRoutes.payoutSummary, null, AppStrings.dailyPayoutSummary),
   (AppRoutes.home, HomeTab.me.index, AppStrings.verifiedPartner),
@@ -367,9 +365,7 @@ void main() {
     await _teardown(tester);
   });
 
-  testWidgets('chat accept opens the live call and end returns', (
-    tester,
-  ) async {
+  testWidgets('accepting a call request never starts a call', (tester) async {
     _setSize(tester, const Size(412, 915));
     final deps = await fakeDependencies(FakeApi());
     await tester.pumpWidget(_harness(deps, AppRoutes.home, 1));
@@ -378,14 +374,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hi 😊'), findsOneWidget);
     await tester.tap(find.text(AppStrings.accept));
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    expect(find.text(AppStrings.liveCallFooter), findsOneWidget);
-
-    await tester.tap(find.text(AppStrings.end));
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    expect(find.text(AppStrings.liveCallFooter), findsNothing);
-    // The request card is gone once accepted.
+    await tester.pumpAndSettle();
+    // The card is dismissed; the user calls, and that rings as usual.
     expect(find.text(AppStrings.videoCallRequest), findsNothing);
+    expect(find.text(AppStrings.mitraVideoCall), findsNothing);
     await _teardown(tester);
   });
 

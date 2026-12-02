@@ -101,18 +101,34 @@ class FakeSocketTransport implements SocketTransport {
   void emitWithAck(String event, Object data, void Function(dynamic) ack) {
     emitted.add((event, data));
     final map = Map<String, dynamic>.from(data as Map);
-    final reply = onEmit != null ? onEmit!(event, map) : _defaultAck(map);
+    final reply = onEmit != null
+        ? onEmit!(event, map)
+        : _defaultAck(event, map);
     if (reply != null) scheduleMicrotask(() => ack(reply));
   }
 
-  /// What the server acks for `message:send`: the saved message.
-  Map<String, dynamic> _defaultAck(Map<String, dynamic> data) => {
-    'message': savedMessage(
-      id: 'sent-${++_saved}',
-      conversationId: data['conversationId'] as String,
-      text: data['text'] as String,
-    ),
-  };
+  /// What the real server acks for each event this app emits.
+  Map<String, dynamic> _defaultAck(String event, Map<String, dynamic> data) =>
+      switch (event) {
+        'call:respond' when data['accept'] == true => {
+          'call': {'_id': data['callId'], 'status': 'accepted'},
+          'channel': 'call_${data['callId']}',
+          'token': 'agora-token-${data['callId']}',
+        },
+        'call:respond' => {
+          'call': {'_id': data['callId'], 'status': 'declined'},
+        },
+        'call:end' => {
+          'call': {'_id': data['callId'], 'status': 'ended'},
+        },
+        _ => {
+          'message': savedMessage(
+            id: 'sent-${++_saved}',
+            conversationId: data['conversationId'] as String,
+            text: data['text'] as String,
+          ),
+        },
+      };
 
   static Map<String, dynamic> savedMessage({
     required String id,

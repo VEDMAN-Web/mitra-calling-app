@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/socket_service.dart';
@@ -69,6 +72,32 @@ class ChatRepository {
     fallbackPage: page,
     fallbackLimit: limit,
   );
+
+  /// Server limit for one chat image.
+  static const int maxImageBytes = 2 * 1024 * 1024;
+
+  /// Sends one image (`POST …/messages/image`, up to 2MB) and returns the
+  /// saved message. The server also broadcasts it as `message:new`, which
+  /// the chat de-duplicates by id.
+  ///
+  /// Throws an [ApiException] when the file is too big (nothing is
+  /// uploaded) or the server refuses it.
+  Future<ChatMessage> sendImage(String conversationId, String path) async {
+    final file = File(path);
+    if (!await file.exists()) {
+      throw const ApiException(AppStrings.imageUnavailable);
+    }
+    if (await file.length() > maxImageBytes) {
+      throw const ApiException(
+        AppStrings.imageTooLarge,
+        type: ApiErrorType.badRequest,
+      );
+    }
+    final body = Json.map(await _api.sendImage(conversationId, path));
+    final saved = Json.map(body['message']);
+    if (saved.isEmpty) throw const ApiException(AppStrings.imageUnavailable);
+    return ChatMessage.fromJson(saved);
+  }
 
   /// Holds the realtime connection open; pair with [disconnect].
   void connect() => _socket.acquire();

@@ -6,8 +6,8 @@ class ChatDetailsState extends Equatable {
     this.isLoading = true,
     this.error,
     this.hasCallRequest = false,
-    this.acceptedCalls = 0,
     this.isSending = false,
+    this.isSendingImage = false,
     this.sentCount = 0,
     this.notice,
     this.noticeId = 0,
@@ -21,11 +21,11 @@ class ChatDetailsState extends Equatable {
   /// The pending video call request card is showing.
   final bool hasCallRequest;
 
-  /// Bumped each time a request is accepted, so the view opens the call once.
-  final int acceptedCalls;
-
   /// A message is waiting for the server's ack.
   final bool isSending;
+
+  /// The waiting message is an image upload.
+  final bool isSendingImage;
 
   /// Bumped on each sent message, so the composer clears its draft once.
   final int sentCount;
@@ -41,8 +41,8 @@ class ChatDetailsState extends Equatable {
     bool? isLoading,
     Object? error = _keep,
     bool? hasCallRequest,
-    int? acceptedCalls,
     bool? isSending,
+    bool? isSendingImage,
     int? sentCount,
     String? notice,
     int? noticeId,
@@ -51,8 +51,8 @@ class ChatDetailsState extends Equatable {
     isLoading: isLoading ?? this.isLoading,
     error: identical(error, _keep) ? this.error : error as String?,
     hasCallRequest: hasCallRequest ?? this.hasCallRequest,
-    acceptedCalls: acceptedCalls ?? this.acceptedCalls,
     isSending: isSending ?? this.isSending,
+    isSendingImage: isSendingImage ?? this.isSendingImage,
     sentCount: sentCount ?? this.sentCount,
     notice: notice ?? this.notice,
     noticeId: noticeId ?? this.noticeId,
@@ -64,8 +64,8 @@ class ChatDetailsState extends Equatable {
     isLoading,
     error,
     hasCallRequest,
-    acceptedCalls,
     isSending,
+    isSendingImage,
     sentCount,
     notice,
     noticeId,

@@ -101,16 +101,12 @@ class AppRouter {
           settings,
           ChatDetailsScreen(chat: settings.arguments! as ChatPreview),
         );
+      // Opened by the app shell from the CallBloc; the call comes from
+      // there, not from route arguments.
       case AppRoutes.incomingCall:
-        return _route(
-          settings,
-          IncomingCallScreen(callerName: settings.arguments! as String),
-        );
+        return _route(settings, const IncomingCallScreen());
       case AppRoutes.videoCall:
-        return _route(
-          settings,
-          VideoCallScreen(callerName: settings.arguments! as String),
-        );
+        return _route(settings, const VideoCallScreen());
       case AppRoutes.payoutSummary:
         return _route(settings, const PayoutSummaryScreen());
       case AppRoutes.wallet:

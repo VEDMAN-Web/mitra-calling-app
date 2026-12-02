@@ -18,3 +18,9 @@ class DashboardOnlineToggled extends DashboardEvent {
   @override
   List<Object?> get props => [online];
 }
+
+/// Re-reads the status from the server, e.g. after the socket reconnects:
+/// the server switches a partner offline if she stays disconnected too long.
+class DashboardStatusRefreshed extends DashboardEvent {
+  const DashboardStatusRefreshed();
+}

@@ -1,3 +1,7 @@
+// Read by plugins that use `rootProject.ext.compileSdkVersion` (Agora
+// defaults to 31, but its AndroidX dependencies need 34+).
+extra["compileSdkVersion"] = 36
+
 allprojects {
     repositories {
         google()

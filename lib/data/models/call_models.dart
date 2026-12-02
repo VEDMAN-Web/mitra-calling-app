@@ -1,0 +1,102 @@
+import 'package:equatable/equatable.dart';
+
+import '../../core/utils/json_parsing.dart';
+
+/// A ringing call from a user (`call:incoming`).
+class IncomingCall extends Equatable {
+  const IncomingCall({
+    required this.callId,
+    required this.channel,
+    required this.callerId,
+    required this.callerName,
+    this.callerAvatarUrl,
+  });
+
+  /// Returns null when the payload has no call id.
+  static IncomingCall? tryParse(Object? data) {
+    final json = Json.map(data);
+    final callId = Json.id(json['callId']);
+    if (callId.isEmpty) return null;
+    final caller = Json.map(json['caller']);
+    final avatar = Json.string(caller['avatarUrl']);
+    return IncomingCall(
+      callId: callId,
+      channel: Json.string(json['channel']) ?? '',
+      callerId: Json.id(caller['id'] ?? caller['_id']),
+      callerName: Json.string(caller['name']) ?? 'User',
+      callerAvatarUrl: avatar == null || avatar.isEmpty ? null : avatar,
+    );
+  }
+
+  final String callId;
+
+  /// Agora channel announced with the call. The token comes with the accept.
+  final String channel;
+  final String callerId;
+  final String callerName;
+  final String? callerAvatarUrl;
+
+  @override
+  List<Object?> get props => [
+    callId,
+    channel,
+    callerId,
+    callerName,
+    callerAvatarUrl,
+  ];
+}
+
+/// What the server returns when the partner accepts: where to join.
+class CallJoinInfo extends Equatable {
+  const CallJoinInfo({required this.channel, required this.token});
+
+  final String channel;
+  final String token;
+
+  @override
+  List<Object?> get props => [channel, token];
+}
+
+/// Why a call finished (`call:ended` reason).
+enum CallEndReason {
+  hangup,
+  connectionLost,
+  outOfDiamonds,
+  serverRestart,
+  unknown;
+
+  static CallEndReason parse(String? value) => switch (value) {
+    'hangup' => hangup,
+    'connection_lost' => connectionLost,
+    'out_of_diamonds' => outOfDiamonds,
+    'server_restart' => serverRestart,
+    _ => unknown,
+  };
+}
+
+/// A finished call (`call:ended`).
+class EndedCall extends Equatable {
+  const EndedCall({
+    required this.callId,
+    this.durationSeconds,
+    this.reason = CallEndReason.unknown,
+  });
+
+  static EndedCall? tryParse(Object? data) {
+    final json = Json.map(data);
+    final callId = Json.id(json['callId']);
+    if (callId.isEmpty) return null;
+    return EndedCall(
+      callId: callId,
+      durationSeconds: Json.integer(json['durationSeconds']),
+      reason: CallEndReason.parse(Json.string(json['reason'])),
+    );
+  }
+
+  final String callId;
+  final int? durationSeconds;
+  final CallEndReason reason;
+
+  @override
+  List<Object?> get props => [callId, durationSeconds, reason];
+}

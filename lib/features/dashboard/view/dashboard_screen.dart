@@ -62,6 +62,7 @@ class DashboardScreen extends StatelessWidget {
                         _Header(
                           name: state.profile?.displayName ?? '',
                           isOnline: state.isOnline,
+                          isToggling: state.isToggling,
                           onToggle: (v) => bloc.add(DashboardOnlineToggled(v)),
                         ),
                         if (summary != null && gifts != null)
@@ -99,11 +100,13 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.name,
     required this.isOnline,
+    required this.isToggling,
     required this.onToggle,
   });
 
   final String name;
   final bool isOnline;
+  final bool isToggling;
   final ValueChanged<bool> onToggle;
 
   @override
@@ -154,7 +157,11 @@ class _Header extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          _OnlineCard(isOnline: isOnline, onToggle: onToggle),
+          _OnlineCard(
+            isOnline: isOnline,
+            isToggling: isToggling,
+            onToggle: onToggle,
+          ),
         ],
       ),
     );
@@ -162,16 +169,23 @@ class _Header extends StatelessWidget {
 }
 
 class _OnlineCard extends StatelessWidget {
-  const _OnlineCard({required this.isOnline, required this.onToggle});
+  const _OnlineCard({
+    required this.isOnline,
+    required this.isToggling,
+    required this.onToggle,
+  });
 
   final bool isOnline;
+
+  /// A change is waiting for the server; taps are ignored meanwhile.
+  final bool isToggling;
   final ValueChanged<bool> onToggle;
 
   @override
   Widget build(BuildContext context) {
     final color = isOnline ? AppColors.success : AppColors.textSecondary;
     return PressableScale(
-      onTap: () => onToggle(!isOnline),
+      onTap: isToggling ? null : () => onToggle(!isOnline),
       scale: 0.99,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
@@ -199,7 +213,7 @@ class _OnlineCard extends StatelessWidget {
                 ),
               ),
             ),
-            _Toggle(value: isOnline),
+            _Toggle(value: isOnline, isLoading: isToggling),
           ],
         ),
       ),
@@ -209,9 +223,12 @@ class _OnlineCard extends StatelessWidget {
 
 /// Green pill switch matching the design (the whole card is the tap target).
 class _Toggle extends StatelessWidget {
-  const _Toggle({required this.value});
+  const _Toggle({required this.value, this.isLoading = false});
 
   final bool value;
+
+  /// Shows a small spinner on the knob while the server confirms.
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -235,6 +252,15 @@ class _Toggle extends StatelessWidget {
             color: AppColors.white,
             shape: BoxShape.circle,
           ),
+          child: isLoading
+              ? const Padding(
+                  padding: EdgeInsets.all(5),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.onlineToggle,
+                  ),
+                )
+              : null,
         ),
       ),
     );

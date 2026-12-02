@@ -1,0 +1,125 @@
+part of 'call_bloc.dart';
+
+enum CallPhase {
+  /// No call.
+  idle,
+
+  /// A user is calling; the incoming-call screen is up.
+  ringing,
+
+  /// Accepted; joining the Agora channel.
+  connecting,
+
+  /// In the channel (the caller may still be joining: see [CallState.remoteUid]).
+  active,
+}
+
+class CallState extends Equatable {
+  const CallState({
+    this.phase = CallPhase.idle,
+    this.call,
+    this.channel,
+    this.isResponding = false,
+    this.remoteUid,
+    this.elapsedSeconds = 0,
+    this.isMuted = false,
+    this.isSpeakerOn = true,
+    this.isReconnecting = false,
+    this.notice,
+    this.noticeIsError = false,
+    this.noticeId = 0,
+  });
+
+  final CallPhase phase;
+  final IncomingCall? call;
+
+  /// Agora channel joined, from the accept ack.
+  final String? channel;
+
+  /// Accept or decline is waiting for the server.
+  final bool isResponding;
+
+  /// The caller's Agora uid once their video arrives.
+  final int? remoteUid;
+
+  /// Talk time, counted from when the caller joined.
+  final int elapsedSeconds;
+  final bool isMuted;
+  final bool isSpeakerOn;
+  final bool isReconnecting;
+
+  /// One-off message for the partner (call ended, missed, errors), keyed by
+  /// [noticeId].
+  final String? notice;
+  final bool noticeIsError;
+  final int noticeId;
+
+  bool get isInCall =>
+      phase == CallPhase.connecting || phase == CallPhase.active;
+
+  static const Object _keep = Object();
+
+  CallState copyWith({
+    CallPhase? phase,
+    Object? call = _keep,
+    Object? channel = _keep,
+    bool? isResponding,
+    Object? remoteUid = _keep,
+    int? elapsedSeconds,
+    bool? isMuted,
+    bool? isSpeakerOn,
+    bool? isReconnecting,
+  }) => CallState(
+    phase: phase ?? this.phase,
+    call: identical(call, _keep) ? this.call : call as IncomingCall?,
+    channel: identical(channel, _keep) ? this.channel : channel as String?,
+    isResponding: isResponding ?? this.isResponding,
+    remoteUid: identical(remoteUid, _keep) ? this.remoteUid : remoteUid as int?,
+    elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
+    isMuted: isMuted ?? this.isMuted,
+    isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
+    isReconnecting: isReconnecting ?? this.isReconnecting,
+    notice: notice,
+    noticeIsError: noticeIsError,
+    noticeId: noticeId,
+  );
+
+  /// This state with a new one-off [message].
+  CallState withNotice(String message, {bool isError = false}) => CallState(
+    phase: phase,
+    call: call,
+    channel: channel,
+    isResponding: isResponding,
+    remoteUid: remoteUid,
+    elapsedSeconds: elapsedSeconds,
+    isMuted: isMuted,
+    isSpeakerOn: isSpeakerOn,
+    isReconnecting: isReconnecting,
+    notice: message,
+    noticeIsError: isError,
+    noticeId: noticeId + 1,
+  );
+
+  /// Back to no call, keeping the notice counter.
+  CallState cleared() => CallState(
+    notice: notice,
+    noticeIsError: noticeIsError,
+    noticeId: noticeId,
+  );
+
+  @override
+  List<Object?> get props => [
+    phase,
+    call,
+    channel,
+    isResponding,
+    remoteUid,
+    elapsedSeconds,
+    isMuted,
+    isSpeakerOn,
+    isReconnecting,
+    notice,
+    noticeIsError,
+    noticeId,
+  ];
+}

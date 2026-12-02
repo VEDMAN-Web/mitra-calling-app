@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../data/repositories/auth_repository.dart';
+import '../../data/repositories/call_repository.dart';
 import '../../data/repositories/chat_repository.dart';
 import '../../data/repositories/partner_repository.dart';
 import '../../data/repositories/wallet_repository.dart';
@@ -8,7 +9,10 @@ import '../network/api_client.dart';
 import '../network/api_config.dart';
 import '../network/socket_service.dart';
 import '../network/socket_transport.dart';
+import '../services/agora_video_call_engine.dart';
+import '../services/call_permissions.dart';
 import '../services/media_picker.dart';
+import '../services/video_call_engine.dart';
 import '../storage/session_storage.dart';
 
 /// Everything the app needs, built once at startup.
@@ -18,17 +22,23 @@ class AppDependencies {
     required this.client,
     required this.mediaPicker,
     required this.socket,
+    required this.callEngine,
+    this.callPermissions = const CallPermissions(),
   }) : auth = AuthRepository.fromClient(client, storage),
+       calls = CallRepository.fromSocket(socket, storage),
        partners = PartnerRepository.fromClient(client, storage),
        chats = ChatRepository.fromClient(client, socket),
        wallet = WalletRepository.fromClient(client);
 
-  /// [dio] and [socketTransport] let tests plug in fakes.
+  /// [dio], [socketTransport], [callEngine] and [callPermissions] let tests
+  /// plug in fakes.
   static Future<AppDependencies> create({
     Dio? dio,
     MediaPicker? mediaPicker,
     bool? logRequests,
     SocketTransport? socketTransport,
+    VideoCallEngine? callEngine,
+    CallPermissions? callPermissions,
   }) async {
     final storage = await SessionStorage.create();
     return AppDependencies(
@@ -41,6 +51,9 @@ class AppDependencies {
         storage: storage,
         transport: socketTransport ?? SocketIoTransport(ApiConfig.socketUrl),
       ),
+      callEngine:
+          callEngine ?? AgoraVideoCallEngine(appId: ApiConfig.agoraAppId),
+      callPermissions: callPermissions ?? const CallPermissions(),
     );
   }
 
@@ -50,6 +63,11 @@ class AppDependencies {
 
   /// The single realtime (Socket.IO) connection.
   final SocketService socket;
+
+  /// The single video engine (Agora), used one call at a time.
+  final VideoCallEngine callEngine;
+  final CallPermissions callPermissions;
+  final CallRepository calls;
   final AuthRepository auth;
   final PartnerRepository partners;
   final ChatRepository chats;

@@ -19,6 +19,7 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
     on<ChatDetailsStarted>(_onStarted);
     on<ChatDetailsMoreRequested>(_onMore);
     on<ChatMessageSent>(_onSent);
+    on<ChatImageSent>(_onImageSent);
     on<_ChatMessageReceived>(
       (e, emit) =>
           emit(state.copyWith(messages: _merge(state.messages, [e.message]))),
@@ -27,13 +28,10 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
     on<ChatCallRequestDeferred>(
       (e, emit) => emit(state.copyWith(hasCallRequest: false)),
     );
+    // Partners never start calls: the user calls once the request is
+    // accepted, and that call rings through the incoming-call screen.
     on<ChatCallRequestAccepted>(
-      (e, emit) => emit(
-        state.copyWith(
-          hasCallRequest: false,
-          acceptedCalls: state.acceptedCalls + 1,
-        ),
-      ),
+      (e, emit) => emit(state.copyWith(hasCallRequest: false)),
     );
 
     // One subscription each for the life of this screen, cancelled in
@@ -115,6 +113,36 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
       emit(
         state.copyWith(
           isSending: false,
+          notice: ApiException.messageOf(e),
+          noticeId: state.noticeId + 1,
+        ),
+      );
+    }
+  }
+
+  /// Uploads a photo over REST. It joins the thread from the response (or
+  /// from `message:new`, whichever lands first). Shares the sending guard
+  /// with text, so two sends never overlap.
+  Future<void> _onImageSent(
+    ChatImageSent event,
+    Emitter<ChatDetailsState> emit,
+  ) async {
+    if (state.isSending) return;
+    emit(state.copyWith(isSending: true, isSendingImage: true));
+    try {
+      final saved = await _repository.sendImage(_chat.id, event.path);
+      emit(
+        state.copyWith(
+          isSending: false,
+          isSendingImage: false,
+          messages: _merge(state.messages, [saved]),
+        ),
+      );
+    } catch (e) {
+      emit(
+        state.copyWith(
+          isSending: false,
+          isSendingImage: false,
           notice: ApiException.messageOf(e),
           noticeId: state.noticeId + 1,
         ),

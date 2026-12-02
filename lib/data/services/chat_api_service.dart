@@ -19,6 +19,14 @@ class ChatApiService {
     query: {'page': page, 'limit': limit},
   );
 
+  /// `POST /partners/chats/{id}/messages/image`: the only REST way to send
+  /// a message (text goes over the socket).
+  Future<dynamic> sendImage(String conversationId, String imagePath) =>
+      _client.multipart(
+        ApiEndpoints.chatImage(conversationId),
+        files: [UploadFile(field: 'image', path: imagePath)],
+      );
+
   Future<dynamic> getCallHistory({
     String? status,
     required int page,

@@ -41,6 +41,8 @@ dependencies:
   shimmer: ^4.0.0
   image_picker: ^1.2.4
   socket_io_client: ^3.1.6
+  agora_rtc_engine: ^6.6.4
+  permission_handler: ^12.0.1
 
 dev_dependencies:
   flutter_test:

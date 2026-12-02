@@ -56,9 +56,10 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
         BlocProvider(
-          create: (_) =>
-              DashboardBloc(repository: partners)
-                ..add(const DashboardStarted()),
+          create: (ctx) => DashboardBloc(
+            repository: partners,
+            reconnected: ctx.read<ChatRepository>().reconnected,
+          )..add(const DashboardStarted()),
         ),
         BlocProvider(
           create: (ctx) =>

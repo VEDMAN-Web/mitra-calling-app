@@ -17,6 +17,13 @@ class ApiConfig {
     defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms',
   );
 
+  /// Agora project App ID. Not secret, and the backend doesn't serve it, so
+  /// it ships with the build. Override with `--dart-define=AGORA_APP_ID=…`.
+  static const String agoraAppId = String.fromEnvironment(
+    'AGORA_APP_ID',
+    defaultValue: '4dcbe54eb3ff40718ea78f89487b63a8',
+  );
+
   /// How long to wait for the server to acknowledge an emitted event.
   static const Duration socketAckTimeout = Duration(seconds: 15);
 

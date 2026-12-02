@@ -71,15 +71,18 @@ class PartnerRepository {
     }
   }
 
-  /// Returns the availability the server settled on.
+  /// Returns the availability the server settled on. If the reply doesn't
+  /// say, the real status is fetched rather than assumed.
   Future<bool> setOnline(bool online) async {
     final json = Json.map(await _api.setAvailability(online));
-    final partner = Json.map(json['partner']);
-    return Json.boolean(
-      json['isOnline'] ?? partner['isOnline'],
-      fallback: online,
-    );
+    final reported = json['isOnline'] ?? Json.map(json['partner'])['isOnline'];
+    if (reported is bool) return reported;
+    return (await fetchDashboard()).isOnline;
   }
+
+  /// Today's status as the server has it (e.g. after being switched offline
+  /// while disconnected).
+  Future<DashboardSummary> fetchStatus() => fetchDashboard();
 
   Future<DashboardSummary> fetchDashboard() async =>
       DashboardSummary.fromJson(Json.map(await _api.getDashboard()));
@@ -111,25 +114,6 @@ class PartnerRepository {
     itemFromJson: GiftRecord.fromJson,
     fallbackPage: page,
     fallbackLimit: limit,
-  );
-
-  /// Gifts the user sends during a live call with [caller].
-  ///
-  /// Live gifts arrive over the realtime (Socket.io) channel, which has no
-  /// REST endpoint; this sample event keeps the call screen's gift toast
-  /// working until that channel is connected.
-  Stream<GiftRecord> liveCallGifts(String caller) => Stream.fromFuture(
-    Future.delayed(
-      const Duration(seconds: 2),
-      () => GiftRecord(
-        id: 'live',
-        name: 'Sticker',
-        emoji: '🎁',
-        from: caller,
-        valueDiamonds: 100,
-        bonus: 50,
-      ),
-    ),
   );
 
   PartnerProfile _partnerFrom(Object? body) {

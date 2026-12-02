@@ -9,6 +9,7 @@ import 'core/constants/app_strings.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/state_views.dart';
+import 'features/call/bloc/call_bloc.dart';
 
 class MitraPartnerApp extends StatefulWidget {
   const MitraPartnerApp({
@@ -71,15 +72,86 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
         RepositoryProvider.value(value: deps.wallet),
         RepositoryProvider.value(value: deps.mediaPicker),
         RepositoryProvider.value(value: SplashDuration(widget.splashDuration)),
+        RepositoryProvider.value(value: deps.callEngine),
       ],
-      child: MaterialApp(
-        navigatorKey: _navigatorKey,
-        title: AppStrings.appTitle,
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        initialRoute: AppRoutes.splash,
-        onGenerateRoute: AppRouter.onGenerateRoute,
+      // One CallBloc for the whole app: one call, one engine, one set of
+      // call listeners, and the call screens opened only from here.
+      child: BlocProvider(
+        create: (_) => CallBloc(
+          repository: deps.calls,
+          engine: deps.callEngine,
+          permissions: deps.callPermissions,
+        ),
+        child: CallScreensListener(
+          navigatorKey: _navigatorKey,
+          child: MaterialApp(
+            navigatorKey: _navigatorKey,
+            title: AppStrings.appTitle,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            initialRoute: AppRoutes.splash,
+            onGenerateRoute: AppRouter.onGenerateRoute,
+          ),
+        ),
       ),
+    );
+  }
+}
+
+/// Opens and closes the call screens as the call moves through its phases,
+/// and shows call notices (missed, ended, errors).
+///
+/// Only this widget pushes call routes, so a call can never open two
+/// screens.
+class CallScreensListener extends StatelessWidget {
+  const CallScreensListener({
+    super.key,
+    required this.navigatorKey,
+    required this.child,
+  });
+
+  final GlobalKey<NavigatorState> navigatorKey;
+  final Widget child;
+
+  static bool _isCallRoute(Route<dynamic> route) =>
+      route.settings.name == AppRoutes.incomingCall ||
+      route.settings.name == AppRoutes.videoCall;
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<CallBloc, CallState>(
+          listenWhen: (p, c) => p.phase != c.phase,
+          listener: (context, state) {
+            final navigator = navigatorKey.currentState;
+            if (navigator == null) return;
+            switch (state.phase) {
+              case CallPhase.ringing:
+                navigator.pushNamed(AppRoutes.incomingCall);
+              case CallPhase.connecting:
+                navigator.pushReplacementNamed(AppRoutes.videoCall);
+              case CallPhase.active:
+                break;
+              case CallPhase.idle:
+                navigator.popUntil((route) => !_isCallRoute(route));
+            }
+          },
+        ),
+        BlocListener<CallBloc, CallState>(
+          listenWhen: (p, c) => p.noticeId != c.noticeId && c.notice != null,
+          listener: (context, state) {
+            final target = navigatorKey.currentContext;
+            if (target == null || !target.mounted) return;
+            AppSnackbar.show(
+              target,
+              state.notice!,
+              isError: state.noticeIsError,
+            );
+          },
+        ),
+      ],
+      child: child,
     );
   }
 }

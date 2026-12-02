@@ -166,28 +166,11 @@ class AppStrings {
   static const String typeMessage = 'Type a message...';
 
   // 12 Incoming call
-  static const String incomingCallRequest = 'Incoming call request';
-  static const String videoCallRequestLower = 'Video call request';
-  static const String callsCountKpi =
-      'Calls and talk time count toward today’s KPI';
   static const String decline = 'Decline';
-  static const String incomingFooter =
-      'Accept to start the call and become busy in the app.';
 
   // 13 Live video call
-  static const String live = 'Live';
-  static const String todayKpiPrefix = 'Today KPI +';
-  static const String receivedSuffix = ' received';
-  static const String bonusAddedSuffix = ' bonus added';
-  static const String userPrefix = 'User: ';
   static const String mute = 'Mute';
-  static const String unmute = 'Unmute';
-  static const String gifts = 'Gifts';
-  static const String cam = 'Cam';
   static const String end = 'End';
-  static const String liveCallFooter =
-      'During live calls, gifts sent by the user add 50% bonus to your daily '
-      'payout.';
 
   // 14 Gift rewards
   static const String giftRewards = 'Gift rewards';
@@ -316,6 +299,30 @@ class AppStrings {
   static const String callLogAnswered = '📞 Call';
   static String callLogAnsweredFor(String duration) => '📞 Call • $duration';
   static const String callLogMissed = '📞 Missed call';
+
+  // Chat images.
+  static const String imageMessagePreview = '📷 Photo';
+  static const String imageTooLarge = 'Images must be 2MB or smaller.';
+  static const String imageUnavailable = 'Image unavailable';
+  static const String imagePickFailed =
+      'Could not open the camera or gallery. Check app permissions.';
+
+  // Video calls.
+  static const String incomingCall = 'Incoming call';
+  static const String mitraVideoCall = 'Mitra video call';
+  static const String speaker = 'Speaker';
+  static const String flip = 'Flip';
+  static const String callConnecting = 'Connecting…';
+  static const String callReconnecting = 'Reconnecting…';
+  static String callWaitingFor(String name) => 'Waiting for $name to join…';
+  static String callMissedFrom(String name) => 'Missed call from $name';
+  static String callEndedAfter(String duration) => 'Call ended • $duration';
+  static const String callEndedOutOfDiamonds =
+      'Call ended: the user ran out of diamonds';
+  static const String callEndedConnectionLost =
+      'Call ended: the connection was lost';
+  static const String callPermissionsNeeded =
+      'Allow camera and microphone access to answer video calls.';
   static const String callLogDeclined = '📞 Declined call';
   static const String callCompleted = 'Completed';
   static const String callMissed = 'Missed';

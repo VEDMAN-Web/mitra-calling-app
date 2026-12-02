@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -10,12 +12,22 @@ part 'dashboard_event.dart';
 part 'dashboard_state.dart';
 
 class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
-  DashboardBloc({required this._repository}) : super(const DashboardState()) {
+  /// [reconnected] fires when the realtime connection comes back after a
+  /// drop; the status is re-read then so it never shows a stale value.
+  DashboardBloc({
+    required this._repository,
+    Stream<void> reconnected = const Stream.empty(),
+  }) : super(const DashboardState()) {
     on<DashboardStarted>(_onStarted);
     on<DashboardOnlineToggled>(_onToggled);
+    on<DashboardStatusRefreshed>(_onStatusRefreshed);
+    _reconnected = reconnected.listen(
+      (_) => add(const DashboardStatusRefreshed()),
+    );
   }
 
   final PartnerRepository _repository;
+  late final StreamSubscription<void> _reconnected;
 
   /// Also used for pull-to-refresh and retry.
   Future<void> _onStarted(
@@ -52,9 +64,9 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     Emitter<DashboardState> emit,
   ) async {
     if (state.isToggling || event.online == state.isOnline) return;
-    final previous = state.isOnline;
-    // Flip right away; roll back if the server refuses.
-    emit(state.copyWith(isOnline: event.online, isToggling: true));
+    // The status only changes once the server confirms: until then the
+    // switch shows progress and keeps the status the server last reported.
+    emit(state.copyWith(isToggling: true));
     try {
       final online = await _repository.setOnline(event.online);
       emit(
@@ -67,12 +79,33 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     } catch (e) {
       emit(
         state.copyWith(
-          isOnline: previous,
           isToggling: false,
           actionError: ApiException.messageOf(e),
           actionErrorId: state.actionErrorId + 1,
         ),
       );
     }
+  }
+
+  Future<void> _onStatusRefreshed(
+    DashboardStatusRefreshed event,
+    Emitter<DashboardState> emit,
+  ) async {
+    // Not while a change or the first load is in flight: those settle it.
+    if (state.isToggling || state.isRefreshing || state.summary == null) return;
+    try {
+      final today = await _repository.fetchStatus();
+      // A toggle that started meanwhile has the newer answer.
+      if (state.isToggling) return;
+      emit(state.copyWith(summary: today, isOnline: today.isOnline));
+    } catch (_) {
+      // Keep showing the last known status; the next reconnect tries again.
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    await _reconnected.cancel();
+    return super.close();
   }
 }

@@ -7,6 +7,7 @@ import 'package:mitra_partner_app/core/config/app_dependencies.dart';
 import 'package:mitra_partner_app/core/services/media_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fake_call_engine.dart';
 import 'fake_socket.dart';
 
 /// A canned HTTP reply.
@@ -28,9 +29,13 @@ class FakeApi implements HttpClientAdapter {
   final Map<String, FakeHandler> routes = {};
   final List<RequestOptions> requests = [];
 
+  /// How long the server takes to answer, to test in-flight states.
+  Duration responseDelay = Duration.zero;
+
   /// Mutable partner returned by `/partners/me` and login.
   Map<String, dynamic> partner = {
-    '_id': 'p1',
+    // A real-looking Mongo id: the Agora uid is its last 8 hex digits.
+    '_id': '665f1c2ab3e4d5f6a7b8c9d0',
     'partnerCode': 'PRT48219',
     'name': 'Riya',
     'age': 24,
@@ -54,6 +59,9 @@ class FakeApi implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    if (responseDelay > Duration.zero) {
+      await Future<void>.delayed(responseDelay);
+    }
     // Drain multipart bodies so uploads complete.
     if (requestStream != null) await requestStream.drain<void>();
     final handler = routes['${options.method} ${options.path}'];
@@ -250,6 +258,8 @@ Future<AppDependencies> fakeDependencies(
   String? token = 'test-token',
   String imagePath = '',
   FakeSocketTransport? socket,
+  FakeVideoCallEngine? callEngine,
+  FakeCallPermissions? callPermissions,
 }) async {
   SharedPreferences.setMockInitialValues({'auth_token': ?token});
   return AppDependencies.create(
@@ -257,6 +267,8 @@ Future<AppDependencies> fakeDependencies(
     mediaPicker: FakeMediaPicker(imagePath),
     logRequests: false,
     socketTransport: socket ?? FakeSocketTransport(),
+    callEngine: callEngine ?? FakeVideoCallEngine(),
+    callPermissions: callPermissions ?? FakeCallPermissions(),
   );
 }
 

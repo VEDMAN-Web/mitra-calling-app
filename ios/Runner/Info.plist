@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a selfie and photograph your ID for partner verification.</string>
+	<string>Take a selfie and photograph your ID for partner verification, and show your video on calls.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Mitra Partner uses the microphone so callers can hear you on video calls.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose your profile photo and ID document.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

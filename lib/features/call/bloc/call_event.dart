@@ -1,0 +1,91 @@
+part of 'call_bloc.dart';
+
+sealed class CallEvent extends Equatable {
+  const CallEvent();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// Accept on the incoming-call screen.
+class CallAcceptRequested extends CallEvent {
+  const CallAcceptRequested();
+}
+
+/// Decline on the incoming-call screen.
+class CallDeclineRequested extends CallEvent {
+  const CallDeclineRequested();
+}
+
+/// End on the video call screen.
+class CallHangUpRequested extends CallEvent {
+  const CallHangUpRequested();
+}
+
+class CallMuteToggled extends CallEvent {
+  const CallMuteToggled();
+}
+
+class CallSpeakerToggled extends CallEvent {
+  const CallSpeakerToggled();
+}
+
+class CallCameraFlipped extends CallEvent {
+  const CallCameraFlipped();
+}
+
+// Internal: socket events, engine events and timers.
+
+class _CallIncoming extends CallEvent {
+  const _CallIncoming(this.call);
+  final IncomingCall call;
+
+  @override
+  List<Object?> get props => [call];
+}
+
+class _CallMissed extends CallEvent {
+  const _CallMissed(this.callId);
+  final String callId;
+
+  @override
+  List<Object?> get props => [callId];
+}
+
+class _CallEnded extends CallEvent {
+  const _CallEnded(this.ended);
+  final EndedCall ended;
+
+  @override
+  List<Object?> get props => [ended];
+}
+
+class _CallEngineEvent extends CallEvent {
+  const _CallEngineEvent(this.event);
+  final VideoEngineEvent event;
+
+  @override
+  List<Object?> get props => [event];
+}
+
+class _CallTicked extends CallEvent {
+  const _CallTicked();
+}
+
+/// No answer, `call:missed` or `call:ended` arrived for [callId] in time.
+class _CallRingExpired extends CallEvent {
+  const _CallRingExpired(this.callId);
+  final String callId;
+
+  @override
+  List<Object?> get props => [callId];
+}
+
+/// The caller left the channel and no `call:ended` followed.
+class _CallRemoteGone extends CallEvent {
+  const _CallRemoteGone(this.callId);
+  final String callId;
+
+  @override
+  List<Object?> get props => [callId];
+}

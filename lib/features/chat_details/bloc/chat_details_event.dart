@@ -48,3 +48,12 @@ class _ChatMessageReceived extends ChatDetailsEvent {
 class _ChatReconnected extends ChatDetailsEvent {
   const _ChatReconnected();
 }
+
+/// A photo was picked with the composer's + button.
+class ChatImageSent extends ChatDetailsEvent {
+  const ChatImageSent(this.path);
+  final String path;
+
+  @override
+  List<Object?> get props => [path];
+}
