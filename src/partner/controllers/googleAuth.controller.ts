@@ -39,7 +39,6 @@ export async function googleLogin(req: Request, res: Response) {
   }
   if (!partner) {
     partner = await Partner.create({
-      isGuest: false,
       isVip: true,
       googleId,
       email,

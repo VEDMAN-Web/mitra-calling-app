@@ -1,13 +1,14 @@
 import { Router } from "express";
 import { asyncHandler } from "../../common/utils/asyncHandler";
+import { requirePartnerAuth } from "../../common/middleware/auth";
 import {
-  createGuest,
   requestOtp,
   verifyOtp,
   resendOtp,
   requestEmailOtp,
   verifyEmailOtp,
   resendEmailOtp,
+  logout,
 } from "../controllers/auth.controller";
 import { googleLogin } from "../controllers/googleAuth.controller";
 
@@ -15,24 +16,10 @@ const router = Router();
 
 /**
  * @openapi
- * /partners/auth/guest:
- *   post:
- *     summary: Quick login - create an instant guest partner account
- *     description: Creates a brand-new guest partner account with no phone or email required and returns a JWT immediately. isGuest is true until the partner adds a phone or email via PATCH /partners/me.
- *     tags: [Partner Auth]
- *     security: []
- *     responses:
- *       201:
- *         description: Guest partner account created
- */
-router.post("/guest", asyncHandler(createGuest));
-
-/**
- * @openapi
  * /partners/auth/otp/request:
  *   post:
  *     summary: Request an OTP for partner quick login
- *     description: Generates an OTP for the given partner phone number. No SMS provider is wired up yet, so the OTP is returned directly in the response for testing.
+ *     description: Generates an OTP for the given partner phone number. No SMS provider is wired up yet, so a fixed dummy OTP (123456) is used for every phone number - it is not returned in the response.
  *     tags: [Partner Auth]
  *     security: []
  *     requestBody:
@@ -46,7 +33,7 @@ router.post("/guest", asyncHandler(createGuest));
  *               phone: { type: string, example: "+919876543210" }
  *     responses:
  *       200:
- *         description: OTP generated (returned directly since no SMS provider is wired up yet)
+ *         description: OTP generated
  */
 router.post("/otp/request", asyncHandler(requestOtp));
 
@@ -55,7 +42,7 @@ router.post("/otp/request", asyncHandler(requestOtp));
  * /partners/auth/otp/resend:
  *   post:
  *     summary: Resend the OTP for partner contact (phone) login
- *     description: Generates and sends a new OTP for the given partner phone number, replacing any previously generated one. No SMS provider is wired up yet, so the OTP is returned directly in the response for testing.
+ *     description: Generates and sends a new OTP for the given partner phone number, replacing any previously generated one. No SMS provider is wired up yet, so a fixed dummy OTP (123456) is used for every phone number - it is not returned in the response.
  *     tags: [Partner Auth]
  *     security: []
  *     requestBody:
@@ -69,7 +56,7 @@ router.post("/otp/request", asyncHandler(requestOtp));
  *               phone: { type: string, example: "+919876543210" }
  *     responses:
  *       200:
- *         description: OTP resent (returned directly since no SMS provider is wired up yet)
+ *         description: OTP resent
  */
 router.post("/otp/resend", asyncHandler(resendOtp));
 
@@ -90,7 +77,7 @@ router.post("/otp/resend", asyncHandler(resendOtp));
  *             required: [phone, otp]
  *             properties:
  *               phone: { type: string }
- *               otp: { type: string }
+ *               otp: { type: string, example: "123456" }
  *     responses:
  *       200:
  *         description: Logged in
@@ -201,5 +188,18 @@ router.post("/email/otp/verify", asyncHandler(verifyEmailOtp));
  *         description: Google login is not configured
  */
 router.post("/google", asyncHandler(googleLogin));
+
+/**
+ * @openapi
+ * /partners/auth/logout:
+ *   post:
+ *     summary: Log out
+ *     description: Ends the partner's online session if she's currently online (same effect as going offline - today's attendance and fixed pay are finalized), then the client discards its JWT. There is no server-side token store, so the JWT itself stays valid until it expires.
+ *     tags: [Partner Auth]
+ *     responses:
+ *       200:
+ *         description: Logged out
+ */
+router.post("/logout", requirePartnerAuth, asyncHandler(logout));
 
 export default router;

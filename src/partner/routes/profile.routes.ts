@@ -25,7 +25,7 @@ router.get("/me", asyncHandler(getMe));
  * /partners/me:
  *   patch:
  *     summary: Edit my partner profile (display name, languages, bio, avatar, phone, email)
- *     description: Updates one or more of the authenticated partner's editable profile fields. Omitted fields are left unchanged. Adding a phone or email turns a guest partner into a real one (isGuest becomes false); a guest partner who never adds either stays a guest.
+ *     description: Updates one or more of the authenticated partner's editable profile fields. Omitted fields are left unchanged.
  *     tags: [Partner Profile]
  *     requestBody:
  *       content:

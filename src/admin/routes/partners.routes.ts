@@ -94,7 +94,7 @@ router.get("/partners/:id", asyncHandler(getPartner));
  * /admin/partners:
  *   post:
  *     summary: Create a partner
- *     description: Creates a new, non-guest partner record.
+ *     description: Creates a new partner record.
  *     tags: [Admin Partners]
  *     requestBody:
  *       required: true

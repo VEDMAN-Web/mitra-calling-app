@@ -1,15 +1,24 @@
 import { Request, Response } from "express";
 import fs from "fs";
-import { Partner, IdDocumentType } from "../../models/Partner";
+import { Partner, IPartner, IdDocumentType } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
 import { onlineSecondsToday } from "../../shared/services/presence.service";
 import { uploadPreviewVideo as uploadPreviewVideoToDrive, deleteDriveFile, extractDriveFileId } from "../../common/utils/googleDrive";
 
+function toClientPartner(partner: IPartner) {
+  const fileBaseUrl = process.env.FILE_BASE_URL || "";
+  return {
+    ...partner.toObject(),
+    avatarUrl: partner.avatarUrl ? `${fileBaseUrl}${partner.avatarUrl}` : partner.avatarUrl,
+    selfieImageUrl: partner.selfieImageUrl ? `${fileBaseUrl}${partner.selfieImageUrl}` : partner.selfieImageUrl,
+  };
+}
+
 export async function getMe(req: Request, res: Response) {
   const partner = await Partner.findById(req.actor!.id);
   if (!partner) throw new HttpError(404, "Partner not found");
-  res.json({ partner, onlineSecondsToday: await onlineSecondsToday(String(partner._id)) });
+  res.json({ partner: toClientPartner(partner), onlineSecondsToday: await onlineSecondsToday(String(partner._id)) });
 }
 
 export async function updateMe(req: Request, res: Response) {
@@ -29,7 +38,6 @@ export async function updateMe(req: Request, res: Response) {
   const avatarUrl = avatarFile ? uploadedFileUrl(avatarFile.filename) : avatarUrlField;
 
   const normalizedEmail = email ? email.toLowerCase() : undefined;
-  const becomesReal = phone !== undefined || normalizedEmail !== undefined;
 
   let partner;
   try {
@@ -43,7 +51,6 @@ export async function updateMe(req: Request, res: Response) {
           ...(avatarUrl !== undefined && { avatarUrl }),
           ...(phone !== undefined && { phone }),
           ...(normalizedEmail !== undefined && { email: normalizedEmail }),
-          ...(becomesReal && { isGuest: false }),
         },
       },
       { new: true }
@@ -60,7 +67,7 @@ export async function updateMe(req: Request, res: Response) {
     await deletePartnerFile(existing.avatarUrl);
   }
 
-  res.json({ partner });
+  res.json({ partner: toClientPartner(partner) });
 }
 
 export async function uploadPreviewVideo(req: Request, res: Response) {

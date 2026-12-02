@@ -22,7 +22,10 @@ export async function purchasePackage(req: Request, res: Response) {
   // Demo purchase only: no real payment is processed.
   const user = await User.findByIdAndUpdate(
     req.userId,
-    { $inc: { diamondBalance: pack.diamonds } },
+    {
+      $inc: { diamondBalance: pack.diamonds },
+      ...(pack.vipUnlock && { $set: { isVipUnlock: true } }),
+    },
     { new: true }
   );
   if (!user) throw new HttpError(404, "User not found");

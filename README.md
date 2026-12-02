@@ -2,8 +2,8 @@
 
 Node.js + Express + TypeScript + MongoDB backend for the Mitra app. It serves two client apps against one backend:
 
-- **User app** — customers who browse, chat with, send gifts to, and call Partners (coin wallet).
-- **Partner app** — the people who get called. They verify their identity, go online/offline, chat, accept/decline calls, and track fixed daily pay + gift bonus (settled in person, no in-app withdrawal).
+- **User app** — customers who browse, chat with, send gifts to, and call Partners (diamond wallet).
+- **Partner app** — the people who get called. They verify their identity, go online/offline, chat, accept/decline calls, and earn fixed daily pay + gift bonus into a wallet they can withdraw from.
 
 ## Tech stack
 
@@ -33,6 +33,7 @@ Requires a running MongoDB instance (default: `mongodb://localhost:27017/mitra_c
 | `JWT_SECRET`       | Secret used to sign JWTs                              | —                                              |
 | `JWT_EXPIRES_IN`    | JWT expiry                                            | `30d`                                         |
 | `ADMIN_API_KEY`     | Shared key required in `x-admin-key` for admin routes | —                                              |
+| `PAYOUT_ENCRYPTION_KEY` | 64-char hex (32 bytes), encrypts partner bank account number + PAN at rest | — |
 
 ## Scripts
 
@@ -48,7 +49,7 @@ Requires a running MongoDB instance (default: `mongodb://localhost:27017/mitra_c
 Once the server is running, there are two separate interactive Swagger pages — one per client app:
 
 ```
-http://localhost:5000/user/api-docs     # auth, discover, chats, coins, calls
+http://localhost:5000/user/api-docs     # auth, discover, chats, diamonds, calls
 http://localhost:5000/partner/api-docs  # partner auth/profile/verification/availability/chats/calls/earnings + admin
 ```
 
@@ -63,26 +64,189 @@ All routes are prefixed with `/api`.
 - **Users** — `GET/PATCH /users/me`, `GET /users/:id`
 - **Discover** — `GET /discover` (approved partners), `POST /discover/:partnerId/favorite`, `POST /discover/:partnerId/say-hello`, `POST /discover/:partnerId/gift`
 - **Chats** — `GET /chats`, `GET/POST /chats/:conversationId/messages` (also pushed in real time over Socket.io)
-- **Coins** — `GET /coins/balance`, `GET /coins/packages`, `POST /coins/purchase`, `GET /coins/transactions`
+- **Diamonds** — `GET /diamonds/balance`, `GET /diamonds/packages`, `POST /diamonds/purchase`, `GET /diamonds/transactions`
 - **Calls** — `POST /calls/start`, `POST /calls/:callId/end`, `GET /calls/history`
 
 **Partner-facing** (`/api/partners/*`)
 - **Auth** — `POST /partners/auth/otp/request`, `POST /partners/auth/otp/verify`
 - **Profile** — `GET/PATCH /partners/me`, `POST /partners/verification` (multipart: `idType`, `idImage`, `selfieImage`), `POST /partners/availability`
 - **Earnings** — `GET /partners/dashboard` (today's numbers), `GET /partners/payout?date=YYYY-MM-DD`, `GET /partners/gifts`
+- **Wallet & withdrawals** — `GET /partners/wallet`, `GET /partners/wallet/transactions`, `GET/PUT /partners/payout-account`, `POST/GET /partners/withdrawals`
 - **Chats** — `GET /partners/chats`, `GET/POST /partners/chats/:conversationId/messages` (same conversations as the user side, mirrored for the partner's auth)
 - **Calls** — `POST /partners/calls/:callId/respond` (accept/decline), `POST /partners/calls/:callId/end`, `GET /partners/calls/history`
 
 **Admin** (`x-admin-key` header, no JWT)
 - `GET /admin/partners/pending`, `POST /admin/partners/:id/approve`, `POST /admin/partners/:id/reject`
+- **Withdrawals** — `GET /admin/withdrawals?status=`, `POST /admin/withdrawals/:id/mark-paid`, `POST /admin/withdrawals/:id/reject`
+- **Payout accounts** — `GET /admin/partners/:id/payout-account`, `POST /admin/partners/:id/payout-account/reveal|approve|reject`, `POST /admin/partners/:id/adjustment`
+
+## New endpoints — request & response reference
+
+Added on the `partner-withdrawals` branch. Money fields are in **paise** (₹1 = 100 paise) unless stated otherwise. Partner endpoints need the partner JWT (`Authorization: Bearer <token>`); admin endpoints need the `x-admin-key` header instead.
+
+### Partner wallet & payout account
+
+#### `GET /partners/wallet`
+Wallet summary. `canWithdraw` is `false` when payout details aren't approved, a request is already waiting, or the balance is below the minimum (₹500) — `whyNot` says which.
+```json
+{ "availablePaise": 125000, "pendingPaise": 0, "earnedTodayPaise": 5000, "canWithdraw": true, "whyNot": null }
+```
+
+#### `GET /partners/wallet/transactions?page=1&limit=20`
+Ledger history, newest first.
+```json
+{
+  "page": 1, "limit": 20,
+  "transactions": [
+    { "id": "...", "type": "gift_bonus", "amountPaise": 2500, "label": "Rose from Riya", "createdAt": "2026-01-01T10:00:00Z" },
+    { "id": "...", "type": "withdrawal", "amountPaise": -50000, "label": "Withdrawal", "createdAt": "2026-01-01T09:00:00Z" }
+  ]
+}
+```
+`type` is one of `gift_bonus`, `fixed_pay`, `call_pay`, `withdrawal`, `withdrawal_reversal`, `adjustment`.
+
+#### `GET /partners/payout-account`
+My saved payout details (masked), or `account: null` if never saved.
+```json
+{ "account": { "method": "upi", "maskedTo": "UPI ••••@okaxis", "accountHolder": null, "ifsc": null, "hasPan": false, "status": "pending", "rejectReason": null } }
+```
+
+#### `PUT /partners/payout-account`
+Any change resets `status` to `pending` for admin review. `method: "upi"` requires `upiId`; `method: "bank"` requires `accountHolder`, `accountNumber`, `ifsc`. `pan` is optional either way.
+```json
+// Request
+{ "method": "bank", "accountHolder": "Riya Sharma", "accountNumber": "123456789012", "ifsc": "HDFC0001234", "pan": "ABCDE1234F" }
+```
+```json
+// Response 200 (same shape as GET)
+{ "account": { "method": "bank", "maskedTo": "Bank ••••9012", "accountHolder": "Riya Sharma", "ifsc": "HDFC0001234", "hasPan": true, "status": "pending", "rejectReason": null } }
+```
+`400` if a required field for the chosen method is missing.
+
+#### `POST /partners/withdrawals`
+Ask to withdraw money. Fails (`400`) if payout details aren't approved, the amount is below ₹500 or above the available balance; `409` if a request is already waiting.
+```json
+// Request
+{ "amountPaise": 50000 }
+```
+```json
+// Response 201
+{ "id": "...", "amountPaise": 50000, "status": "requested", "payTo": { "method": "bank", "maskedTo": "Bank ••••9012" }, "requestedAt": "2026-01-01T10:00:00Z" }
+```
+
+#### `GET /partners/withdrawals?page=1&limit=20`
+My past withdrawal requests.
+```json
+{
+  "page": 1, "limit": 20,
+  "requests": [
+    { "id": "...", "amountPaise": 50000, "status": "paid", "payTo": { "method": "bank", "maskedTo": "Bank ••••9012" }, "utr": "UTR123456", "rejectReason": null, "requestedAt": "...", "processedAt": "..." }
+  ]
+}
+```
+`status` is one of `requested`, `paid`, `rejected`.
+
+### Partner auth
+
+#### `POST /partners/auth/logout`
+Ends the partner's online session if she's currently online (same effect as going offline), then the client discards its JWT. Requires partner JWT.
+```json
+{ "message": "Logged out" }
+```
+> `POST /partners/auth/guest` (instant guest login) was **removed** on this branch — partners must log in with phone or email OTP, or Google.
+
+### Admin — withdrawals
+
+#### `GET /admin/withdrawals?status=requested`
+List withdrawal requests across all partners. Omit `status` to get every request.
+```json
+{
+  "requests": [
+    {
+      "id": "...", "partner": { "id": "...", "name": "Riya Sharma", "partnerCode": "P1023" },
+      "amountPaise": 50000, "payTo": { "method": "bank", "maskedTo": "Bank ••••9012" },
+      "status": "requested", "utr": null, "rejectReason": null,
+      "requestedAt": "...", "processedAt": null
+    }
+  ]
+}
+```
+
+#### `POST /admin/withdrawals/{id}/mark-paid`
+Mark a request paid after sending the money manually; requires the bank reference number (UTR) as proof, notifies the partner.
+```json
+// Request
+{ "utr": "UTR123456" }
+```
+```json
+// Response 200
+{ "id": "...", "status": "paid", "utr": "UTR123456" }
+```
+`400` if `utr` missing, `404` if not found, `409` if already processed.
+
+#### `POST /admin/withdrawals/{id}/reject`
+Rejects the request, writes the money back to her wallet (`withdrawal_reversal` ledger line), notifies the partner.
+```json
+// Request
+{ "reason": "Wrong bank details" }
+```
+```json
+// Response 200
+{ "id": "...", "status": "rejected", "rejectReason": "Wrong bank details" }
+```
+`400` if `reason` missing, `404` if not found, `409` if already processed.
+
+### Admin — payout accounts
+
+#### `GET /admin/partners/{id}/payout-account`
+Same masked shape as the partner's own `GET /partners/payout-account`, or `account: null`.
+
+#### `POST /admin/partners/{id}/payout-account/reveal`
+Shows the full, decrypted account number and PAN. Logged to the activity log.
+```json
+{ "method": "bank", "upiId": null, "accountHolder": "Riya Sharma", "accountNumber": "123456789012", "ifsc": "HDFC0001234", "pan": "ABCDE1234F" }
+```
+
+#### `POST /admin/partners/{id}/payout-account/approve`
+Approves her payout details so she can withdraw. No request body. Returns the masked account (same shape as GET), `status: "approved"`. `404` if she never saved one.
+
+#### `POST /admin/partners/{id}/payout-account/reject`
+```json
+// Request
+{ "reason": "Name does not match ID" }
+```
+Returns the masked account with `status: "rejected"` and `rejectReason` set. `400` if `reason` missing, `404` if never saved.
+
+#### `POST /admin/partners/{id}/adjustment`
+Correct a mistake in a partner's wallet balance by hand; writes a signed `adjustment` ledger line, never edits/deletes existing lines.
+```json
+// Request
+{ "amountPaise": -2000, "reason": "Reversing a duplicate gift credit" }
+```
+```json
+// Response 201
+{ "success": true }
+```
+`400` if `amountPaise` is zero/not a whole number, or `reason` missing.
+
+### Changed responses on existing endpoints (not new routes, but worth knowing)
+
+- **`GET /discover/{partnerId}/videos`** — now returns `flag: "real" | "video"`. `"real"` means the partner is VIP, online and not already on a call — the app should start a real Agora video call (`video` is `null`) instead of playing anything. `"video"` (every other case) behaves as before: next unwatched Google Drive video URL, or `null` once exhausted.
+  ```json
+  { "_id": "...", "flag": "real", "video": null }
+  { "_id": "...", "flag": "video", "video": { "url": "https://drive.google.com/..." } }
+  ```
+- **`GET /partners/payout`** — now also returns `availablePaise` and `pendingPaise` (current wallet balance) alongside the existing daily `fixedPay` / `giftBonus` / `totalPayout` figures.
+- **`POST /diamonds/purchase`** — purchasing a package with `vipUnlock` (`super_pack`, `mega_pack`, `ultimate_pack`) now permanently sets the user's `isVipUnlock` to `true`.
 
 ## How the pieces fit together
 
 - A **User** calls/chats/gifts a **Partner** — they're different Mongo collections with separate JWTs (`role: "user"` vs `role: "partner"` in the token), so a user's token can't hit partner-only routes and vice versa.
 - A **Partner** only shows up in Discover once `verificationStatus` is `approved` (submit via `/partners/verification`, approve via the admin endpoints — there's no admin UI yet, just these endpoints).
-- Going online (`POST /partners/availability`) the first time in a calendar day creates an `Attendance` row with a fixed daily pay amount (₹500, see `PARTNER_FIXED_DAILY_PAY` in `src/config/gifts.ts`).
-- **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Billing (20 coins/minute from the user's wallet) only happens for time between accept and end.
-- **Gifts** (`src/config/gifts.ts`) are spent from the user's coin wallet; 50% of the coin cost is credited to the partner's gift-bonus ledger (`PartnerTransaction`), which only ever grows — there's no partner-side spend/withdraw, matching "settled in person" from the UI.
+- Going online (`POST /partners/availability`) the first time in a calendar day creates an `Attendance` row. The ₹500 fixed daily pay (`PARTNER_FIXED_DAILY_PAY` in `src/config/gifts.ts`) is only credited once she's been online at least `MIN_ONLINE_SECONDS_FOR_FIXED_PAY` (`src/config/wallet.ts`, 4 hours by default) that day — checked on disconnect and every heartbeat tick (`src/shared/services/wallet.service.ts` `awardFixedPayIfEligible`).
+- **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Billing (20 diamonds/minute from the user's wallet) only happens for time between accept and end.
+- **Gifts** (`src/config/gifts.ts`) are spent from the user's diamond wallet; 50% of the diamond cost is credited to the partner's gift-bonus ledger (`PartnerTransaction`).
+- **Wallet** (`src/shared/services/wallet.service.ts`): `PartnerTransaction` is an append-only ledger (gift bonus, fixed pay, withdrawal, withdrawal reversal, admin adjustment) — the balance is always the sum of its lines, nothing is ever edited or deleted. Money earned today becomes withdrawable the next day (IST). A partner requests a payout once her `PayoutAccount` (UPI or bank, bank number/PAN encrypted — `src/common/utils/encryption.ts`) is admin-approved; the Super admin pays by hand and marks the `WithdrawalRequest` paid with a bank reference number (UTR), or rejects it (money goes back to her wallet). Every admin money action is written to `AdminActivityLog`.
 - Partner KPIs/payout are computed on the fly from `CallLog` + `PartnerTransaction` + `Attendance` for a given day, not stored as a running total.
 
 ## Real-time events (Socket.io)
@@ -117,7 +281,7 @@ Partner ID + selfie images are uploaded via `POST /partners/verification` (multi
 
 ```
 src/
-  config/       # DB connection, coin packages, gifts catalog, multer upload config
+  config/       # DB connection, diamond packages, gifts catalog, multer upload config
   controllers/  # Route handlers
   middleware/   # Auth guard (user/partner/admin), error handling
   models/       # Mongoose schemas

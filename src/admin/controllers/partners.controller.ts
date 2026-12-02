@@ -97,7 +97,6 @@ export async function createPartner(req: Request, res: Response) {
   let partner;
   try {
     partner = await Partner.create({
-      isGuest: false,
       name,
       phone,
       email: email ? email.toLowerCase() : undefined,

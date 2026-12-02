@@ -11,6 +11,8 @@ export interface IUser extends Document {
   avatarUrl?: string;
   imageUrl?: string;
   diamondBalance: number;
+  // True once the user has purchased a VIP-unlocking diamond package (config/diamondPackages.ts). Never reverts to false.
+  isVipUnlock: boolean;
   favorites: Types.ObjectId[];
   createdAt: Date;
 }
@@ -26,6 +28,7 @@ const userSchema = new Schema<IUser>(
     avatarUrl: { type: String },
     imageUrl: { type: String },
     diamondBalance: { type: Number, required: true, default: 100 },
+    isVipUnlock: { type: Boolean, required: true, default: false },
     favorites: [{ type: Schema.Types.ObjectId, ref: "Partner", default: [] }],
   },
   { timestamps: { createdAt: true, updatedAt: false } }

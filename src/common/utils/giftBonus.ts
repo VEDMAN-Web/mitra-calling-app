@@ -13,8 +13,8 @@ export function inrForGiftDiamonds(giftDiamonds: number): number {
 }
 
 // Rupees for one bonus record. Old records have no amountInr, so it is derived from the bonus diamonds.
-export function bonusInrOf(tx: { amountInr?: number | null; amountDiamonds: number }): number {
-  return tx.amountInr ?? inrForGiftDiamonds(tx.amountDiamonds * LEGACY_GIFT_VALUE_PER_BONUS_DIAMOND);
+export function bonusInrOf(tx: { amountInr?: number | null; amountDiamonds?: number }): number {
+  return tx.amountInr ?? inrForGiftDiamonds((tx.amountDiamonds ?? 0) * LEGACY_GIFT_VALUE_PER_BONUS_DIAMOND);
 }
 
 // Same rule as bonusInrOf, for use inside MongoDB aggregations.

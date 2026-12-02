@@ -3,12 +3,14 @@ import { Types } from "mongoose";
 import { User } from "../../models/User";
 import { Partner } from "../../models/Partner";
 import { PartnerVideoView } from "../../models/PartnerVideoView";
+import { CallLog, CallStatus } from "../../models/CallLog";
 import { getOrCreateConversation, postMessage } from "../../shared/services/chat.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
 import { HttpError } from "../../common/utils/HttpError";
 import { isBlocked } from "../../shared/services/block.service";
 
 const DEFAULT_GREETING = "Hey! Nice to meet you 😊";
+const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 
 function toAbsoluteUrl(baseUrl: string, path?: string): string | undefined {
   return path ? `${baseUrl}${path}` : undefined;
@@ -113,15 +115,22 @@ export async function getPartnerVideos(req: Request, res: Response) {
   const partnerId = String(req.params.partnerId);
   if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Invalid partner id");
 
-  const partner = await Partner.findById(partnerId).select("videos");
+  const partner = await Partner.findById(partnerId).select("videos isVip isOnline");
   if (!partner) throw new HttpError(404, "Partner not found");
+
+  if (partner.isVip && partner.isOnline) {
+    const isBusy = await CallLog.exists({ partnerId, status: { $in: ACTIVE_CALL_STATUSES } });
+    if (!isBusy) {
+      return res.json({ _id: partner._id, flag: "real", video: null });
+    }
+  }
 
   const view = await PartnerVideoView.findOne({ userId: req.userId, partnerId }).select("watchedUrls");
   const watched = new Set(view?.watchedUrls || []);
 
   const url = (partner.videos || []).find((v) => !watched.has(v));
 
-  res.json({ _id: partner._id, video: url ? { url } : null });
+  res.json({ _id: partner._id, flag: "video", video: url ? { url } : null });
 }
 
 export async function markPartnerVideoWatched(req: Request, res: Response) {
