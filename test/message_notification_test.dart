@@ -101,17 +101,17 @@ void main() {
     async.flushMicrotasks();
   }
 
-  test('one notification every 10 s, from an Exclusive partner, with one '
+  test('one notification every 60 s, from an Exclusive partner, with one '
       'of the Hindi messages; start is idempotent', () {
     run((async) {
       bloc.add(const MessageNotificationsStarted()); // no 2nd timer
       async.flushMicrotasks();
-      tick(async, 9);
+      tick(async, 59);
       expect(shown, isEmpty);
       tick(async, 1);
       expect(shown, hasLength(1));
-      tick(async, 10);
-      tick(async, 10);
+      tick(async, 60);
+      tick(async, 60);
       expect(shown, hasLength(3));
       for (final s in shown) {
         expect(s.partner!.isVip, isFalse);
@@ -124,7 +124,7 @@ void main() {
   test('partner and message never repeat back to back', () {
     run((async) {
       for (var i = 0; i < 12; i++) {
-        tick(async, 10);
+        tick(async, 60);
       }
       expect(shown, hasLength(12));
       for (var i = 1; i < shown.length; i++) {
@@ -135,21 +135,21 @@ void main() {
     });
   });
 
-  test('no notification during a call; a fresh 10 s once it ends', () {
+  test('no notification during a call; a fresh 60 s once it ends', () {
     run((async) {
       tick(async, 5);
       call(async, true); // a call rings
       tick(async, 20);
       expect(shown, isEmpty);
-      call(async, false); // call over: 10 s from now
-      tick(async, 9);
+      call(async, false); // call over: 60 s from now
+      tick(async, 59);
       expect(shown, isEmpty);
       tick(async, 1);
       expect(shown, hasLength(1));
       // Repeated "no call" changes never add a second timer.
       call(async, false);
       call(async, false);
-      tick(async, 10);
+      tick(async, 60);
       expect(shown, hasLength(2));
     });
   });
@@ -157,12 +157,12 @@ void main() {
   test('due while a call is on (no change seen yet): skipped', () {
     run((async) {
       callOn = true;
-      tick(async, 10);
+      tick(async, 60);
       expect(shown, isEmpty);
       tick(async, 20);
       expect(shown, isEmpty);
       call(async, false);
-      tick(async, 10);
+      tick(async, 60);
       expect(shown, hasLength(1));
     });
   });
@@ -170,10 +170,10 @@ void main() {
   test('no Exclusive partner loaded yet: nothing, tried again later', () {
     run((async) {
       list = const [ProfileModel(id: 'v', name: 'Vip', isVip: true)];
-      tick(async, 10);
+      tick(async, 60);
       expect(shown, isEmpty);
       list = partners;
-      tick(async, 10);
+      tick(async, 60);
       expect(shown, hasLength(1));
     });
   });
@@ -196,14 +196,14 @@ void main() {
       });
     });
 
-    test('backgrounded: the next messages, 10 s apart, go to the device '
+    test('backgrounded: the next messages, 60 s apart, go to the device '
         'scheduler; no in-app notice meanwhile', () {
       run((async) {
         tick(async, 5);
         background(async);
         background(async); // repeated lifecycle event: one batch only
         expect(scheduler.batches, hasLength(1));
-        expect(scheduler.intervals.single, const Duration(seconds: 10));
+        expect(scheduler.intervals.single, const Duration(seconds: 60));
         final batch = scheduler.batches.single;
         expect(batch, hasLength(MessageNotificationBloc.backgroundBatch));
         for (var i = 0; i < batch.length; i++) {
@@ -214,13 +214,13 @@ void main() {
             expect(batch[i].message, isNot(batch[i - 1].message));
           }
         }
-        tick(async, 60);
+        tick(async, 180);
         expect(shown, isEmpty, reason: 'the in-app timer is stopped');
       });
     });
 
     test('resumed: pending background messages are cancelled and the '
-        'in-app 10 s start again', () {
+        'in-app 60 s start again', () {
       run((async) {
         background(async);
         final cancelsBefore = scheduler.cancels;
@@ -228,7 +228,7 @@ void main() {
         resume(async); // repeated: nothing more
         expect(scheduler.cancels, cancelsBefore + 1);
         expect(scheduler.pending, 0);
-        tick(async, 10);
+        tick(async, 60);
         expect(shown, hasLength(1));
       });
     });
@@ -287,9 +287,9 @@ void main() {
     test('each in-app message is sent once, with the same partner and '
         'text', () {
       run((async) {
-        tick(async, 10);
-        tick(async, 10);
-        tick(async, 10);
+        tick(async, 60);
+        tick(async, 60);
+        tick(async, 60);
         expect(shown, hasLength(3));
         expect(chats.sent, [for (final s in shown) (s.partner!.id, s.message)]);
       });
@@ -301,7 +301,7 @@ void main() {
         tick(async, 30);
         call(async, false);
         list = const [];
-        tick(async, 10);
+        tick(async, 60);
         expect(chats.sent, isEmpty);
       });
     });
@@ -309,8 +309,8 @@ void main() {
     test('API errors do not stop the messages', () {
       run((async) {
         chats.fails = true;
-        tick(async, 10);
-        tick(async, 10);
+        tick(async, 60);
+        tick(async, 60);
         expect(shown, hasLength(2));
         expect(chats.sent, hasLength(2));
       });
@@ -321,7 +321,7 @@ void main() {
       run((async) {
         background(async);
         final batch = scheduler.batches.single;
-        tick(async, 35); // the device showed 3 (10 s, 20 s, 30 s)
+        tick(async, 185); // the device showed 3 (60 s, 120 s, 180 s)
         expect(chats.sent, isEmpty, reason: 'the app is not running');
         resume(async);
         expect(chats.sent, [
@@ -336,7 +336,7 @@ void main() {
       run((async) {
         background(async);
         final batch = scheduler.batches.single;
-        tick(async, 12);
+        tick(async, 65);
         call(async, true);
         expect(chats.sent, [(batch[0].partner.id, batch[0].message)]);
       });

@@ -4,10 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
+import '../../../core/constants/app_strings.dart';
 import '../../../core/media/ringtone_service.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/notifications/message_notification_service.dart';
+import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../data/repositories/call_limit_repository.dart';
 import '../../../data/repositories/chat_repository.dart';
@@ -16,6 +19,7 @@ import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/profile_repository.dart';
+import '../../../data/repositories/real_call_repository.dart';
 import '../../chats/bloc/chats_bloc.dart';
 import '../../chats/view/chats_screen.dart';
 import '../../discover/bloc/discover_bloc.dart';
@@ -31,6 +35,8 @@ import '../../video_call/view/video_call_screen.dart';
 import '../../permissions/view/permissions_sheet.dart';
 import '../../profile/bloc/profile_bloc.dart';
 import '../../profile/view/profile_screen.dart';
+import '../../real_call/bloc/real_call_bloc.dart';
+import '../../real_call/view/real_call_screen.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../../wallet/view/wallet_screen.dart';
 import '../bloc/home_bloc.dart';
@@ -48,18 +54,26 @@ class HomeScreen extends StatelessWidget {
     // incoming one is provided below the Discover one, so the Discover bloc
     // reaches it through this variable.
     IncomingCallBloc? incomingCalls;
+    // The profile bloc (VIP status from /users/me) is provided below the
+    // Discover call bloc, which reaches it the same way.
+    ProfileBloc? profile;
     return MultiBlocProvider(
       providers: [
         BlocProvider(create: (_) => HomeBloc()),
         BlocProvider(
-          create: (ctx) =>
-              DiscoverBloc(repository: ctx.read<DiscoverRepository>())
-                ..add(const DiscoverLoaded()),
+          create: (ctx) => DiscoverBloc(
+            repository: ctx.read<DiscoverRepository>(),
+            statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
+            reconnected: ctx.read<DiscoverRepository>().reconnected,
+          )..add(const DiscoverLoaded()),
         ),
         // VIP tab list; loads when the VIP tab is first opened.
         BlocProvider(
-          create: (ctx) =>
-              VipDiscoverBloc(repository: ctx.read<DiscoverRepository>()),
+          create: (ctx) => VipDiscoverBloc(
+            repository: ctx.read<DiscoverRepository>(),
+            statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
+            reconnected: ctx.read<DiscoverRepository>().reconnected,
+          ),
         ),
         BlocProvider(
           create: (ctx) =>
@@ -72,6 +86,16 @@ class HomeScreen extends StatelessWidget {
             repository: ctx.read<DiscoverRepository>(),
             freeCall: ctx.read<FreeCallRepository>(),
             isOtherCallActive: () => incomingCalls?.state.isCallActive ?? false,
+            // A VIP partner can only be called once /users/me said so.
+            isVipUnlocked: () => profile?.state.vipAccess == VipAccess.unlocked,
+          ),
+        ),
+        // Real (Agora) video calls, started when the videos API says `real`.
+        BlocProvider(
+          create: (ctx) => RealCallBloc(
+            repository: ctx.read<RealCallRepository>(),
+            engine: ctx.read<RealCallEngine>(),
+            permissions: PermissionService(),
           ),
         ),
         // Diamond balance and packs of the Coins tab, shared with the
@@ -84,9 +108,12 @@ class HomeScreen extends StatelessWidget {
                 ..add(const DiamondPackagesRequested()),
         ),
         BlocProvider(
-          create: (ctx) =>
-              ProfileBloc(repository: ctx.read<ProfileRepository>())
-                ..add(const ProfileLoaded()),
+          create: (ctx) {
+            final bloc = ProfileBloc(repository: ctx.read<ProfileRepository>())
+              ..add(const ProfileLoaded());
+            profile = bloc;
+            return bloc;
+          },
         ),
         BlocProvider(
           create: (ctx) {
@@ -151,6 +178,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   /// The video-call screen of a call started from a Discover card.
   Route<void>? _discoverCallRoute;
+
+  /// The real (Agora) call screen.
+  Route<void>? _realCallRoute;
 
   /// The Diamond Purchase dialog shown after a call is open (never twice).
   bool _purchaseAfterCallOpen = false;
@@ -245,6 +275,39 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     navigator.push(route);
   }
 
+  /// Shows / removes the real-call screen with the call; when the call is
+  /// over Discover calls are allowed again.
+  void _onRealCallChanged(BuildContext context, RealCallState state) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final old = _realCallRoute;
+    if (state.profile == null) {
+      if (old != null) {
+        if (old.isActive) navigator.removeRoute(old);
+        _realCallRoute = null;
+      }
+      context.read<DiscoverVideoCallBloc>().add(
+        const DiscoverRealCallFinished(),
+      );
+      return;
+    }
+    if (old != null && old.isActive) return;
+    final bloc = context.read<RealCallBloc>();
+    final engine = context.read<RealCallEngine>();
+    final route = PageRouteBuilder<void>(
+      opaque: true,
+      transitionDuration: const Duration(milliseconds: 350),
+      reverseTransitionDuration: const Duration(milliseconds: 200),
+      pageBuilder: (_, _, _) => BlocProvider.value(
+        value: bloc,
+        child: RealCallScreen(engine: engine),
+      ),
+      transitionsBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+    );
+    _realCallRoute = route;
+    navigator.push(route);
+  }
+
   Future<void> _showRanOutDialog(BuildContext context) async {
     if (_ranOutDialogOpen) return;
     _ranOutDialogOpen = true;
@@ -314,10 +377,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       // Let the dialog finish closing so the two never overlap.
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (!mounted) return;
-      // Closed or bought (Continue): the VIP access dialog follows.
-      await showVipAccessDialog(context);
-      if (!mounted) return;
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      // Closed or bought (Continue): the VIP access dialog follows, unless
+      // /users/me says VIP is already unlocked.
+      if (!await _vipAlreadyUnlocked()) {
+        if (!mounted) return;
+        await showVipAccessDialog(context);
+        if (!mounted) return;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
       if (!mounted) return;
     }
     if (!context.read<PermissionRepository>().isFlowCompleted) {
@@ -333,6 +400,20 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         const MessageNotificationsStarted(),
       );
     }
+  }
+
+  /// Whether `GET /api/users/me` says `isVipUnlock`. Waits briefly for the
+  /// answer if it is still loading; no answer (error, slow) counts as locked
+  /// so the existing flow runs.
+  Future<bool> _vipAlreadyUnlocked() async {
+    final profile = context.read<ProfileBloc>();
+    var state = profile.state;
+    if (state.status == ProfileStatus.loading) {
+      state = await profile.stream
+          .firstWhere((s) => s.status != ProfileStatus.loading)
+          .timeout(const Duration(seconds: 3), onTimeout: () => profile.state);
+    }
+    return state.vipAccess == VipAccess.unlocked;
   }
 
   /// Tells the message notifications whether a call is on; a call starting
@@ -412,7 +493,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _homeActions.detach(this);
-    for (final route in [_callRoute, _discoverCallRoute]) {
+    for (final route in [_callRoute, _discoverCallRoute, _realCallRoute]) {
       if (route != null && route.isActive) {
         // Home is going away: do not leave a call screen behind.
         route.navigator?.removeRoute(route);
@@ -508,6 +589,58 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, state) => context.read<IncomingCallBloc>().add(
             IncomingCallOtherCallChanged(active: state.isCallActive),
           ),
+        ),
+        // The videos API said `real`: start the real (Agora) call.
+        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
+          listenWhen: (a, b) => a.realCall != b.realCall && b.realCall != null,
+          listener: (context, state) => context.read<RealCallBloc>().add(
+            RealCallRequested(state.realCall!),
+          ),
+        ),
+        // Real call: its screen on / off.
+        BlocListener<RealCallBloc, RealCallState>(
+          listenWhen: (a, b) => a.profile != b.profile,
+          listener: _onRealCallChanged,
+        ),
+        // Real call over (declined, no answer, ended, failed): say how, and
+        // refresh the diamond balance (the server billed the call).
+        BlocListener<RealCallBloc, RealCallState>(
+          listenWhen: (a, b) => b.endNotice != a.endNotice,
+          listener: (context, state) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(state.endMessage ?? ''),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            context.read<DiamondBloc>().add(const DiamondBalanceRequested());
+          },
+        ),
+        // A diamond purchase went through (a VIP pack unlocks VIP on the
+        // server): read /users/me again, quietly.
+        BlocListener<DiamondBloc, DiamondState>(
+          listenWhen: (a, b) =>
+              b.notice != null && b.notice != a.notice && !b.notice!.isError,
+          listener: (context, _) => context.read<ProfileBloc>().add(
+            const ProfileLoaded(silent: true),
+          ),
+        ),
+        // A VIP partner was tapped while VIP is locked (any screen).
+        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
+          listenWhen: (a, b) =>
+              b.vipLockedNotice != 0 && b.vipLockedNotice != a.vipLockedNotice,
+          listener: (context, _) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(AppStrings.vipLocked),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+          },
         ),
         // Discover video icon: call screen on / off.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(

@@ -11,6 +11,8 @@ class DiscoverVideoCallState extends Equatable {
     this.callLogNotice = 0,
     this.discoverRefreshNotice = 0,
     this.isFreeCall = false,
+    this.realCall,
+    this.vipLockedNotice = 0,
   });
 
   /// [videoCall] is the app's one free first call (no payment dialog
@@ -21,6 +23,11 @@ class DiscoverVideoCallState extends Equatable {
   /// New each time the Discover list should be refreshed (a video-icon tap
   /// found no video).
   final int discoverRefreshNotice;
+
+  /// The partner of a real (Agora) call: the videos API said `real`. The
+  /// call itself runs in the real-call bloc; this keeps every other call
+  /// (and the call icons) off meanwhile. Null when none.
+  final ProfileModel? realCall;
 
   /// The partner whose video call is on screen; null when none.
   final ProfileModel? videoCall;
@@ -38,6 +45,9 @@ class DiscoverVideoCallState extends Equatable {
   /// New each time the "Diamonds Ran Out" dialog should open.
   final int accessNotice;
 
+  /// New each time a VIP partner was tapped while VIP is locked.
+  final int vipLockedNotice;
+
   /// New each time "The Host is Busy" dialog should open (no video).
   final int busyNotice;
 
@@ -47,7 +57,10 @@ class DiscoverVideoCallState extends Equatable {
   /// A Discover call is being checked, waiting in the "Diamonds Ran Out"
   /// dialog, or on screen: no other call may start meanwhile.
   bool get isCallActive =>
-      videoCall != null || pendingProfile != null || checkingProfile != null;
+      videoCall != null ||
+      pendingProfile != null ||
+      checkingProfile != null ||
+      realCall != null;
 
   DiscoverVideoCallState _copy({
     ProfileModel? videoCall,
@@ -63,6 +76,9 @@ class DiscoverVideoCallState extends Equatable {
     int? callLogNotice,
     int? discoverRefreshNotice,
     bool? isFreeCall,
+    ProfileModel? realCall,
+    bool clearRealCall = false,
+    int? vipLockedNotice,
   }) => DiscoverVideoCallState(
     videoCall: clearVideoCall ? null : videoCall ?? this.videoCall,
     pendingProfile: clearPending ? null : pendingProfile ?? this.pendingProfile,
@@ -75,6 +91,8 @@ class DiscoverVideoCallState extends Equatable {
     callLogNotice: callLogNotice ?? this.callLogNotice,
     discoverRefreshNotice: discoverRefreshNotice ?? this.discoverRefreshNotice,
     isFreeCall: isFreeCall ?? this.isFreeCall,
+    realCall: clearRealCall ? null : realCall ?? this.realCall,
+    vipLockedNotice: vipLockedNotice ?? this.vipLockedNotice,
   );
 
   @override
@@ -88,5 +106,7 @@ class DiscoverVideoCallState extends Equatable {
     callLogNotice,
     discoverRefreshNotice,
     isFreeCall,
+    realCall,
+    vipLockedNotice,
   ];
 }

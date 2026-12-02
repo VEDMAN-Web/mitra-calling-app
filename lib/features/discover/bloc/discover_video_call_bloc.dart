@@ -25,6 +25,10 @@ part 'discover_video_call_state.dart';
 ///   after [callDuration] or on End, and the outcome goes to the call-log
 ///   API like an incoming call's.
 ///
+/// When the API answers `flag: "real"` (a VIP partner who is online and
+/// free) the state's `realCall` is set instead and the real-call bloc takes
+/// over (no free-call / diamonds dialogs: the server bills real calls).
+///
 /// The automatic incoming calls have their own bloc and are not affected.
 class DiscoverVideoCallBloc
     extends Bloc<DiscoverVideoCallEvent, DiscoverVideoCallState> {
@@ -33,7 +37,9 @@ class DiscoverVideoCallBloc
     required FreeCallRepository freeCall,
     this.callDuration = const Duration(seconds: 30),
     bool Function()? isOtherCallActive,
+    bool Function()? isVipUnlocked,
   }) : _isOtherCallActive = isOtherCallActive,
+       _isVipUnlocked = isVipUnlocked,
        _repository = repository,
        _freeCall = freeCall,
        super(const DiscoverVideoCallState()) {
@@ -43,6 +49,9 @@ class DiscoverVideoCallBloc
     on<DiscoverVideoCallEnded>((_, emit) => _finish(emit));
     on<_DiscoverVideoCallTimedOut>((_, emit) => _finish(emit));
     on<DiscoverVideoCallDurationShown>(_onDurationShown);
+    on<DiscoverRealCallFinished>(
+      (_, emit) => emit(state._copy(clearRealCall: true)),
+    );
     on<_DiscoverVideoCallLogged>(
       (_, emit) => emit(state._copy(callLogNotice: ++_callLogNoticeId)),
     );
@@ -57,6 +66,11 @@ class DiscoverVideoCallBloc
   /// Whether an incoming call is ringing, on screen or waiting in its
   /// dialog: a tap meanwhile starts nothing.
   final bool Function()? _isOtherCallActive;
+
+  /// Whether `/users/me` confirmed VIP access. Null (tests): no check.
+  final bool Function()? _isVipUnlocked;
+
+  int _vipLockedNoticeId = 0;
 
   int _accessNoticeId = 0;
   int _busyNoticeId = 0;
@@ -74,12 +88,19 @@ class DiscoverVideoCallBloc
     // A call is on, the dialog is waiting, or a tap is being checked:
     // ignore (double taps, or another card tapped meanwhile).
     if (state.videoCall != null ||
+        state.realCall != null ||
         state.pendingProfile != null ||
         state.checkingProfile != null ||
         (_isOtherCallActive?.call() ?? false)) {
       return;
     }
     final profile = event.profile;
+    // A VIP partner cannot be called (from any screen) until the latest
+    // /users/me answer says VIP is unlocked.
+    if (profile.isVip && !(_isVipUnlocked?.call() ?? true)) {
+      emit(state._copy(vipLockedNotice: ++_vipLockedNoticeId));
+      return;
+    }
     // Set before the request, so taps arriving meanwhile see it.
     emit(state._copy(checkingProfile: profile));
     PartnerVideosResponse? videos;
@@ -90,6 +111,17 @@ class DiscoverVideoCallBloc
       videos = null;
     }
     if (emit.isDone) return;
+    // The three answers of the videos API:
+    //  - flag `real`, no video: a real (Agora) call, started by Home;
+    //  - flag `video` with a URL: the video call below (unchanged);
+    //  - flag `video` without a URL (or a failed request): Host Busy.
+    if (videos != null &&
+        videos.isRealCall &&
+        (videos.id.isEmpty || videos.id == profile.id)) {
+      debugPrint('[CALL CHECK] outgoing partner=${profile.id} -> real call');
+      emit(state._copy(clearChecking: true, realCall: profile));
+      return;
+    }
     if (videos == null || !_hasPlayableVideo(videos, profile.id)) {
       // "The Host is Busy", then a fresh Discover list.
       emit(

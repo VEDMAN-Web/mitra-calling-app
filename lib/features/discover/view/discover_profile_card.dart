@@ -9,9 +9,11 @@ import '../../../core/router/app_router.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/status_indicator.dart';
 import '../../../data/models/profile_model.dart';
+import '../../home/view/vip_access_dialog.dart';
 import '../bloc/discover_bloc.dart';
 import '../bloc/discover_video_call_bloc.dart';
 import 'discover_card_media.dart';
+import 'vip_locked_overlay.dart';
 
 /// Discover grid card: full-bleed photo / preview video with the name,
 /// online status and a video-call button over a dark bottom fade. The
@@ -23,6 +25,8 @@ class DiscoverProfileCard extends StatelessWidget {
     required this.index,
     this.vip = false,
     this.hero = true,
+    this.locked = false,
+    this.verifying = false,
   });
 
   final ProfileModel profile;
@@ -36,22 +40,37 @@ class DiscoverProfileCard extends StatelessWidget {
   /// Whether this card's photo is the Hero shared with Profile Details.
   final bool hero;
 
+  /// A VIP card while VIP access is locked: frosted glass with a lock. A tap
+  /// on it opens the "Get VIP Access" dialog (never Partner Details); the
+  /// heart and the call button on it do nothing.
+  final bool locked;
+
+  /// With [locked]: the VIP status is still being checked (a spinner in
+  /// the disc instead of the lock).
+  final bool verifying;
+
   static const double _radius = AppDimensions.radiusMd;
 
   @override
   Widget build(BuildContext context) {
     final accent = vip ? AppColors.gold : AppColors.pinkDeep;
     return PressableScale(
-      onTap: () async {
-        final bloc = context.read<DiscoverBloc>();
-        final updated = await Navigator.of(
-          context,
-        ).pushNamed<ProfileModel>(AppRoutes.profileDetails, arguments: profile);
-        // Keep the heart in sync if it was changed on the profile screen.
-        if (updated != null) {
-          bloc.add(FavoriteSynced(updated.id, updated.isFavorited));
-        }
-      },
+      onTap: locked
+          // Locked: the existing VIP dialog. While the status is still being
+          // checked a tap does nothing (it may turn out to be unlocked).
+          ? (verifying ? null : () => _showVipDialog(context))
+          : () async {
+              final bloc = context.read<DiscoverBloc>();
+              final updated = await Navigator.of(context)
+                  .pushNamed<ProfileModel>(
+                    AppRoutes.profileDetails,
+                    arguments: profile,
+                  );
+              // Keep the heart in sync if it was changed on the profile screen.
+              if (updated != null) {
+                bloc.add(FavoriteSynced(updated.id, updated.isFavorited));
+              }
+            },
       child: Container(
         key: ValueKey('${vip ? 'vip' : 'exclusive'}-card-${profile.id}'),
         decoration: BoxDecoration(
@@ -105,11 +124,19 @@ class DiscoverProfileCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (locked) VipLockedOverlay(verifying: verifying),
           ],
         ),
       ),
     );
   }
+}
+
+/// The VIP dialog for a tap on a locked card. Nothing is opened when another
+/// route (e.g. the dialog itself) is already on top of this screen.
+Future<void> _showVipDialog(BuildContext context) async {
+  if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+  await showVipAccessDialog(context);
 }
 
 class _FavoriteButton extends StatelessWidget {

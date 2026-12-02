@@ -24,6 +24,9 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
     on<MoreOptionsPressed>(
       (event, emit) => emit(state.copyWith(status: LoginStatus.moreOptions)),
     );
+    on<MoreOptionsHandled>(
+      (event, emit) => emit(state.copyWith(status: LoginStatus.initial)),
+    );
   }
 
   final AuthRepository _authRepository;

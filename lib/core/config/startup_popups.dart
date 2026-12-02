@@ -12,7 +12,7 @@ class StartupPopups {
   final bool showPurchaseDialog;
   final bool incomingCalls;
 
-  /// The fake "new message" notifications every 10 s while Home is open.
+  /// The fake "new message" notifications every 60 s while Home is open.
   final bool messageNotifications;
 
   /// Play the video on the Profile Details screen (tests switch it off).

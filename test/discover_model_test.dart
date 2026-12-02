@@ -88,7 +88,7 @@ void main() {
         'name': 'A',
         'avatarUrl': '/uploads/partners/x.jpg',
       });
-      expect(p.imageUrl, '${ApiConfig.baseUrl}/uploads/partners/x.jpg');
+      expect(p.imageUrl, ApiConfig.resolveUrl('/uploads/partners/x.jpg'));
     });
 
     test('keeps absolute URLs and falls back to selfieImageUrl', () {

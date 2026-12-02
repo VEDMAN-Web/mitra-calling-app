@@ -6,6 +6,8 @@ import '../../data/models/guest_user_model.dart';
 import '../../features/chat_details/view/chat_details_screen.dart';
 import '../../data/models/profile_model.dart';
 import '../../features/edit_profile/view/edit_profile_screen.dart';
+import '../../features/email_login/view/email_login_screen.dart';
+import '../../features/email_otp/view/email_otp_screen.dart';
 import '../../features/favorites/view/favorites_screen.dart';
 import '../../features/login/view/login_screen.dart';
 import '../../features/profile_details/view/profile_details_screen.dart';
@@ -16,6 +18,8 @@ class AppRoutes {
 
   static const String splash = '/';
   static const String login = '/login';
+  static const String emailLogin = '/email-login';
+  static const String emailOtp = '/email-otp';
   static const String home = '/home';
   static const String profileDetails = '/profile-details';
   static const String editProfile = '/edit-profile';
@@ -30,6 +34,17 @@ class AppRouter {
     switch (settings.name) {
       case AppRoutes.login:
         return _route<void>(settings, const LoginScreen());
+      case AppRoutes.emailLogin:
+        // Argument: whether the terms were already agreed on Login.
+        return _route<void>(
+          settings,
+          EmailLoginScreen(agreed: settings.arguments as bool? ?? false),
+        );
+      case AppRoutes.emailOtp:
+        return _route<void>(
+          settings,
+          EmailOtpScreen(args: settings.arguments! as EmailOtpArgs),
+        );
       case AppRoutes.home:
         return _route<void>(settings, const HomeScreen());
       case AppRoutes.profileDetails:

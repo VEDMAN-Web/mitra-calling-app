@@ -140,7 +140,7 @@ class ProfileModel extends Equatable {
   bool get hasCallPricing =>
       callMinutes != null && callDiamonds != null && callMinutes! > 0;
 
-  ProfileModel copyWith({bool? isFavorited}) => ProfileModel(
+  ProfileModel copyWith({bool? isFavorited, bool? isOnline}) => ProfileModel(
     id: id,
     name: name,
     age: age,
@@ -150,7 +150,7 @@ class ProfileModel extends Equatable {
     previewUrl: previewUrl,
     assets: assets,
     languages: languages,
-    isOnline: isOnline,
+    isOnline: isOnline ?? this.isOnline,
     isVip: isVip,
     isFavorited: isFavorited ?? this.isFavorited,
     callMinutes: callMinutes,

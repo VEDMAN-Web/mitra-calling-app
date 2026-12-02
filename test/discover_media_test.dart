@@ -73,7 +73,7 @@ void main() {
       final p = ProfileModel.fromJson({..._json(), 'selfieImageUrl': ''});
       expect(
         p.selfieUrl,
-        '${ApiConfig.baseUrl}/uploads/partners/dummy-girl-17.jpg',
+        ApiConfig.resolveUrl('/uploads/partners/dummy-girl-17.jpg'),
       );
     });
   });

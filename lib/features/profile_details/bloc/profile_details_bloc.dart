@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/favorite_toast.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -14,10 +17,62 @@ class ProfileDetailsBloc
   ProfileDetailsBloc({
     required ProfileModel profile,
     required DiscoverRepository repository,
+    Stream<PartnerStatusChange>? statusChanges,
+    Stream<void>? reconnected,
   }) : _repository = repository,
        super(ProfileDetailsState(profile: profile)) {
     on<ProfileDetailsRequested>(_onRequested);
     on<ProfileFavoriteToggled>(_onFavoriteToggled);
+    on<ProfileDetailsStatusChanged>(_onStatusChanged);
+    on<ProfileDetailsStatusResynced>(_onStatusResynced);
+    _subscriptions = [
+      ?statusChanges?.listen((c) {
+        if (c.partnerId == profile.id) {
+          add(ProfileDetailsStatusChanged(c.isOnline));
+        }
+      }),
+      ?reconnected?.listen((_) => add(const ProfileDetailsStatusResynced())),
+    ];
+  }
+
+  late final List<StreamSubscription<Object?>> _subscriptions;
+
+  /// `partner:status_changed` for this partner: the dot / pill updates live.
+  void _onStatusChanged(
+    ProfileDetailsStatusChanged event,
+    Emitter<ProfileDetailsState> emit,
+  ) {
+    if (state.profile.isOnline == event.isOnline) return;
+    emit(
+      state.copyWith(profile: state.profile.copyWith(isOnline: event.isOnline)),
+    );
+  }
+
+  /// Back online after a socket drop: nothing is replayed, so the status is
+  /// read again (only the status; the rest of the screen stays).
+  Future<void> _onStatusResynced(
+    ProfileDetailsStatusResynced event,
+    Emitter<ProfileDetailsState> emit,
+  ) async {
+    if (!state.isLoaded || _loading) return;
+    try {
+      final response = await _repository.getPartnerDetails(state.profile.id);
+      emit(
+        state.copyWith(
+          profile: state.profile.copyWith(isOnline: response.profile.isOnline),
+        ),
+      );
+    } catch (_) {
+      // The status stays as it was; live events keep it current.
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    return super.close();
   }
 
   final DiscoverRepository _repository;

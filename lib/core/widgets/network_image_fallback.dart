@@ -11,6 +11,7 @@ class NetworkImageFallback extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.placeholder,
     this.cacheWidth,
+    this.fallback,
   });
 
   final String? url;
@@ -22,10 +23,15 @@ class NetworkImageFallback extends StatelessWidget {
   /// Decode width in physical pixels; keeps big photos light in grids.
   final int? cacheWidth;
 
+  /// Shown when [url] is missing, or fails to load (defaults to the
+  /// person-silhouette avatar fallback; pass a different one where a photo
+  /// is not a profile picture, e.g. a chat image message).
+  final Widget? fallback;
+
   @override
   Widget build(BuildContext context) {
     final url = this.url;
-    if (url == null || url.isEmpty) return const _Fallback();
+    if (url == null || url.isEmpty) return fallback ?? const _Fallback();
 
     return Image.network(
       url,
@@ -42,7 +48,8 @@ class NetworkImageFallback extends StatelessWidget {
       },
       loadingBuilder: (context, child, progress) =>
           progress == null ? child : (placeholder ?? const _Placeholder()),
-      errorBuilder: (context, error, stackTrace) => const _Fallback(),
+      errorBuilder: (context, error, stackTrace) =>
+          fallback ?? const _Fallback(),
     );
   }
 }

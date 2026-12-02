@@ -42,6 +42,12 @@ class DiscoverVideoCallDurationShown extends DiscoverVideoCallEvent {
   List<Object?> get props => [seconds];
 }
 
+/// The real (Agora) call ended (or never started): Discover calls may start
+/// again.
+class DiscoverRealCallFinished extends DiscoverVideoCallEvent {
+  const DiscoverRealCallFinished();
+}
+
 class _DiscoverVideoCallTimedOut extends DiscoverVideoCallEvent {
   const _DiscoverVideoCallTimedOut();
 }

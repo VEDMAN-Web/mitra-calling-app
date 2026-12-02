@@ -48,6 +48,8 @@ class ProfileDetailsScreen extends StatelessWidget {
       create: (ctx) => ProfileDetailsBloc(
         profile: profile,
         repository: ctx.read<DiscoverRepository>(),
+        statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
+        reconnected: ctx.read<DiscoverRepository>().reconnected,
       )..add(const ProfileDetailsRequested()),
       child: const _ProfileDetailsView(),
     );

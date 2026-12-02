@@ -41,3 +41,14 @@ class ChatDetailsMessageSent extends ChatDetailsEvent {
   @override
   List<Object?> get props => [text];
 }
+
+/// Sends the image at [imagePath] to this conversation
+/// (`POST .../messages/image`).
+class ChatDetailsImageSent extends ChatDetailsEvent {
+  const ChatDetailsImageSent(this.imagePath);
+
+  final String imagePath;
+
+  @override
+  List<Object?> get props => [imagePath];
+}

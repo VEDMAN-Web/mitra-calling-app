@@ -2,6 +2,7 @@ import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
 import '../../core/network/token_manager.dart';
+import '../models/email_otp_models.dart';
 import '../models/guest_login_response.dart';
 
 class AuthRepository {
@@ -25,6 +26,44 @@ class AuthRepository {
       isGuest: session.user.isGuest,
     );
     return session;
+  }
+
+  /// `POST /api/auth/email/otp/request`: sends a login OTP to [email].
+  /// Throws `ApiException` (the server's message, e.g. "A valid email is
+  /// required", or a network error).
+  Future<EmailOtpSent> requestEmailOtp(String email) async {
+    final response = await _api.post(
+      ApiEndpoints.emailOtpRequest,
+      data: {'email': email},
+    );
+    return EmailOtpSent.fromJson(response.data);
+  }
+
+  /// `POST /api/auth/email/otp/resend`: a fresh OTP for [email] (the earlier
+  /// one stops working).
+  Future<EmailOtpSent> resendEmailOtp(String email) async {
+    final response = await _api.post(
+      ApiEndpoints.emailOtpResend,
+      data: {'email': email},
+    );
+    return EmailOtpSent.fromJson(response.data);
+  }
+
+  /// `POST /api/auth/email/otp/verify`: logs in with the OTP and saves the
+  /// session exactly like Quick Login (token, user id, guest flag).
+  /// Throws `ApiException` ("Invalid or expired OTP", network errors...).
+  Future<EmailLoginResponse> verifyEmailOtp(String email, String otp) async {
+    final response = await _api.post(
+      ApiEndpoints.emailOtpVerify,
+      data: {'email': email, 'otp': otp},
+    );
+    final login = EmailLoginResponse.fromJson(response.data);
+    await _tokenManager.saveSession(
+      token: login.token,
+      userId: login.user.id,
+      isGuest: login.user.isGuest,
+    );
+    return login;
   }
 
   /// A saved, unexpired login exists. An expired one is removed.

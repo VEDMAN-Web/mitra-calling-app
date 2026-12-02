@@ -1,6 +1,7 @@
 import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
+import '../../core/network/chat_socket_service.dart';
 import '../models/discover_response.dart';
 import '../models/favorites_response.dart';
 import '../models/partner_details_response.dart';
@@ -14,9 +15,24 @@ enum CallLogStatus { answer, reject }
 enum CallerRole { user, partner }
 
 class DiscoverRepository {
-  DiscoverRepository({required ApiService apiService}) : _api = apiService;
+  DiscoverRepository({
+    required ApiService apiService,
+    ChatSocketService? socket,
+  }) : _api = apiService,
+       _socket = socket;
 
   final ApiService _api;
+
+  /// The app's chat socket, for live partner status. Null (tests): none.
+  final ChatSocketService? _socket;
+
+  /// `partner:status_changed`: partners going online / offline, live.
+  Stream<PartnerStatusChange> get partnerStatusChanges =>
+      _socket?.partnerStatus ?? const Stream.empty();
+
+  /// The socket came back after a drop: status changes in between were
+  /// not replayed, so lists should be read again.
+  Stream<void> get reconnected => _socket?.reconnected ?? const Stream.empty();
 
   /// `GET /api/discover?limit=&isVip=`. [isVip] picks the VIP or the
   /// Exclusive list. The response has no page or cursor: the server decides

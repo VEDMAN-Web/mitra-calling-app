@@ -5,14 +5,21 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../video_call/view/call_limit_dialog.dart';
 
-/// "Get VIP Access" dialog, shown once at app start right after the Diamond
-/// Purchase dialog. Information only: "Access VIP Now" and × close it.
-Future<void> showVipAccessDialog(BuildContext context) {
-  return showDialog<void>(
+/// "Get VIP Access" dialog (at app start right after the Diamond Purchase
+/// dialog, and when a locked VIP card is tapped). × closes it; "Access VIP
+/// Now" closes it and opens the Diamond Purchase dialog. The returned future
+/// completes once that purchase dialog is closed too, so a flow that waits
+/// for this dialog (the startup popups) never overlaps it.
+Future<void> showVipAccessDialog(BuildContext context) async {
+  final openPurchase = await showDialog<bool>(
     context: context,
     builder: (_) => const _VipAccessDialog(),
   );
+  if (openPurchase == true && context.mounted) {
+    await showDiamondPurchaseDialog(context);
+  }
 }
 
 class _VipAccessDialog extends StatelessWidget {
@@ -111,7 +118,7 @@ class _VipAccessDialog extends StatelessWidget {
                       text: AppStrings.vipAccessDaysText,
                     ),
                     const SizedBox(height: AppDimensions.xl),
-                    _AccessButton(onTap: () => Navigator.of(context).pop()),
+                    _AccessButton(onTap: () => Navigator.of(context).pop(true)),
                   ],
                 ),
               ),

@@ -12,6 +12,7 @@ class ChatDetailsState extends Equatable {
     this.loadMoreFailed = false,
     this.errorMessage,
     this.isSending = false,
+    this.isSendingImage = false,
     this.sendError,
   });
 
@@ -32,6 +33,9 @@ class ChatDetailsState extends Equatable {
   /// A `message:send` is waiting for its ack.
   final bool isSending;
 
+  /// An image upload is running.
+  final bool isSendingImage;
+
   /// Why the last send failed (null after a successful one).
   final String? sendError;
 
@@ -49,6 +53,7 @@ class ChatDetailsState extends Equatable {
     String? errorMessage,
     bool clearError = false,
     bool? isSending,
+    bool? isSendingImage,
     String? sendError,
     bool clearSendError = false,
   }) => ChatDetailsState(
@@ -60,6 +65,7 @@ class ChatDetailsState extends Equatable {
     loadMoreFailed: loadMoreFailed ?? this.loadMoreFailed,
     errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
     isSending: isSending ?? this.isSending,
+    isSendingImage: isSendingImage ?? this.isSendingImage,
     sendError: clearSendError ? null : sendError ?? this.sendError,
   );
 
@@ -73,6 +79,7 @@ class ChatDetailsState extends Equatable {
     loadMoreFailed,
     errorMessage,
     isSending,
+    isSendingImage,
     sendError,
   ];
 }

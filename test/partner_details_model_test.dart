@@ -72,7 +72,7 @@ void main() {
       ],
     );
     expect(p.media.map((m) => m.url), [
-      '${ApiConfig.baseUrl}/uploads/a.jpg',
+      ApiConfig.resolveUrl('/uploads/a.jpg'),
       'https://h/b.jpg',
       'https://h/c.jpg',
       'https://h/d.jpg',

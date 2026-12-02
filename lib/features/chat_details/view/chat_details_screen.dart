@@ -6,15 +6,21 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/media/image_picker_service.dart';
 import '../../../core/widgets/avatar_image.dart';
 import '../../../core/widgets/coin_chip.dart';
+import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../core/widgets/status_indicator.dart';
 import '../../../data/models/chat_message.dart';
 import '../../../data/models/chat_preview.dart';
 import '../../../data/repositories/chat_repository.dart';
-import '../../wallet/bloc/wallet_bloc.dart';
+import '../../../data/repositories/diamond_repository.dart';
+import '../../../data/repositories/discover_repository.dart';
+import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/chat_details_bloc.dart';
+import '../bloc/chat_partner_status_bloc.dart';
 
 /// One conversation: messages from the API (paged, older ones load while
 /// scrolling up), the video-call rate and the message field. New messages
@@ -26,12 +32,32 @@ class ChatDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (ctx) => ChatDetailsBloc(
-        repository: ctx.read<ChatRepository>(),
-        conversationId: chat.id,
-        partnerId: chat.partnerId,
-      )..add(const ChatDetailsLoaded()),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (ctx) => ChatDetailsBloc(
+            repository: ctx.read<ChatRepository>(),
+            conversationId: chat.id,
+            partnerId: chat.partnerId,
+          )..add(const ChatDetailsLoaded()),
+        ),
+        // The header's diamond balance (this screen is opened above Home, so
+        // it reads the balance itself, like Discover does from Home).
+        BlocProvider(
+          create: (ctx) =>
+              DiamondBloc(repository: ctx.read<DiamondRepository>())
+                ..add(const DiamondBalanceRequested()),
+        ),
+        // The header's Online / Offline status of the partner.
+        BlocProvider(
+          create: (ctx) => ChatPartnerStatusBloc(
+            repository: ctx.read<DiscoverRepository>(),
+            partnerId: chat.partnerId,
+            statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
+            reconnected: ctx.read<DiscoverRepository>().reconnected,
+          )..add(const ChatPartnerStatusRequested()),
+        ),
+      ],
       child: _ChatDetailsView(chat: chat),
     );
   }
@@ -59,10 +85,7 @@ class _ChatDetailsView extends StatelessWidget {
       backgroundColor: AppColors.surface,
       body: Column(
         children: [
-          _Header(
-            chat: chat,
-            onMenu: () => _comingSoon(context, 'Options for'),
-          ),
+          _Header(chat: chat),
           Expanded(
             child: Stack(
               children: [
@@ -86,10 +109,9 @@ class _ChatDetailsView extends StatelessWidget {
 
 /// Purple bar: back, avatar with online dot, name, balance and menu.
 class _Header extends StatelessWidget {
-  const _Header({required this.chat, required this.onMenu});
+  const _Header({required this.chat});
 
   final ChatPreview chat;
-  final VoidCallback onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -126,50 +148,111 @@ class _Header extends StatelessWidget {
                           radius: 20,
                         ),
                       ),
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: AppColors.online,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2),
-                          ),
-                        ),
+                      BlocBuilder<
+                        ChatPartnerStatusBloc,
+                        ChatPartnerStatusState
+                      >(
+                        builder: (context, status) {
+                          final online = status.isOnline;
+                          if (online == null) return const SizedBox.shrink();
+                          return Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              key: const ValueKey('chat-status-dot'),
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: statusColor(online),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 2,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: AppDimensions.md),
                 Expanded(
-                  child: Text(
-                    chat.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.sectionTitle.copyWith(
-                      color: Colors.white,
-                      fontSize: 18,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        chat.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.sectionTitle.copyWith(
+                          color: Colors.white,
+                          fontSize: 18,
+                        ),
+                      ),
+                      const _PartnerStatusLine(),
+                    ],
                   ),
                 ),
                 const SizedBox(width: AppDimensions.sm),
-                BlocBuilder<WalletBloc, WalletState>(
+                // The diamond balance (the same number as Discover's chip).
+                BlocBuilder<DiamondBloc, DiamondState>(
                   buildWhen: (a, b) => a.balance != b.balance,
-                  builder: (context, state) => CoinChip(coins: state.balance),
-                ),
-                const SizedBox(width: AppDimensions.sm),
-                _RoundButton(
-                  key: const ValueKey('chat-menu'),
-                  icon: Icons.more_vert_rounded,
-                  onTap: onMenu,
+                  builder: (context, state) => CoinChip(
+                    key: const ValueKey('chat-diamonds'),
+                    coins: state.balance,
+                  ),
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "Online" (green dot) or "Offline" (grey dot) under the partner's name;
+/// nothing while the status is not known yet.
+class _PartnerStatusLine extends StatelessWidget {
+  const _PartnerStatusLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<ChatPartnerStatusBloc, ChatPartnerStatusState>(
+      builder: (context, state) {
+        final online = state.isOnline;
+        if (online == null) return const SizedBox.shrink();
+        return Row(
+          key: const ValueKey('chat-status'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: statusColor(online),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            // Shrinks (ellipsis) instead of overflowing on a narrow screen.
+            Flexible(
+              child: Text(
+                online ? AppStrings.online : AppStrings.offline,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.captionSmall.copyWith(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -341,6 +424,8 @@ class _MessageListState extends State<_MessageList> {
                   : Alignment.centerLeft,
               child: m.type == ChatMessageType.call
                   ? _CallChip(message: m)
+                  : m.type == ChatMessageType.image
+                  ? _ImageBubble(message: m)
                   : _TextBubble(message: m),
             ),
           );
@@ -533,6 +618,130 @@ class _TextBubble extends StatelessWidget {
   }
 }
 
+/// A sent / received photo message; tap to view it full screen.
+class _ImageBubble extends StatelessWidget {
+  const _ImageBubble({required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = message.fromMe;
+    const r = Radius.circular(18);
+    const tail = Radius.circular(4);
+    final radius = BorderRadius.only(
+      topLeft: r,
+      topRight: r,
+      bottomLeft: mine ? r : tail,
+      bottomRight: mine ? tail : r,
+    );
+    return GestureDetector(
+      key: ValueKey('chat-image-${message.id}'),
+      onTap: () => _openFullImage(context, message.imageUrl),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 220, maxHeight: 280),
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: NetworkImageFallback(
+              url: message.imageUrl,
+              fit: BoxFit.cover,
+              fallback: const _ChatImageUnavailable(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static void _openFullImage(BuildContext context, String? url) {
+    if (url == null || url.isEmpty) return;
+    Navigator.of(context, rootNavigator: true).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierColor: Colors.black,
+        pageBuilder: (_, _, _) => _FullImageView(url: url),
+      ),
+    );
+  }
+}
+
+/// Shown in place of the photo when it has no URL or fails to load.
+class _ChatImageUnavailable extends StatelessWidget {
+  const _ChatImageUnavailable({this.onDark = false});
+
+  /// Over the full-screen black viewer instead of the bubble's pink tint.
+  final bool onDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      key: const ValueKey('chat-image-unavailable'),
+      color: onDark ? Colors.transparent : AppColors.pinkTint,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.broken_image_rounded,
+              size: 32,
+              color: onDark
+                  ? Colors.white.withValues(alpha: 0.6)
+                  : AppColors.purpleBright.withValues(alpha: 0.45),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              AppStrings.chatImageUnavailable,
+              style: AppTypography.captionSmall.copyWith(
+                color: onDark ? Colors.white : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-screen, pinch-to-zoom view of a chat photo; tap or × closes it.
+class _FullImageView extends StatelessWidget {
+  const _FullImageView({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => Navigator.of(context).maybePop(),
+      child: SafeArea(
+        child: Stack(
+          children: [
+            Center(
+              child: InteractiveViewer(
+                child: NetworkImageFallback(
+                  url: url,
+                  fit: BoxFit.contain,
+                  fallback: const _ChatImageUnavailable(onDark: true),
+                ),
+              ),
+            ),
+            Positioned(
+              top: AppDimensions.sm,
+              right: AppDimensions.sm,
+              child: IconButton(
+                key: const ValueKey('chat-image-view-close'),
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Floating "💎 2,100 / Min" video-call rate.
 class _CallRatePill extends StatelessWidget {
   const _CallRatePill({required this.onTap});
@@ -602,6 +811,14 @@ class _ComposerState extends State<_Composer> {
     bloc.add(ChatDetailsMessageSent(text));
   }
 
+  Future<void> _attachImage() async {
+    final bloc = context.read<ChatDetailsBloc>();
+    if (bloc.state.isSending || bloc.state.isSendingImage) return;
+    final path = await context.read<ImagePickerService>().pickFromGallery();
+    if (!mounted || path == null) return;
+    bloc.add(ChatDetailsImageSent(path));
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -611,7 +828,10 @@ class _ComposerState extends State<_Composer> {
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<ChatDetailsBloc, ChatDetailsState>(
-      listenWhen: (a, b) => a.isSending && !b.isSending,
+      listenWhen: (a, b) =>
+          (a.isSending && !b.isSending) ||
+          (a.isSendingImage && !b.isSendingImage) ||
+          (b.sendError != null && a.sendError != b.sendError),
       listener: (context, state) {
         final sent = _pending;
         _pending = null;
@@ -632,8 +852,10 @@ class _ComposerState extends State<_Composer> {
             ),
           );
       },
-      buildWhen: (a, b) => a.isSending != b.isSending,
+      buildWhen: (a, b) =>
+          a.isSending != b.isSending || a.isSendingImage != b.isSendingImage,
       builder: (context, state) {
+        final busy = state.isSending || state.isSendingImage;
         return Container(
           decoration: BoxDecoration(
             color: AppColors.pinkTint,
@@ -654,6 +876,35 @@ class _ComposerState extends State<_Composer> {
               ),
               child: Row(
                 children: [
+                  PressableScale(
+                    key: const ValueKey('chat-attach-image'),
+                    onTap: busy ? null : _attachImage,
+                    child: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: state.isSendingImage
+                          ? const Padding(
+                              padding: EdgeInsets.all(13),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.purpleBright,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.image_rounded,
+                              key: ValueKey('chat-attach-image-icon'),
+                              size: 22,
+                              color: AppColors.purpleBright,
+                              semanticLabel: AppStrings.attachImage,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: AppDimensions.sm),
                   Expanded(
                     child: TextField(
                       key: const ValueKey('chat-input'),
@@ -704,7 +955,7 @@ class _ComposerState extends State<_Composer> {
                   const SizedBox(width: AppDimensions.sm),
                   PressableScale(
                     key: const ValueKey('chat-send'),
-                    onTap: state.isSending ? null : _send,
+                    onTap: busy ? null : _send,
                     child: Container(
                       width: 46,
                       height: 46,

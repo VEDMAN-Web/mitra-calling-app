@@ -31,9 +31,11 @@ class FavoritesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (ctx) =>
-          FavoritesBloc(repository: ctx.read<DiscoverRepository>())
-            ..add(const FavoritesLoaded()),
+      create: (ctx) => FavoritesBloc(
+        repository: ctx.read<DiscoverRepository>(),
+        statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
+        reconnected: ctx.read<DiscoverRepository>().reconnected,
+      )..add(const FavoritesLoaded()),
       child: const _FavoritesView(),
     );
   }

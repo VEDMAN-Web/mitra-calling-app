@@ -15,6 +15,7 @@ class GuestUserModel extends Equatable {
     this.age,
     this.avatarUrl,
     this.imageUrl,
+    this.isVipUnlock = false,
   });
 
   final String id;
@@ -33,6 +34,10 @@ class GuestUserModel extends Equatable {
 
   /// Uploaded profile picture (from the `image` upload).
   final String? imageUrl;
+
+  /// `isVipUnlock` of `GET /api/users/me`: the user may open VIP partners.
+  /// False (locked) when the server does not say.
+  final bool isVipUnlock;
 
   /// The picture to show: the uploaded one first, then the avatar URL, as a
   /// full URL. Null when the user has neither.
@@ -62,6 +67,7 @@ class GuestUserModel extends Equatable {
       age: _toInt(json['age']),
       avatarUrl: _str(json['avatarUrl']),
       imageUrl: _str(json['imageUrl']),
+      isVipUnlock: json['isVipUnlock'] == true,
     );
   }
 
@@ -76,6 +82,7 @@ class GuestUserModel extends Equatable {
     'age': age,
     'avatarUrl': avatarUrl,
     'imageUrl': imageUrl,
+    'isVipUnlock': isVipUnlock,
   };
 
   static String? _str(Object? v) {
@@ -98,5 +105,21 @@ class GuestUserModel extends Equatable {
     age,
     avatarUrl,
     imageUrl,
+    isVipUnlock,
   ];
+
+  /// This user with [isVipUnlock] replaced.
+  GuestUserModel withVipUnlock(bool value) => GuestUserModel(
+    id: id,
+    name: name,
+    isGuest: isGuest,
+    coinBalance: coinBalance,
+    favorites: favorites,
+    createdAt: createdAt,
+    version: version,
+    age: age,
+    avatarUrl: avatarUrl,
+    imageUrl: imageUrl,
+    isVipUnlock: value,
+  );
 }

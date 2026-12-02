@@ -1,3 +1,7 @@
+// The Agora plugin compiles against android-31 unless told otherwise, which
+// its newer AndroidX dependencies reject; it reads this value.
+extra.set("compileSdkVersion", 36)
+
 allprojects {
     repositories {
         google()

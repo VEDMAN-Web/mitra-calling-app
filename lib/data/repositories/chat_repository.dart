@@ -57,6 +57,33 @@ class ChatRepository {
     );
   }
 
+  /// `POST /api/chats/{conversationId}/messages/image` as multipart
+  /// (field `image`, ≤2MB, `image/*` only): sends a photo as this user to
+  /// an existing conversation. The server also broadcasts it as
+  /// `message:new`. Throws `ApiException` on failure (oversized, not an
+  /// image, not a participant, ...).
+  Future<ChatMessage> sendImageMessage({
+    required String conversationId,
+    required String imagePath,
+  }) async {
+    final form = FormData.fromMap({});
+    form.files.add(MapEntry('image', await MultipartFile.fromFile(imagePath)));
+    final response = await _api.post(
+      ApiEndpoints.chatImageMessage(conversationId),
+      data: form,
+      options: Options(contentType: Headers.multipartFormDataContentType),
+    );
+    final data = response.data;
+    final saved = data is Map ? data['message'] : null;
+    if (saved is! Map) {
+      throw const ApiException(
+        'Unexpected server response.',
+        type: ApiErrorType.parsing,
+      );
+    }
+    return ChatMessage.fromJson(Map<String, dynamic>.from(saved));
+  }
+
   /// `message:send` `{conversationId, text}` over the socket; the saved
   /// message from the ack. Throws `ApiException` on failure (e.g. blocked
   /// by the partner, no connection).

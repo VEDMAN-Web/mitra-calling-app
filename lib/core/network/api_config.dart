@@ -2,7 +2,7 @@
 class ApiConfig {
   ApiConfig._();
 
-  static const String baseUrl = 'https://rm8gcwsk-5000.inc1.devtunnels.ms';
+  static const String baseUrl = 'https://rm8gcwsk-5000.inc1.devtunnels.ms/';
 
   static const Duration connectTimeout = Duration(seconds: 20);
   static const Duration sendTimeout = Duration(seconds: 20);
@@ -17,6 +17,10 @@ class ApiConfig {
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       return trimmed;
     }
-    return trimmed.startsWith('/') ? '$baseUrl$trimmed' : '$baseUrl/$trimmed';
+    // [baseUrl] may or may not end with a slash: never `//uploads`.
+    final base = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return trimmed.startsWith('/') ? '$base$trimmed' : '$base/$trimmed';
   }
 }

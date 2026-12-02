@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/discover_response.dart';
 import '../../../data/models/favorite_toast.dart';
 import '../../../data/models/profile_model.dart';
@@ -13,14 +16,62 @@ part 'discover_state.dart';
 /// One Discover list. The Exclusive tab uses `isVip: false`, the VIP tab a
 /// separate [VipDiscoverBloc], so the two lists never mix.
 class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
-  DiscoverBloc({required DiscoverRepository repository, this.isVip = false})
-    : _repository = repository,
-      super(const DiscoverState()) {
+  DiscoverBloc({
+    required DiscoverRepository repository,
+    this.isVip = false,
+    Stream<PartnerStatusChange>? statusChanges,
+    Stream<void>? reconnected,
+  }) : _repository = repository,
+       super(const DiscoverState()) {
     on<DiscoverLoaded>(_onLoaded);
     on<DiscoverRefreshed>(_onRefreshed);
     on<DiscoverLoadMore>(_onLoadMore);
     on<FavoriteToggled>(_onFavoriteToggled);
     on<FavoriteSynced>(_onFavoriteSynced);
+    on<DiscoverPartnerStatusChanged>(_onPartnerStatusChanged);
+    // Live availability (`partner:status_changed`) on top of the API's
+    // `isOnline`; a fresh list from the API replaces it. Nothing is replayed
+    // after a reconnect, so the first batch is read again then.
+    _subscriptions = [
+      ?statusChanges?.listen(
+        (c) => add(DiscoverPartnerStatusChanged(c.partnerId, c.isOnline)),
+      ),
+      ?reconnected?.listen((_) {
+        if (state.status == DiscoverStatus.success) {
+          add(const DiscoverRefreshed(keepLoaded: true));
+        }
+      }),
+    ];
+  }
+
+  late final List<StreamSubscription<Object?>> _subscriptions;
+
+  void _onPartnerStatusChanged(
+    DiscoverPartnerStatusChanged event,
+    Emitter<DiscoverState> emit,
+  ) {
+    // Not in this list, or already showing it: nothing to rebuild.
+    if (state.profiles.every(
+      (p) => p.id != event.partnerId || p.isOnline == event.isOnline,
+    )) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        profiles: [
+          for (final p in state.profiles)
+            p.id == event.partnerId ? p.copyWith(isOnline: event.isOnline) : p,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    return super.close();
   }
 
   static const int pageSize = 10;
@@ -247,5 +298,9 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
 /// The VIP tab's list (`isVip: true`). Its own type so both blocs can be
 /// provided side by side.
 class VipDiscoverBloc extends DiscoverBloc {
-  VipDiscoverBloc({required super.repository}) : super(isVip: true);
+  VipDiscoverBloc({
+    required super.repository,
+    super.statusChanges,
+    super.reconnected,
+  }) : super(isVip: true);
 }

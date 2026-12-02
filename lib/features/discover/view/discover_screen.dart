@@ -11,6 +11,7 @@ import '../../../core/widgets/mitra_logo.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer.dart';
 import '../../home/bloc/home_bloc.dart';
+import '../../profile/bloc/profile_bloc.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/discover_bloc.dart';
@@ -256,6 +257,14 @@ class _ProfilesTabState extends State<_ProfilesTab> {
     if (_bloc.state.status == DiscoverStatus.initial) {
       _bloc.add(const DiscoverLoaded());
     }
+    // The VIP lock comes from /users/me: if that failed earlier, ask again
+    // (once, when this tab opens) instead of leaving the cards locked.
+    if (widget.vip) {
+      final profile = context.read<ProfileBloc>();
+      if (profile.state.status == ProfileStatus.failure) {
+        profile.add(const ProfileLoaded(silent: true));
+      }
+    }
   }
 
   @override
@@ -450,6 +459,12 @@ class _ProfileGridState extends State<_ProfileGrid> {
     for (var i = 0; i < state.profiles.length; i++) {
       firstIndex.putIfAbsent(state.profiles[i].id, () => i);
     }
+    // VIP cards stay closed until /users/me says `isVipUnlock: true`: a
+    // spinner while it is being checked, the lock when it is false or the
+    // request failed (no access without the answer).
+    final access = widget.vip
+        ? context.select<ProfileBloc, VipAccess>((b) => b.state.vipAccess)
+        : VipAccess.unlocked;
     // Pulling past the end (no scroll movement) also asks for more, e.g.
     // after a batch that held only profiles already shown.
     return NotificationListener<OverscrollNotification>(
@@ -480,6 +495,8 @@ class _ProfileGridState extends State<_ProfileGrid> {
                     index: i,
                     vip: widget.vip,
                     hero: firstIndex[profile.id] == i,
+                    locked: widget.vip && access != VipAccess.unlocked,
+                    verifying: access == VipAccess.verifying,
                   ),
                 );
               }, childCount: state.profiles.length),

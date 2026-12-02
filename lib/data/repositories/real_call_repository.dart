@@ -1,0 +1,29 @@
+import '../../core/network/chat_socket_service.dart';
+import '../../core/network/token_manager.dart';
+
+/// Real (Agora) video calls over the app's one socket: `call:start`,
+/// `call:end` and the `call:accepted / declined / missed / ended` events.
+class RealCallRepository {
+  RealCallRepository({
+    required ChatSocketService socket,
+    required TokenManager tokenManager,
+  }) : _socket = socket,
+       _tokens = tokenManager;
+
+  final ChatSocketService _socket;
+  final TokenManager _tokens;
+
+  Stream<CallSocketEvent> get events => _socket.callEvents;
+
+  /// The logged-in user's id (the Agora uid is derived from it).
+  String? get userId => _tokens.userId;
+
+  /// Makes sure the socket is connecting (a call needs it).
+  void ensureConnected() => _socket.connect();
+
+  Future<CallStartAck> startCall(String partnerId) =>
+      _socket.startCall(partnerId);
+
+  /// Returns the updated diamond balance when the server sends it.
+  Future<int?> endCall(String callId) => _socket.endCall(callId);
+}

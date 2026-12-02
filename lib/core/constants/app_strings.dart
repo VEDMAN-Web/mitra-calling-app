@@ -79,6 +79,7 @@ class AppStrings {
   static const String hostBusyOtherHint =
       'Explore other hosts who are available now.';
   static const String vipBadge = 'VIP';
+  static const String vipLocked = 'VIP access is locked';
   static String favoriteAdded(String name) => 'Added $name to favorites';
   static String favoriteRemoved(String name) => 'Removed $name from favorites';
   static const String noProfiles = 'No profiles yet';
@@ -91,6 +92,40 @@ class AppStrings {
   static const String bestValueBadge = 'BEST VALUE';
   static const String maybeLater = 'Maybe later';
   static const String retry = 'Retry';
+
+  // Email login (More login options).
+  static const String emailLoginTitle = 'Login with Email';
+  static const String emailLoginSubtitle =
+      "Enter your email and we'll send you a 6-digit code";
+  static const String emailLabel = 'Email address';
+  static const String emailHint = 'you@example.com';
+  static const String emailRequired = 'Please enter your email address';
+  static const String emailInvalid = 'Enter a valid email address';
+  static const String sendOtp = 'Send OTP';
+  static const String otpTitle = 'Verify your email';
+  static String otpSubtitle(String email) =>
+      'Enter the 6-digit code sent to $email';
+  static const String verifyOtp = 'Verify OTP';
+  static const String otpIncomplete = 'Enter all 6 digits';
+  static const String otpDidntGet = "Didn't get the code?";
+  static const String resendOtp = 'Resend OTP';
+  static const String otpResent = 'A new code was sent';
+  static const String useAnotherEmail = 'Use a different email';
+
+  // Real video calls (Agora).
+  static const String realCallCalling = 'Calling…';
+  static const String realCallWaiting = 'Waiting for an answer';
+  static const String realCallConnecting = 'Connecting…';
+  static const String realCallEnded = 'Call ended';
+  static const String realCallCancelled = 'Call cancelled';
+  static const String realCallDeclined = 'The host declined the call';
+  static const String realCallNoAnswer = 'The host did not answer';
+  static const String realCallFailed = "Couldn't start the call. Try again.";
+  static const String realCallPermissionNeeded =
+      'Camera and microphone permission is needed for video calls';
+  static const String realCallOutOfDiamonds =
+      'Your diamonds ran out. The call ended.';
+  static const String realCallConnectionLost = 'Call ended: connection lost';
 
   // Logout (Profile menu).
   static const String logoutMenu = 'Logout';
@@ -110,6 +145,7 @@ class AppStrings {
   static const String chatOpenFailed =
       'Could not open the chat. Please try again.';
   static const String videoUnavailable = 'Video unavailable';
+  static const String chatImageUnavailable = 'Image unavailable';
   static const String loadMoreFailed = "Couldn't load more. Tap to retry";
 
   static const String online = 'Online';
@@ -135,6 +171,13 @@ class AppStrings {
   static const String callVideo = 'Video call';
   static const String chatInputHint = 'Type a message…';
   static const String chatCallRate = '2,100 / Min';
+  static const String attachImage = 'Attach a photo';
+
+  /// Sending an image before any message has created the conversation yet
+  /// (the image API needs an existing conversation; unlike text, there is
+  /// no "create by partnerId" variant for images).
+  static const String chatImageNeedsConversation =
+      'Send a text message first to start this chat.';
 
   static const String walletTitle = 'My wallet ✨';
   static const String walletSubtitle = 'Make every connection count';

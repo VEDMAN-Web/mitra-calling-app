@@ -7,7 +7,7 @@ sealed class MessageNotificationEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-/// Start the 10 s notifications (once Home's startup popups are closed).
+/// Start the 60 s notifications (once Home's startup popups are closed).
 class MessageNotificationsStarted extends MessageNotificationEvent {
   const MessageNotificationsStarted();
 }

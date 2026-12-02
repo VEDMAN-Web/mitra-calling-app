@@ -40,6 +40,17 @@ class FavoriteToggled extends DiscoverEvent {
   List<Object?> get props => [profileId];
 }
 
+/// A partner went online / offline (`partner:status_changed`).
+class DiscoverPartnerStatusChanged extends DiscoverEvent {
+  const DiscoverPartnerStatusChanged(this.partnerId, this.isOnline);
+
+  final String partnerId;
+  final bool isOnline;
+
+  @override
+  List<Object?> get props => [partnerId, isOnline];
+}
+
 /// A favorite change that already happened elsewhere (profile screen).
 class FavoriteSynced extends DiscoverEvent {
   const FavoriteSynced(this.profileId, this.isFavorited);

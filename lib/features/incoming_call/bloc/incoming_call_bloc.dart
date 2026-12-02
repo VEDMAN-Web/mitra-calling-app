@@ -15,28 +15,44 @@ import '../../../data/repositories/free_call_repository.dart';
 part 'incoming_call_event.dart';
 part 'incoming_call_state.dart';
 
-/// How many fake calls were shown since the app process started. Lives at app
-/// level, so going to Login and back to Home does not reset it; killing the
-/// app creates a fresh one (the sequence starts again at call 1).
+/// How many fake calls were shown since the app process started, in total
+/// and for each partner. Lives at app level, so going to Login and back to
+/// Home does not reset it; killing the app creates a fresh one (every
+/// partner starts again at its 1st call).
 class IncomingCallSession {
-  /// Calls rung this session; picks the wait before the next one (7 s,
-  /// 15 s, 20 s, then 45 s).
+  /// Calls rung this session, any partner (declined, missed or accepted:
+  /// each counts once); picks the wait before the next one (7 s, 15 s,
+  /// 20 s, then 45 s).
   int shown = 0;
 
   /// Calls accepted this session (used when no daily count is available).
   int accepted = 0;
+
+  final Map<String, int> _rung = {};
+
+  /// Calls this partner has rung this session: 0 to
+  /// [IncomingCallBloc.callsPerPartner]. Each partner counts on its own.
+  int callsOf(String partnerId) => _rung[partnerId] ?? 0;
+
+  /// This partner's next call is ringing now.
+  void rang(String partnerId) => _rung[partnerId] = callsOf(partnerId) + 1;
 }
 
 /// Runs the fake incoming-call schedule while Home is open (started once the
-/// startup popups are closed), all day long:
-/// - the 1st call comes 7 s after the start, the 2nd 15 s and the 3rd 20 s
-///   after the previous call ends, then one every 45 s. Every call rung
-///   counts, whether it was declined, missed or accepted, so the sequence
-///   carries on and never restarts at 7 s within a session;
+/// startup popups are closed):
+/// - calls arrive 7 s after the start, then 15 s and 20 s after the
+///   previous call ends, then every 45 s;
+/// - every partner has its own sequence of exactly [callsPerPartner] (3)
+///   calls: its 1st call plays its video for 30 s, the 2nd for 60 s, the 3rd
+///   for 60 s (then the call drops by itself), and after that this partner
+///   never rings again. Every call rung counts, whether it was declined,
+///   missed or accepted, and no sequence restarts within a session
+///   (screens, rebuilds, Home opening again). Killing the app starts a new
+///   session: every partner starts again at its 1st call. Once every
+///   partner has used its 3 calls, no more calls ring;
 /// - no call rings while one is ringing, connecting or on screen, or while
 ///   a Discover video call is on: the schedule waits and the next interval
 ///   starts once that call ends;
-/// - accepted call n plays the partner's videos[n - 1] for 30 / 60 / 60 s;
 /// - only 3 video calls can be accepted per day (count saved on the device,
 ///   reset the next day). Accepting a later call shows the Buy Diamonds
 ///   popup instead of starting the video call; calls keep coming;
@@ -93,6 +109,13 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
     );
   }
 
+  /// Automatic incoming calls each partner may ring per app session.
+  static const int callsPerPartner = 3;
+
+  /// Several lists in a row held only partners that used up their calls:
+  /// the schedule stops (nobody is left to ring).
+  static const int _maxExhaustedFetches = 5;
+
   /// Wait before the session's first call.
   static const Duration firstCallDelay = Duration(seconds: 7);
 
@@ -109,7 +132,7 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
   static const Duration ringDuration = Duration(seconds: 10);
 
   /// How long an accepted call lasts before it ends by itself: call 1 30 s,
-  /// calls 2 and 3 60 s. Call n plays the partner's `videos[n - 1]`.
+  /// calls 2 and 3 60 s. The partner's call n plays its `videos[n - 1]`.
   static const List<Duration> videoCallDurations = [
     Duration(seconds: 30),
     Duration(seconds: 60),
@@ -159,6 +182,9 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
   bool _started = false;
   int _knownPages = 1;
   final List<String> _recentIds = [];
+
+  /// Lists in a row where every partner had used its calls.
+  int _exhaustedFetches = 0;
 
   void _onStarted(IncomingCallStarted event, Emitter<IncomingCallState> emit) {
     if (_started) return;
@@ -212,9 +238,21 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
     if (!ownCallActive && !state.isPreparing) _scheduleNext();
   }
 
-  /// Video calls accepted so far: today's saved count, or this session's
-  /// count when there is no daily store.
-  int get _acceptedSoFar => _callLimit?.acceptedToday ?? _session.accepted;
+  /// Which of the partner's calls is on: picks `videos[0]`, `[1]` or `[2]`
+  /// and the length (30 s, 60 s, 60 s). The server's own `video.index` is
+  /// used when it sends one (the authority: it knows which videos this
+  /// user already watched); counting this partner's calls ourselves is
+  /// only a fallback for an older response with no `index`.
+  int _resolveIndex(PartnerVideosResponse r, String partnerId) {
+    final serverIndex = r.index;
+    if (serverIndex != null) {
+      return serverIndex.clamp(0, videoCallDurations.length - 1);
+    }
+    return (_session.callsOf(partnerId) - 1).clamp(
+      0,
+      videoCallDurations.length - 1,
+    );
+  }
 
   Future<void> _onCallDue(
     _CallDue event,
@@ -243,12 +281,15 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
       return;
     }
     if (profile == null) {
-      // No profile available (error / empty): try again on the next slot.
       emit(state.copyWith(isPreparing: false));
+      // Everybody on the list used their calls (again and again): stop.
+      if (_exhaustedFetches >= _maxExhaustedFetches) return;
+      // No profile available (error / empty): try again on the next slot.
       _scheduleNext();
       return;
     }
     _session.shown++;
+    _session.rang(profile.id);
     _remember(profile.id);
     emit(state.copyWith(isPreparing: false, call: profile));
     unawaited(_ringtone.start());
@@ -280,12 +321,21 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
       if (response.hasMore && response.page >= _knownPages) {
         _knownPages = response.page + 1;
       }
-      final all = [
+      final listed = [
         for (final p in response.profiles)
           // Exclusive only: a VIP profile is skipped even if one comes back.
           if (p.name.trim().isNotEmpty && !p.isVip) p,
       ];
-      if (all.isEmpty) return null;
+      // A partner that already rang its 3 calls never rings again.
+      final all = [
+        for (final p in listed)
+          if (_session.callsOf(p.id) < callsPerPartner) p,
+      ];
+      if (all.isEmpty) {
+        if (listed.isNotEmpty) _exhaustedFetches++;
+        return null;
+      }
+      _exhaustedFetches = 0;
       var pool = [
         for (final p in all)
           if (!_recentIds.contains(p.id)) p,
@@ -365,11 +415,12 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
     _startVideoCall(profile, emit, videos: videos);
   }
 
-  /// The video this call would play (call n plays `videos[n - 1]`), as a
-  /// URL a player can stream, sent for this very partner.
+  /// The video this call would play (the partner's call n plays
+  /// `videos[n - 1]`), as a URL a player can stream, sent for this very
+  /// partner.
   bool _hasPlayableVideo(PartnerVideosResponse r, String partnerId) {
     final otherPartner = r.id.isNotEmpty && r.id != partnerId;
-    final index = _acceptedSoFar.clamp(0, videoCallDurations.length - 1);
+    final index = _resolveIndex(r, partnerId);
     final url = otherPartner ? null : r.callVideoUrl(index);
     if (kDebugMode) {
       debugPrint(
@@ -425,8 +476,14 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
       _scheduleNext();
       return;
     }
-    // 1st, 2nd or 3rd accepted call: videos[0], [1] or [2].
-    final index = _acceptedSoFar.clamp(0, videoCallDurations.length - 1);
+    // The partner's 1st, 2nd or 3rd call: videos[0], [1] or [2] (the
+    // server's own `video.index` when it sent one).
+    final index = videos != null
+        ? _resolveIndex(videos, profile.id)
+        : (_session.callsOf(profile.id) - 1).clamp(
+            0,
+            videoCallDurations.length - 1,
+          );
     _session.accepted++;
     _shownSeconds = 0;
     final duration = videoCallDurations[index];

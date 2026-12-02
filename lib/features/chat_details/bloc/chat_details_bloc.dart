@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
@@ -29,6 +30,7 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
     on<ChatDetailsMessageReceived>(_onMessageReceived);
     on<ChatDetailsResynced>(_onResynced);
     on<ChatDetailsMessageSent>(_onMessageSent);
+    on<ChatDetailsImageSent>(_onImageSent);
     _subscriptions = [
       _repository.incomingMessages.listen(
         (m) => add(ChatDetailsMessageReceived(m)),
@@ -278,6 +280,47 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
         stack,
       );
       emit(state.copyWith(isSending: false, sendError: _message(e)));
+    }
+  }
+
+  /// `POST /api/chats/{id}/messages/image`: sends a photo. Unlike text,
+  /// the image API has no "create by partnerId" variant, so it only works
+  /// once a conversation exists (the first message with a new partner must
+  /// be text).
+  Future<void> _onImageSent(
+    ChatDetailsImageSent event,
+    Emitter<ChatDetailsState> emit,
+  ) async {
+    if (state.isSending || state.isSendingImage) return;
+    if (_conversationId.isEmpty) {
+      ChatLog.log(ChatLog.send, 'image not sent: no conversation yet');
+      emit(state.copyWith(sendError: AppStrings.chatImageNeedsConversation));
+      return;
+    }
+    emit(state.copyWith(isSendingImage: true, clearSendError: true));
+    try {
+      ChatLog.log(
+        ChatLog.send,
+        'POST /api/chats/$_conversationId/messages/image',
+      );
+      final saved = await _repository.sendImageMessage(
+        conversationId: _conversationId,
+        imagePath: event.imagePath,
+      );
+      ChatLog.log(ChatLog.send, 'image saved _id=${saved.id}');
+      emit(
+        state.copyWith(
+          isSendingImage: false,
+          messages: merge(state.messages, [saved]),
+        ),
+      );
+    } catch (e, stack) {
+      ChatLog.failure(
+        'image send failed (conversationId=$_conversationId)',
+        e,
+        stack,
+      );
+      emit(state.copyWith(isSendingImage: false, sendError: _message(e)));
     }
   }
 

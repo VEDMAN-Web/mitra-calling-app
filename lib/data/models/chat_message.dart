@@ -1,19 +1,21 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/network/api_config.dart';
 import '../../core/network/api_exception.dart';
 
 /// Kind of one chat message.
-enum ChatMessageType { text, call }
+enum ChatMessageType { text, image, call }
 
 /// One message of `GET /api/chats/{id}/messages`:
-/// `{_id, senderRole, type, text?, call?: {status, durationSeconds?},
-/// createdAt}`.
+/// `{_id, senderRole, type, text?, imageUrl?, call?: {status,
+/// durationSeconds?}, createdAt}`.
 class ChatMessage extends Equatable {
   const ChatMessage({
     required this.id,
     required this.type,
     required this.fromMe,
     this.text = '',
+    this.imageUrl,
     this.callStatus = '',
     this.callSeconds,
     this.createdAt,
@@ -26,6 +28,11 @@ class ChatMessage extends Equatable {
   final bool fromMe;
   final String text;
 
+  /// Image messages: the photo's full URL (already absolute from the API;
+  /// [ApiConfig.resolveUrl] is applied anyway in case a relative path ever
+  /// comes through).
+  final String? imageUrl;
+
   /// Call messages: `answered`, `declined`, `missed`, ...
   final String callStatus;
   final int? callSeconds;
@@ -37,14 +44,25 @@ class ChatMessage extends Equatable {
     final call = json['call'];
     final c = call is Map ? call : const {};
     final seconds = c['durationSeconds'];
-    final type = '${json['type'] ?? ''}' == 'call' || call is Map
-        ? ChatMessageType.call
-        : ChatMessageType.text;
+    final rawImage = json['imageUrl'];
+    final imageUrl = rawImage is String && rawImage.trim().isNotEmpty
+        ? ApiConfig.resolveUrl(rawImage.trim())
+        : null;
+    final rawType = '${json['type'] ?? ''}';
+    final ChatMessageType type;
+    if (rawType == 'call' || call is Map) {
+      type = ChatMessageType.call;
+    } else if (rawType == 'image' || imageUrl != null) {
+      type = ChatMessageType.image;
+    } else {
+      type = ChatMessageType.text;
+    }
     return ChatMessage(
       id: '${json['_id'] ?? json['id'] ?? ''}',
       type: type,
       fromMe: '${json['senderRole'] ?? 'user'}' == 'user',
       text: '${json['text'] ?? ''}',
+      imageUrl: imageUrl,
       callStatus: '${c['status'] ?? ''}'.toLowerCase(),
       callSeconds: seconds is num ? seconds.toInt() : int.tryParse('$seconds'),
       createdAt: DateTime.tryParse('${json['createdAt'] ?? ''}')?.toLocal(),
@@ -57,6 +75,7 @@ class ChatMessage extends Equatable {
     type,
     fromMe,
     text,
+    imageUrl,
     callStatus,
     callSeconds,
     createdAt,

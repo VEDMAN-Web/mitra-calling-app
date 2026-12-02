@@ -146,6 +146,9 @@ class _FakeApiService extends Fake implements ApiService {
   final List<Map<String, dynamic>> favoritesQueries = [];
   ApiException? meError;
   int meGets = 0;
+
+  /// While set, GET /api/users/me waits for it (a slow answer).
+  Completer<void>? meGate;
   final List<FormData> patches = [];
   ApiException? patchError;
 
@@ -303,6 +306,7 @@ class _FakeApiService extends Fake implements ApiService {
     if (path == '/api/users/me') {
       meGets++;
       await Future<void>.delayed(const Duration(milliseconds: 300));
+      await meGate?.future;
       if (meError != null) throw meError!;
       return ApiResponse(
         statusCode: 200,
@@ -617,6 +621,40 @@ void main() {
       expect(vipDialog, findsNothing);
     }
 
+    testWidgets('VIP already unlocked (users/me): no VIP dialog follows the '
+        'diamond dialog', (tester) async {
+      final api = _FakeApiService()..me['isVipUnlock'] = true;
+      await loginWithDialog(
+        tester,
+        api: api,
+        prefsValues: {'permission_flow_completed': true},
+      );
+      expect(dialog, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('call-limit-close')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(vipDialog, findsNothing);
+      expect(find.text('Get VIP Access'), findsNothing);
+      expect(api.meGets, 1, reason: 'one /users/me call, no repeats');
+    });
+
+    testWidgets('VIP locked: the dialog still follows the diamond dialog', (
+      tester,
+    ) async {
+      final api = _FakeApiService()..me['isVipUnlock'] = false;
+      await loginWithDialog(
+        tester,
+        api: api,
+        prefsValues: {'permission_flow_completed': true},
+      );
+      await tester.tap(find.byKey(const ValueKey('call-limit-close')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(vipDialog, findsOneWidget);
+    });
+
     Future<void> closeDialog(WidgetTester tester) async {
       await tester.tap(find.byKey(const ValueKey('call-limit-close')));
       await tester.pump(const Duration(milliseconds: 100));
@@ -692,7 +730,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
+      // "Access VIP Now" opens the Diamond Purchase dialog (the startup
+      // flow waits for it: no permissions sheet over it).
       expect(vipDialog, findsNothing);
+      expect(dialog, findsOneWidget);
+      expect(find.text('Permissions needed'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('call-limit-close')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
       // The permissions sheet followed and requested by itself.
       expect(h.perms.requested.first, AppPermission.notifications);
       expect(find.text('Permissions needed'), findsNothing);
@@ -819,6 +866,29 @@ void main() {
       expect(rect.bottom, closeTo(screen.height, 1));
       // The title stays on the screen center, above the panel.
       expect(tester.getRect(find.byType(MitraLogo)).bottom, lessThan(rect.top));
+    });
+
+    testWidgets('More login options opens the email login, every time; '
+        'Quick Login is unchanged', (tester) async {
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(1230, 2520);
+      addTearDown(tester.view.reset);
+      await _openLogin(tester);
+      for (var round = 0; round < 2; round++) {
+        await tester.tap(find.text('More login options'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byKey(const ValueKey('email-field')), findsOneWidget);
+        expect(find.text('Login with Email'), findsOneWidget);
+        // Back to Login; the button works again.
+        await tester.tap(find.byKey(const ValueKey('auth-back')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byKey(const ValueKey('email-field')), findsNothing);
+        expect(find.text('Quick Login'), findsOneWidget);
+      }
     });
 
     testWidgets('Quick Login and More login options have the same height', (
@@ -1295,6 +1365,257 @@ void main() {
       });
     });
 
+    testWidgets('VIP locked: glass + lock on every VIP card, taps do nothing', (
+      tester,
+    ) async {
+      final api = _FakeApiService()..me['isVipUnlock'] = false;
+      await goToDiscover(tester, api);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tab-vip')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      final cards = find.byWidgetPredicate(
+        (w) => w is DiscoverProfileCard && w.vip,
+      );
+      expect(cards, findsWidgets);
+      expect(
+        find.byKey(const ValueKey('vip-lock-icon')),
+        findsNWidgets(cards.evaluate().length),
+      );
+      expect(find.byKey(const ValueKey('vip-locked-overlay')), findsWidgets);
+      // Every lock background is a true circle (equal sides, circle shape),
+      // its blur is clipped to an oval, and the lock sits in the middle.
+      final discs = find.byKey(const ValueKey('vip-locked-overlay'));
+      for (final disc in discs.evaluate().map((e) => e.widget as Container)) {
+        expect((disc.decoration! as BoxDecoration).shape, BoxShape.circle);
+      }
+      for (var i = 0; i < discs.evaluate().length; i++) {
+        final size = tester.getSize(discs.at(i));
+        expect(size.width, size.height);
+        expect(size.width, 68);
+        expect(
+          tester.getCenter(find.byKey(const ValueKey('vip-lock-icon')).at(i)),
+          tester.getCenter(discs.at(i)),
+        );
+      }
+      expect(
+        find.descendant(of: cards.first, matching: find.byType(ClipOval)),
+        findsOneWidget,
+      );
+      // No rectangular glass pane: the only blur is inside the oval.
+      expect(
+        find.descendant(of: cards.first, matching: find.byType(ClipRect)),
+        findsNothing,
+      );
+      // Tapping a locked card opens the existing VIP dialog (and never
+      // Partner Details): on the disc, and away from it.
+      final vipDialog = find.byKey(const ValueKey('vip-access-dialog'));
+      await tester.tap(cards.first, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(vipDialog, findsOneWidget);
+      expect(find.text('Get VIP Access'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tab-vip')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('vip-access-close')));
+      await tester.pumpAndSettle();
+      expect(vipDialog, findsNothing);
+      final corner = tester.getTopLeft(cards.first) + const Offset(12, 60);
+      await tester.tapAt(corner);
+      await tester.pumpAndSettle();
+      expect(vipDialog, findsOneWidget);
+      // "Access VIP Now": the existing Diamond Purchase dialog opens in its
+      // place; nothing else (no Partner Details).
+      await tester.tap(find.byKey(const ValueKey('vip-access-button')));
+      await tester.pumpAndSettle();
+      expect(vipDialog, findsNothing);
+      expect(find.byKey(const ValueKey('call-limit-dialog')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tab-vip')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('call-limit-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('call-limit-dialog')), findsNothing);
+      // The heart / call button on a locked card do not act on their own.
+      final heart = find.descendant(
+        of: cards.first,
+        matching: find.byKey(
+          ValueKey(
+            'favorite-${(cards.evaluate().first.widget as DiscoverProfileCard).profile.id}',
+          ),
+        ),
+      );
+      await tester.tap(heart, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      // It is just a tap on the locked card: the VIP dialog, no favorite.
+      expect(vipDialog, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('vip-access-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tab-vip')), findsOneWidget);
+      // The Exclusive tab has no lock.
+      await tester.tap(find.byKey(const ValueKey('tab-exclusive')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsNothing);
+    });
+
+    testWidgets('VIP unlocked: no glass, no lock, cards open details', (
+      tester,
+    ) async {
+      final api = _FakeApiService()..me['isVipUnlock'] = true;
+      await goToDiscover(tester, api);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tab-vip')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsNothing);
+      expect(find.byKey(const ValueKey('vip-locked-overlay')), findsNothing);
+      await tester.tap(
+        find.byWidgetPredicate((w) => w is DiscoverProfileCard && w.vip).first,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      // Profile Details is on top of Discover now, and no VIP dialog.
+      expect(find.byKey(const ValueKey('tab-vip')), findsNothing);
+      expect(find.byKey(const ValueKey('vip-access-dialog')), findsNothing);
+      expect(api.meGets, 1, reason: 'one /users/me call, no repeats');
+    });
+
+    Future<void> openVipTab(WidgetTester tester, _FakeApiService api) async {
+      await goToDiscover(tester, api);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tab-vip')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+    }
+
+    Finder vipCards() =>
+        find.byWidgetPredicate((w) => w is DiscoverProfileCard && w.vip);
+
+    testWidgets('VIP being verified: a spinner on every VIP card, never an '
+        'unlocked card, taps do nothing; then it unlocks', (tester) async {
+      final api = _FakeApiService()
+        ..me['isVipUnlock'] = true
+        ..meGate = Completer<void>();
+      await goToDiscover(tester, api);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.byKey(const ValueKey('tab-vip')));
+      // /users/me is still pending; the VIP list loads meanwhile.
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(api.meGets, 1);
+      expect(vipCards(), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('vip-verifying')),
+        findsNWidgets(vipCards().evaluate().length),
+      );
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsNothing);
+      await tester.tap(vipCards().first, warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey('tab-vip')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('vip-access-dialog')),
+        findsNothing,
+        reason: 'the status is not known yet: no dialog, no details',
+      );
+      // The answer arrives: unlocked.
+      api.meGate!.complete();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vip-verifying')), findsNothing);
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsNothing);
+      expect(find.byKey(const ValueKey('vip-locked-overlay')), findsNothing);
+    });
+
+    testWidgets('restart: locked then unlocked, and unlocked then locked '
+        '(only the latest /users/me counts)', (tester) async {
+      // Session 1: locked.
+      final locked = _FakeApiService()..me['isVipUnlock'] = false;
+      await openVipTab(tester, locked);
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsWidgets);
+      expect(locked.meGets, 1);
+      // Nothing about VIP is saved on the device.
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getKeys().where((k) => k.toLowerCase().contains('vip')),
+        isEmpty,
+      );
+
+      // The app is killed and opened again; the server now says unlocked.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      final unlocked = _FakeApiService()..me['isVipUnlock'] = true;
+      await openVipTab(tester, unlocked);
+      expect(unlocked.meGets, 1, reason: 'asked again at the restart');
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsNothing);
+      expect(find.byKey(const ValueKey('vip-locked-overlay')), findsNothing);
+      await tester.tap(vipCards().first);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tab-vip')), findsNothing);
+
+      // Killed again; the server now says locked.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      final lockedAgain = _FakeApiService()..me['isVipUnlock'] = false;
+      await openVipTab(tester, lockedAgain);
+      expect(lockedAgain.meGets, 1);
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsWidgets);
+      await tester.tap(vipCards().first, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vip-access-dialog')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tab-vip')), findsOneWidget);
+    });
+
+    testWidgets('/users/me recovers: the VIP tab asks again and unlocks', (
+      tester,
+    ) async {
+      final api = _FakeApiService()
+        ..me['isVipUnlock'] = true
+        ..meError = const ApiException(
+          'No internet connection.',
+          type: ApiErrorType.noConnection,
+        );
+      await goToDiscover(tester, api);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(api.meGets, 1);
+      api.meError = null; // the network is back
+      await tester.tap(find.byKey(const ValueKey('tab-vip')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(api.meGets, 2);
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsNothing);
+      expect(find.byKey(const ValueKey('vip-locked-overlay')), findsNothing);
+    });
+
+    testWidgets('/users/me fails: VIP stays locked (a lock, not a spinner); '
+        'the VIP tab asks again once', (tester) async {
+      final api = _FakeApiService()
+        ..me['isVipUnlock'] = true
+        ..meError = const ApiException(
+          'No internet connection.',
+          type: ApiErrorType.noConnection,
+        );
+      await goToDiscover(tester, api);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(api.meGets, 1);
+      // The first look at the VIP tab: locked (no answer, no access), and
+      // the request is repeated once.
+      await tester.tap(find.byKey(const ValueKey('tab-vip')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(api.meGets, 2);
+      expect(find.byKey(const ValueKey('vip-lock-icon')), findsWidgets);
+      expect(find.byKey(const ValueKey('vip-verifying')), findsNothing);
+      await tester.tap(vipCards().first, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vip-access-dialog')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tab-vip')), findsOneWidget);
+    });
+
     testWidgets('VIP tab paginates and refreshes on its own', (tester) async {
       final api = _FakeApiService();
       await goToDiscover(tester, api);
@@ -1696,6 +2017,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(api.diamondBalanceCalls, 2);
         expect(find.text('8,940'), findsWidgets);
+        // The purchase also re-reads /users/me (a VIP pack unlocks VIP).
+        await tester.pump(const Duration(milliseconds: 400));
       });
 
       testWidgets('taps while a purchase runs are ignored', (tester) async {

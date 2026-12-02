@@ -45,9 +45,11 @@ class LoginScreen extends StatelessWidget {
                 ),
               );
           } else if (state.status == LoginStatus.moreOptions) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('More login options coming soon')),
-            );
+            // Login with email (OTP). The terms checkbox carries over; the
+            // button works again straight away.
+            bloc.add(const MoreOptionsHandled());
+            Navigator.of(context)
+                .pushNamed(AppRoutes.emailLogin, arguments: state.agreed);
           }
         },
         child: const _LoginView(),

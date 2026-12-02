@@ -37,6 +37,59 @@ class IncomingChatMessage {
   }
 }
 
+/// A call event from the server on the shared socket:
+/// `call:accepted {callId, channel}`, `call:declined {callId}`,
+/// `call:missed {callId}`, `call:ended {callId, durationSeconds, reason}`.
+class CallSocketEvent {
+  const CallSocketEvent(this.name, this.data);
+
+  final String name;
+  final Map<String, dynamic> data;
+
+  String get callId => '${data['callId'] ?? ''}';
+}
+
+/// `partner:status_changed {partnerId, status: "online" | "offline",
+/// timestamp}`: a partner's availability changed (any partner, not only
+/// the ones on screen).
+class PartnerStatusChange {
+  const PartnerStatusChange({
+    required this.partnerId,
+    required this.isOnline,
+    this.timestamp,
+  });
+
+  final String partnerId;
+  final bool isOnline;
+  final DateTime? timestamp;
+
+  /// Null when the payload is not a usable `partner:status_changed`.
+  static PartnerStatusChange? fromPayload(Object? data) {
+    if (data is! Map) return null;
+    final id = '${data['partnerId'] ?? ''}';
+    final status = '${data['status'] ?? ''}'.toLowerCase();
+    if (id.isEmpty || (status != 'online' && status != 'offline')) return null;
+    return PartnerStatusChange(
+      partnerId: id,
+      isOnline: status == 'online',
+      timestamp: DateTime.tryParse('${data['timestamp'] ?? ''}'),
+    );
+  }
+}
+
+/// Ack of `call:start`: `{call, channel, token}`.
+class CallStartAck {
+  const CallStartAck({
+    required this.callId,
+    required this.channel,
+    required this.token,
+  });
+
+  final String callId;
+  final String channel;
+  final String token;
+}
+
 /// The few socket operations the chat needs (lets tests use a fake).
 abstract class ChatSocketTransport {
   bool get connected;
@@ -85,6 +138,8 @@ class ChatSocketService {
   final _messages = StreamController<IncomingChatMessage>.broadcast();
   final _reconnected = StreamController<void>.broadcast();
   final _statuses = StreamController<ChatSocketStatus>.broadcast();
+  final _callEvents = StreamController<CallSocketEvent>.broadcast();
+  final _partnerStatus = StreamController<PartnerStatusChange>.broadcast();
 
   ChatSocketTransport? _socket;
   String? _token;
@@ -96,6 +151,13 @@ class ChatSocketService {
 
   /// The connection came back after it was lost.
   Stream<void> get reconnected => _reconnected.stream;
+
+  /// `partner:status_changed`: each change once (one listener per
+  /// connection; screens listen to this stream, never to the socket).
+  Stream<PartnerStatusChange> get partnerStatus => _partnerStatus.stream;
+
+  /// `call:accepted`, `call:declined`, `call:missed`, `call:ended`.
+  Stream<CallSocketEvent> get callEvents => _callEvents.stream;
 
   Stream<ChatSocketStatus> get statusChanges => _statuses.stream;
   ChatSocketStatus get status => _status;
@@ -134,7 +196,11 @@ class ChatSocketService {
       ..on('connect', (_) => _onConnected(socket))
       ..on('disconnect', (reason) => _onLost(socket, 'disconnect', reason))
       ..on('connect_error', (e) => _onLost(socket, 'connect_error', e))
-      ..on('message:new', (data) => _onMessage(socket, data));
+      ..on('message:new', (data) => _onMessage(socket, data))
+      ..on('partner:status_changed', (data) => _onPartnerStatus(socket, data));
+    for (final event in _callEventNames) {
+      socket.on(event, (data) => _onCallEvent(socket, event, data));
+    }
     _setStatus(ChatSocketStatus.connecting);
     socket.connect();
   }
@@ -146,6 +212,117 @@ class ChatSocketService {
     }
     _close();
     _setStatus(ChatSocketStatus.disconnected);
+  }
+
+  static const _callEventNames = [
+    'call:accepted',
+    'call:declined',
+    'call:missed',
+    'call:ended',
+  ];
+
+  /// `call:start {partnerId}`: rings the partner. Ack
+  /// `{call, channel, token}`; throws [ApiException] with the server's
+  /// reason (offline, busy, not enough diamonds, ...) on `{error}`.
+  Future<CallStartAck> startCall(String partnerId) async {
+    final res = await _request('call:start', {'partnerId': partnerId});
+    final call = res['call'];
+    final callId = call is Map ? '${call['_id'] ?? call['id'] ?? ''}' : '';
+    final channel = '${res['channel'] ?? ''}';
+    final token = '${res['token'] ?? ''}';
+    if (callId.isEmpty || channel.isEmpty || token.isEmpty) {
+      ChatLog.log(ChatLog.error, 'call:start ack without call/channel/token');
+      throw const ApiException(
+        'Unexpected server response.',
+        type: ApiErrorType.parsing,
+      );
+    }
+    return CallStartAck(callId: callId, channel: channel, token: token);
+  }
+
+  /// `call:end {callId}` (must be sent even when leaving the Agora channel
+  /// locally: it stops billing and tells the partner). Ack
+  /// `{call, diamondBalance?}`; the balance when sent.
+  Future<int?> endCall(String callId) async {
+    final res = await _request('call:end', {'callId': callId});
+    final balance = res['diamondBalance'];
+    return balance is num ? balance.toInt() : null;
+  }
+
+  /// Emits [event] with an ack: the ack map, or [ApiException] on `{error}`,
+  /// no connection or no ack.
+  Future<Map<String, dynamic>> _request(
+    String event,
+    Map<String, dynamic> payload,
+  ) {
+    final socket = _socket;
+    if (socket == null || !socket.connected) {
+      ChatLog.log(
+        ChatLog.error,
+        '$event not sent: socket ${socket == null ? 'not created' : 'not connected'}',
+      );
+      return Future.error(
+        const ApiException(
+          'No connection. Please try again.',
+          type: ApiErrorType.noConnection,
+        ),
+      );
+    }
+    final completer = Completer<Map<String, dynamic>>();
+    ChatLog.log(ChatLog.socket, 'emit $event $payload');
+    socket.emitWithAck(event, payload, (res) {
+      ChatLog.log(
+        ChatLog.socket,
+        '$event ack: ${res is Map && res['error'] != null ? 'error="${res['error']}"' : 'ok'}',
+      );
+      if (completer.isCompleted) return;
+      if (res is! Map) {
+        completer.completeError(
+          const ApiException(
+            'Unexpected server response.',
+            type: ApiErrorType.parsing,
+          ),
+        );
+      } else if (res['error'] != null) {
+        completer.completeError(
+          ApiException('${res['error']}', type: ApiErrorType.client),
+        );
+      } else {
+        completer.complete(Map<String, dynamic>.from(res));
+      }
+    });
+    return completer.future.timeout(
+      sendTimeout,
+      onTimeout: () => throw const ApiException(
+        'No response from the server. Please try again.',
+        type: ApiErrorType.timeout,
+      ),
+    );
+  }
+
+  void _onPartnerStatus(ChatSocketTransport socket, Object? data) {
+    if (!identical(socket, _socket)) return;
+    final change = PartnerStatusChange.fromPayload(data);
+    if (change == null) {
+      ChatLog.log(ChatLog.error, 'partner:status_changed with a bad payload');
+      return;
+    }
+    ChatLog.log(
+      'PARTNER_STATUS',
+      'partner ${change.partnerId} -> ${change.isOnline ? 'online' : 'offline'}',
+    );
+    _partnerStatus.add(change);
+  }
+
+  void _onCallEvent(ChatSocketTransport socket, String event, Object? data) {
+    if (!identical(socket, _socket)) return;
+    ChatLog.log(ChatLog.socket, '$event received: $data');
+    _callEvents.add(
+      CallSocketEvent(
+        event,
+        data is Map ? Map<String, dynamic>.from(data) : const {},
+      ),
+    );
   }
 
   /// `message:send`; returns the saved message from the ack. Throws
@@ -285,6 +462,8 @@ class ChatSocketService {
     await _messages.close();
     await _reconnected.close();
     await _statuses.close();
+    await _callEvents.close();
+    await _partnerStatus.close();
   }
 }
 

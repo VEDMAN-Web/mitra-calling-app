@@ -11,17 +11,17 @@ import '../../../data/repositories/chat_repository.dart';
 part 'message_notification_event.dart';
 part 'message_notification_state.dart';
 
-/// Fake "new message" notifications while Home is open: every 10 s a random
+/// Fake "new message" notifications while Home is open: every 60 s a random
 /// Exclusive partner (from the Discover list already loaded, no extra API
 /// call) "sends" a random Hindi message.
 ///
 /// - Only one timer exists at a time, and each notice is emitted once.
 /// - Nothing is shown while a call is ringing, connecting or on screen:
-///   when a call starts the timer stops, and a fresh 10 s starts once no
+///   when a call starts the timer stops, and a fresh 60 s starts once no
 ///   call is on any more.
 /// - Partner and message never repeat back to back (when others exist).
 /// - In the background (no Dart timer can be relied on there) the next
-///   messages, 10 s apart, are handed to the device's notification
+///   messages, 60 s apart, are handed to the device's notification
 ///   scheduler ([BackgroundMessageScheduler]); they are cancelled when the
 ///   app comes back or a call starts. In the foreground only the in-app
 ///   banner shows, so no message ever shows twice.
@@ -56,12 +56,12 @@ class MessageNotificationBloc
     unawaited(_background?.cancel());
   }
 
-  /// Background messages handed to the device at once (10 min at 10 s;
+  /// Background messages handed to the device at once (an hour at 60 s;
   /// iOS keeps at most 64 pending).
   static const int backgroundBatch = 60;
 
   /// Time between two notifications.
-  static const Duration interval = Duration(seconds: 10);
+  static const Duration interval = Duration(seconds: 60);
 
   /// Messages a partner may send (picked at random).
   static const List<String> messages = [
@@ -209,7 +209,7 @@ class MessageNotificationBloc
   }
 
   /// A call started: no notification until it is over. No call on any more:
-  /// the 10 s start again (unless they are already running).
+  /// the 60 s start again (unless they are already running).
   void _onCallChanged(
     MessageNotificationsCallChanged event,
     Emitter<MessageNotificationState> emit,
@@ -236,7 +236,7 @@ class MessageNotificationBloc
     // In the background the scheduled notifications take over.
     if (_inBackground) return;
     // A call came up without a change event yet: skip; the next "no call"
-    // change starts the 10 s again.
+    // change starts the 60 s again.
     if (_isCallActive()) return;
     final next = _next();
     if (next != null) {

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/favorites_response.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -10,13 +13,57 @@ part 'favorites_event.dart';
 part 'favorites_state.dart';
 
 class FavoritesBloc extends Bloc<FavoritesEvent, FavoritesState> {
-  FavoritesBloc({required DiscoverRepository repository})
-    : _repository = repository,
-      super(const FavoritesState()) {
+  FavoritesBloc({
+    required DiscoverRepository repository,
+    Stream<PartnerStatusChange>? statusChanges,
+    Stream<void>? reconnected,
+  }) : _repository = repository,
+       super(const FavoritesState()) {
     on<FavoritesLoaded>(_onLoaded);
     on<FavoritesRefreshed>(_onRefreshed);
     on<FavoritesLoadMore>(_onLoadMore);
     on<FavoriteProfileSynced>(_onSynced);
+    on<FavoritesPartnerStatusChanged>(_onPartnerStatusChanged);
+    _subscriptions = [
+      ?statusChanges?.listen(
+        (c) => add(FavoritesPartnerStatusChanged(c.partnerId, c.isOnline)),
+      ),
+      ?reconnected?.listen((_) {
+        if (state.status == FavoritesStatus.success) {
+          add(const FavoritesRefreshed());
+        }
+      }),
+    ];
+  }
+
+  late final List<StreamSubscription<Object?>> _subscriptions;
+
+  /// `partner:status_changed` for a favorite: its dot updates live.
+  void _onPartnerStatusChanged(
+    FavoritesPartnerStatusChanged event,
+    Emitter<FavoritesState> emit,
+  ) {
+    if (state.profiles.every(
+      (p) => p.id != event.partnerId || p.isOnline == event.isOnline,
+    )) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        profiles: [
+          for (final p in state.profiles)
+            p.id == event.partnerId ? p.copyWith(isOnline: event.isOnline) : p,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    return super.close();
   }
 
   static const int pageSize = 10;

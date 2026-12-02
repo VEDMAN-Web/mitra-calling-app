@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mitra_user_app/core/network/chat_socket_service.dart';
 import 'package:mitra_user_app/core/media/ringtone_service.dart';
 import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/data/models/discover_response.dart';
@@ -20,6 +21,12 @@ import 'package:mitra_user_app/features/incoming_call/view/incoming_call_screen.
 
 class _FakeRepo implements DiscoverRepository {
   _FakeRepo();
+
+  @override
+  Stream<PartnerStatusChange> get partnerStatusChanges => const Stream.empty();
+
+  @override
+  Stream<void> get reconnected => const Stream.empty();
 
   int count = 6;
   bool fail = false;
@@ -163,6 +170,220 @@ void main() {
     async.flushMicrotasks();
   }
 
+  group('partner-wise sequences: each partner rings exactly 3 times', () {
+    /// A bloc over [count] Exclusive partners (p0, p1, ...).
+    void withPartners(
+      int count,
+      void Function(
+        FakeAsync async,
+        IncomingCallBloc bloc,
+        IncomingCallSession session,
+        _FakeRepo repo,
+      )
+      body,
+    ) {
+      fakeAsync((async) {
+        final r = _FakeRepo()..count = count;
+        final sess = IncomingCallSession();
+        final b = IncomingCallBloc(
+          repository: r,
+          ringtone: _FakeRingtone(),
+          session: sess,
+          random: Random(1),
+        )..add(const IncomingCallStarted());
+        body(async, b, sess, r);
+        b.close();
+        async.flushMicrotasks();
+      });
+    }
+
+    void tickS(FakeAsync async, int seconds) {
+      async.elapse(Duration(seconds: seconds));
+      async.flushMicrotasks();
+    }
+
+    /// Waits (up to [within] seconds) for the next incoming call.
+    bool ringsWithin(FakeAsync async, IncomingCallBloc b, int within) {
+      for (var t = 0; t < within; t++) {
+        if (b.state.call != null) return true;
+        tickS(async, 1);
+      }
+      return b.state.call != null;
+    }
+
+    /// Accepts the ringing call: (partner, video index, seconds), then lets
+    /// it run to its automatic end.
+    (String, int, int) acceptToEnd(FakeAsync async, IncomingCallBloc b) {
+      final id = b.state.call!.id;
+      b.add(const IncomingCallAccepted());
+      async.flushMicrotasks();
+      expect(b.state.videoCall, isNotNull);
+      final seconds = b.state.videoDuration.inSeconds;
+      final record = (id, b.state.videoIndex, seconds);
+      tickS(async, seconds - 1);
+      expect(
+        b.state.videoCall,
+        isNotNull,
+        reason: 'still on at ${seconds - 1}',
+      );
+      tickS(async, 1);
+      expect(b.state.videoCall, isNull, reason: 'dropped after $seconds s');
+      return record;
+    }
+
+    test('one partner: calls of 30 s, 60 s, 60 s with videos 0, 1, 2; the '
+        '3rd drops by itself; then it never rings again', () {
+      withPartners(1, (async, b, sess, repo) {
+        final rec = <(String, int, int)>[];
+        for (var n = 0; n < 3; n++) {
+          expect(ringsWithin(async, b, 60), isTrue, reason: 'call ${n + 1}');
+          rec.add(acceptToEnd(async, b));
+        }
+        expect(rec, [('p0', 0, 30), ('p0', 1, 60), ('p0', 2, 60)]);
+        expect(sess.callsOf('p0'), 3);
+        // Never again, however long we wait.
+        tickS(async, 3600);
+        expect(b.state.call, isNull);
+        expect(b.state.isPreparing, isFalse);
+        expect(sess.callsOf('p0'), 3);
+        // Nothing keeps polling or ticking behind the scenes.
+        final fetches = repo.calls;
+        tickS(async, 3600);
+        expect(repo.calls, fetches);
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('declined and missed calls use up that partner\'s calls too', () {
+      withPartners(1, (async, b, sess, repo) {
+        expect(ringsWithin(async, b, 60), isTrue);
+        b.add(const IncomingCallDeclined()); // its 1st call
+        async.flushMicrotasks();
+        expect(ringsWithin(async, b, 60), isTrue);
+        tickS(async, 10); // its 2nd call rings out
+        expect(b.state.call, isNull);
+        expect(ringsWithin(async, b, 60), isTrue);
+        // Its 3rd call plays video 2 for 60 s, then it is done.
+        expect(acceptToEnd(async, b), ('p0', 2, 60));
+        tickS(async, 3600);
+        expect(b.state.call, isNull);
+        expect(sess.callsOf('p0'), 3);
+      });
+    });
+
+    test('every partner has its own sequence, independent of the others', () {
+      withPartners(3, (async, b, sess, repo) {
+        final rec = <(String, int, int)>[];
+        for (var k = 0; k < 20 && ringsWithin(async, b, 120); k++) {
+          rec.add(acceptToEnd(async, b));
+        }
+        expect(rec, hasLength(9), reason: '3 partners x 3 calls');
+        for (final id in ['p0', 'p1', 'p2']) {
+          final own = [
+            for (final r in rec)
+              if (r.$1 == id) (r.$2, r.$3),
+          ];
+          expect(own, [(0, 30), (1, 60), (2, 60)], reason: id);
+          expect(sess.callsOf(id), 3);
+        }
+        // All done: nobody rings and nothing is left running.
+        tickS(async, 3600);
+        expect(b.state.call, isNull);
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('a partner that used its 3 calls is skipped while others remain', () {
+      withPartners(2, (async, b, sess, repo) {
+        sess.rang('p0');
+        sess.rang('p0');
+        sess.rang('p0'); // p0 is done
+        final rec = <(String, int, int)>[];
+        for (var k = 0; k < 20 && ringsWithin(async, b, 120); k++) {
+          rec.add(acceptToEnd(async, b));
+        }
+        expect(rec.map((r) => r.$1).toSet(), {'p1'});
+        expect(rec, hasLength(3));
+        expect(sess.callsOf('p0'), 3, reason: 'p0 never rang again');
+      });
+    });
+
+    test('Home opening again in the same session keeps every count', () {
+      withPartners(1, (async, b, sess, repo) {
+        for (var n = 0; n < 3; n++) {
+          expect(ringsWithin(async, b, 60), isTrue);
+          acceptToEnd(async, b);
+        }
+        final again = IncomingCallBloc(
+          repository: repo,
+          ringtone: _FakeRingtone(),
+          session: sess,
+          random: Random(2),
+        )..add(const IncomingCallStarted());
+        again.add(const IncomingCallStarted());
+        tickS(async, 3600);
+        expect(again.state.call, isNull);
+        expect(sess.callsOf('p0'), 3);
+        again.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('killing the app: every partner starts again at its 1st call', () {
+      withPartners(1, (async, b, sess, repo) {
+        for (var n = 0; n < 3; n++) {
+          expect(ringsWithin(async, b, 60), isTrue);
+          acceptToEnd(async, b);
+        }
+        tickS(async, 600);
+        expect(b.state.call, isNull);
+        // A new process: a new session object, nothing carried over.
+        final fresh = IncomingCallSession();
+        expect(fresh.callsOf('p0'), 0);
+        final reborn = IncomingCallBloc(
+          repository: _FakeRepo()..count = 1,
+          ringtone: _FakeRingtone(),
+          session: fresh,
+          random: Random(3),
+        )..add(const IncomingCallStarted());
+        expect(ringsWithin(async, reborn, 8), isTrue, reason: 'at 7 s');
+        expect(acceptToEnd(async, reborn), ('p0', 0, 30));
+        reborn.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('no duplicates: repeated Started and other-call changes', () {
+      withPartners(1, (async, b, sess, repo) {
+        b.add(const IncomingCallStarted());
+        b.add(const IncomingCallStarted());
+        async.flushMicrotasks();
+        final rec = <(String, int, int)>[];
+        for (var k = 0; k < 20 && ringsWithin(async, b, 120); k++) {
+          rec.add(acceptToEnd(async, b));
+          // A Discover call starts and ends between the calls.
+          b.add(const IncomingCallOtherCallChanged(active: true));
+          b.add(const IncomingCallOtherCallChanged(active: false));
+          async.flushMicrotasks();
+        }
+        expect(rec, [('p0', 0, 30), ('p0', 1, 60), ('p0', 2, 60)]);
+        expect(sess.shown, 3, reason: 'one ring per call, never two');
+      });
+    });
+
+    test('a failing list does not use up anyone\'s calls; it retries', () {
+      withPartners(1, (async, b, sess, repo) {
+        repo.fail = true;
+        tickS(async, 7 + 45);
+        expect(b.state.call, isNull);
+        expect(sess.callsOf('p0'), 0);
+        repo.fail = false;
+        expect(ringsWithin(async, b, 60), isTrue);
+        expect(acceptToEnd(async, b), ('p0', 0, 30));
+      });
+    });
+  });
+
   test('first call after 7 s with a Discover profile and ringtone', () {
     run((async) {
       tick(async, 6);
@@ -185,7 +406,8 @@ void main() {
         expect(bloc.state.call, isNotNull, reason: 'call ${n + 1} missing');
         bloc.add(const IncomingCallAccepted());
         async.flushMicrotasks();
-        expect(bloc.state.videoIndex, n);
+        // Each call is a different partner's 1st call (partner-wise).
+        expect(bloc.state.videoIndex, 0);
         bloc.add(const IncomingCallHungUp());
         async.flushMicrotasks();
       }
@@ -684,8 +906,10 @@ void main() {
     });
   });
 
-  test('full sequence: 30 s / 60 s / 60 s calls with videos 0, 1, 2', () {
+  test('full sequence of one partner: 30 s / 60 s / 60 s calls with videos '
+      '0, 1, 2, then no more calls from it', () {
     run((async) {
+      repo.count = 1; // the same partner rings every time
       tick(async, 7);
       bloc.add(const IncomingCallAccepted());
       async.flushMicrotasks();
@@ -708,14 +932,15 @@ void main() {
       async.flushMicrotasks();
       expect(bloc.state.videoIndex, 2);
       expect(bloc.state.videoDuration, const Duration(seconds: 60));
-      tick(async, 60);
-
-      // Calls continue every 45 s.
-      tick(async, 44);
-      expect(bloc.state.call, isNull);
+      tick(async, 59);
+      expect(bloc.state.videoCall, isNotNull);
       tick(async, 1);
-      expect(bloc.state.call, isNotNull);
-      expect(repo.calls, 4);
+      expect(bloc.state.videoCall, isNull, reason: 'the 3rd call drops');
+
+      // The partner is done: no 4th call, however long we wait.
+      tick(async, 3600);
+      expect(bloc.state.call, isNull);
+      expect(session.callsOf('p0'), 3);
     });
   });
 
@@ -1001,10 +1226,10 @@ void _screenTests() {
         async.flushMicrotasks();
         expect(bloc.state.videoCall, caller);
         expect(bloc.state.limitNotice, 0, reason: 'no Buy Diamonds popup');
-        expect(bloc.state.videoIndex, 2);
+        expect(bloc.state.videoIndex, 0, reason: "this partner's 1st call");
         expect(repo.callLogs, isEmpty);
 
-        tick(async, 60);
+        tick(async, 30); // a 1st call lasts 30 s
         expect(bloc.state.videoCall, isNull);
         expect(repo.callLogs, [(caller.id, CallLogStatus.answer, 0)]);
         bloc.close();

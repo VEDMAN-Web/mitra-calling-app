@@ -33,3 +33,8 @@ class TermsDeclined extends LoginEvent {
 class MoreOptionsPressed extends LoginEvent {
   const MoreOptionsPressed();
 }
+
+/// The email login screen was opened: the button can be pressed again.
+class MoreOptionsHandled extends LoginEvent {
+  const MoreOptionsHandled();
+}

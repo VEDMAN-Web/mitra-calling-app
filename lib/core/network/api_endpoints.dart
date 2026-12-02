@@ -4,6 +4,18 @@ class ApiEndpoints {
 
   static const String guestLogin = '/api/auth/guest';
 
+  /// POST `{email}`: sends a login OTP to that email (200 `{message, email,
+  /// expiresInMinutes}`; 400 `{message}` for an invalid email).
+  static const String emailOtpRequest = '/api/auth/email/otp/request';
+
+  /// POST `{email}`: a fresh OTP replaces the earlier one (same answers).
+  static const String emailOtpResend = '/api/auth/email/otp/resend';
+
+  /// POST `{email, otp}`: 200 `{token, user, isNewUser}` (the user is
+  /// created on the first login); 400 `{message}` for an invalid or expired
+  /// OTP.
+  static const String emailOtpVerify = '/api/auth/email/otp/verify';
+
   /// POST (Bearer token): ends the current login on the server.
   static const String logout = '/api/auth/logout';
   static const String coinPackages = '/api/coins/packages';
@@ -30,6 +42,12 @@ class ApiEndpoints {
   /// `GET /api/chats`.
   static String chatMessages(String conversationId) =>
       '$chats/${Uri.encodeComponent(conversationId)}/messages';
+
+  /// POST multipart/form-data (field `image`, ≤2MB, `image/*` only): adds a
+  /// photo message to the conversation as this user. `201 {conversationId,
+  /// message}`; the server also broadcasts it as `message:new`.
+  static String chatImageMessage(String conversationId) =>
+      '${chatMessages(conversationId)}/image';
 
   /// GET returns one partner's full profile.
   static String partnerDetails(String partnerId) =>
