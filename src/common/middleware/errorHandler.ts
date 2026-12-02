@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from "express";
+import multer from "multer";
 import { HttpError } from "../utils/HttpError";
 
 export function notFoundHandler(_req: Request, res: Response) {
@@ -8,6 +9,11 @@ export function notFoundHandler(_req: Request, res: Response) {
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
     res.status(err.status).json({ message: err.message });
+    return;
+  }
+  if (err instanceof multer.MulterError) {
+    const message = err.code === "LIMIT_FILE_SIZE" ? "File is too large" : err.message;
+    res.status(400).json({ message });
     return;
   }
   console.error(err);

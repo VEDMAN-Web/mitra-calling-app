@@ -1,16 +1,29 @@
 import { Request, Response } from "express";
+import fs from "fs";
 import { Types } from "mongoose";
 import { Conversation } from "../../models/Conversation";
-import { Message } from "../../models/Message";
+import { Message, IMessage } from "../../models/Message";
 import { User } from "../../models/User";
 import { Partner } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
-import { assertParticipant, getOrCreateConversation, postCallLogMessage, postMessageAs } from "../services/chat.service";
+import {
+  assertParticipant,
+  getOrCreateConversation,
+  postCallLogMessage,
+  postMessageAs,
+  postImageMessage,
+} from "../services/chat.service";
 import { blockedUserIdsOf } from "../services/block.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
+import { uploadedChatImageUrl } from "../../config/upload";
 
 function toAbsoluteUrl(baseUrl: string, path?: string): string | undefined {
   return path ? `${baseUrl}${path}` : undefined;
+}
+
+function toClientMessage(baseUrl: string, message: IMessage) {
+  const obj = message.toObject();
+  return obj.imageUrl ? { ...obj, imageUrl: toAbsoluteUrl(baseUrl, obj.imageUrl) } : obj;
 }
 
 export async function listConversations(req: Request, res: Response) {
@@ -83,7 +96,8 @@ export async function getMessages(req: Request, res: Response) {
   else conversation.partnerLastReadAt = new Date();
   await conversation.save();
 
-  res.json({ page, limit, messages: messages.reverse() });
+  const fileBaseUrl = process.env.FILE_BASE_URL || "";
+  res.json({ page, limit, messages: messages.reverse().map((m) => toClientMessage(fileBaseUrl, m)) });
 }
 
 export async function logCall(req: Request, res: Response) {
@@ -143,4 +157,26 @@ export async function sendChatMessage(req: Request, res: Response) {
   broadcastNewMessage(String(conversation.userId), String(conversation.partnerId), String(conversation._id), saved);
 
   res.status(201).json({ conversationId: conversation._id, message: saved });
+}
+
+export async function sendChatImage(req: Request, res: Response) {
+  const actor = req.actor! as { id: string; role: "user" | "partner" };
+  const file = req.file;
+  if (!file) throw new HttpError(400, "image file is required");
+
+  let conversation, message;
+  try {
+    const imageUrl = uploadedChatImageUrl(file.filename);
+    ({ conversation, message } = await postImageMessage(String(req.params.conversationId), actor, imageUrl));
+  } catch (err) {
+    await fs.promises.unlink(file.path).catch(() => {});
+    throw err;
+  }
+
+  const fileBaseUrl = process.env.FILE_BASE_URL || "";
+  const clientMessage = toClientMessage(fileBaseUrl, message);
+
+  broadcastNewMessage(String(conversation.userId), String(conversation.partnerId), String(conversation._id), clientMessage);
+
+  res.status(201).json({ conversationId: conversation._id, message: clientMessage });
 }

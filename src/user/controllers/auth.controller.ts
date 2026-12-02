@@ -6,7 +6,7 @@ import { HttpError } from "../../common/utils/HttpError";
 import { requestOtpForPhone, verifyOtpForPhone, requestOtpForEmail, verifyOtpForEmail } from "../../shared/services/otp.service";
 import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 
-const SIGNUP_BONUS_DIAMONDS = 100;
+const SIGNUP_BONUS_DIAMONDS = 0;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 async function grantSignupBonus(userId: string) {

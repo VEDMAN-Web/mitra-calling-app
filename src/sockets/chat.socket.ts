@@ -3,7 +3,7 @@ import { Server, Socket } from "socket.io";
 import { verifyToken, ActorRole } from "../common/utils/jwt";
 import { postMessage } from "../shared/services/chat.service";
 import { HttpError } from "../common/utils/HttpError";
-import { room } from "./rooms";
+import { room, USERS_ROOM } from "./rooms";
 import { registerCallHandlers } from "./calls.socket";
 import { addConnection, removeConnection } from "./connections";
 import { onActorConnected, onActorLostConnection } from "../shared/services/call.service";
@@ -34,6 +34,7 @@ export function initChatSocket(httpServer: HttpServer): Server {
   io.on("connection", (socket: Socket) => {
     const actor: { id: string; role: ActorRole } = socket.data.actor;
     socket.join(room(actor.role, actor.id));
+    if (actor.role === "user") socket.join(USERS_ROOM);
     addConnection(actor.role, actor.id);
     onActorConnected(actor.role, actor.id);
     if (actor.role === "partner") void partnerConnected(actor.id);
@@ -108,4 +109,10 @@ export function broadcastNewMessage(userId: string, partnerId: string, conversat
   if (!io) return;
   io.to(room("user", userId)).emit("message:new", { conversationId, message });
   io.to(room("partner", partnerId)).emit("message:new", { conversationId, message });
+}
+
+// Tells every connected user app that a partner's online/offline status changed.
+export function broadcastPartnerStatus(partnerId: string, status: "online" | "offline", at: Date): void {
+  if (!io) return;
+  io.to(USERS_ROOM).emit("partner:status_changed", { partnerId, status, timestamp: at.toISOString() });
 }

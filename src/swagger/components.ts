@@ -28,7 +28,9 @@ export const schemas = {
       _id: { type: "string" },
       conversationId: { type: "string" },
       senderRole: { type: "string", enum: ["user", "partner"] },
+      type: { type: "string", enum: ["text", "image", "call"] },
       text: { type: "string" },
+      imageUrl: { type: "string" },
       createdAt: { type: "string", format: "date-time" },
     },
   },
@@ -59,12 +61,14 @@ export const schemas = {
   DiamondPackage: {
     type: "object",
     properties: {
+      _id: { type: "string" },
       id: { type: "string" },
       diamonds: { type: "number" },
       label: { type: "string" },
       priceInr: { type: "number" },
       bestValue: { type: "boolean" },
       vipUnlock: { type: "boolean" },
+      createdAt: { type: "string", format: "date-time" },
     },
   },
   CallLog: {

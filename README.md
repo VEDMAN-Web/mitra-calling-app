@@ -270,8 +270,9 @@ Each socket auto-joins a personal room scoped to its role, so events arrive rega
 | `call:accepted`            | `{ callId }` — sent to the user when the partner accepts |
 | `call:declined`            | `{ callId }` — sent to the user when the partner declines |
 | `call:ended`               | `{ callId, durationSeconds? }` — sent to both sides when the call ends |
+| `partner:status_changed`   | `{ partnerId, status: "online" \| "offline", timestamp }` — sent to every connected **user** socket whenever a partner's `isOnline` actually flips (via `POST /partners/availability`, or the presence grace-timer after she loses her socket). See `docs/USER_APP_PARTNER_STATUS_INTEGRATION.md` (User app) and `docs/PARTNER_APP_PARTNER_STATUS_NOTE.md` (Partner app, no code changes needed) for the Flutter integration guides. |
 
-Sending a message via REST also triggers a `message:new` push to connected sockets, so REST and Socket.io stay in sync. The call events are *only* pushed over Socket.io — the REST endpoints are what actually start/accept/decline/end a call.
+Sending a message via REST also triggers a `message:new` push to connected sockets, so REST and Socket.io stay in sync. The call events are *only* pushed over Socket.io — the REST endpoints are what actually start/accept/decline/end a call. Likewise, `partner:status_changed` is only a live push (no event replay/history) — the User app should seed current status from the Discover REST endpoints (which already include `isOnline`) and resync them after a reconnect.
 
 ## File uploads
 
