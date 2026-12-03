@@ -5,6 +5,7 @@ import {
   listDiscoverFeed,
   getDiscoverProfile,
   getPartnerVideos,
+  getPartnerVideoFallback,
   markPartnerVideoWatched,
   toggleFavorite,
   listFavorites,
@@ -77,6 +78,40 @@ router.get("/", asyncHandler(listDiscoverFeed));
  *         description: Partner not found
  */
 router.get("/:partnerId/videos", asyncHandler(getPartnerVideos));
+
+/**
+ * @openapi
+ * /discover/{partnerId}/videos/fallback:
+ *   get:
+ *     summary: Get a partner's next unwatched video, skipping the real-call check
+ *     description: Use this when a real Agora call to this partner was not answered (partner busy or didn't pick up), to fall back to a video instead. Always returns the next unwatched video the current user hasn't seen yet, ignoring VIP/online/real-call logic entirely. video is null once all of a partner's videos have been watched.
+ *     tags: [Discover]
+ *     parameters:
+ *       - in: path
+ *         name: partnerId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: The partner's next unwatched video for the current user (or null if exhausted)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 _id: { type: string }
+ *                 video:
+ *                   type: object
+ *                   nullable: true
+ *                   properties:
+ *                     url: { type: string, description: "Pass this to the mark-watched endpoint" }
+ *                     index: { type: integer, description: "Index of this url within the partner's videos array" }
+ *       400:
+ *         description: Invalid partner id
+ *       404:
+ *         description: Partner not found
+ */
+router.get("/:partnerId/videos/fallback", asyncHandler(getPartnerVideoFallback));
 
 /**
  * @openapi

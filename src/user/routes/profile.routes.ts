@@ -39,19 +39,19 @@ router.get("/me", requireUserAuth, asyncHandler(getMe));
  *           schema:
  *             type: object
  *             properties:
- *               name: { type: string }
- *               age: { type: number, minimum: 18 }
- *               bio: { type: string }
- *               avatarUrl: { type: string }
+ *               name: { type: string, description: "New display name" }
+ *               age: { type: number, minimum: 18, description: "New age in years; must be 18 or older" }
+ *               bio: { type: string, description: "New bio text" }
+ *               avatarUrl: { type: string, description: "Set a preset avatar URL directly (alternative to uploading an image file)" }
  *               image: { type: string, format: binary, description: "Profile image file - uploaded and stored, served back as imageUrl" }
  *         application/json:
  *           schema:
  *             type: object
  *             properties:
- *               name: { type: string }
- *               age: { type: number, minimum: 18 }
- *               bio: { type: string }
- *               avatarUrl: { type: string }
+ *               name: { type: string, description: "New display name" }
+ *               age: { type: number, minimum: 18, description: "New age in years; must be 18 or older" }
+ *               bio: { type: string, description: "New bio text" }
+ *               avatarUrl: { type: string, description: "Set a preset avatar URL directly" }
  *     responses:
  *       200:
  *         description: Updated profile
@@ -76,6 +76,7 @@ router.patch("/me", requireUserAuth, uploadUserImage.single("image"), asyncHandl
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: The user's _id to look up
  *     responses:
  *       200:
  *         description: Public profile

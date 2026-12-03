@@ -34,12 +34,36 @@ export const uploadUserImage = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
+export const uploadPartnerAssets = multer({
+  storage: makeStorage(PARTNER_DOCS_DIR),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (!file.mimetype.startsWith("image/")) {
+      cb(new HttpError(400, "assets must be image files"));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
 export const uploadPartnerPreviewVideo = multer({
   storage: makeStorage(PARTNER_PREVIEW_CLIPS_DIR),
   limits: { fileSize: 200 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (!file.mimetype.startsWith("video/")) {
       cb(new Error("previewVideo must be a video file"));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+export const uploadPartnerVideos = multer({
+  storage: makeStorage(PARTNER_PREVIEW_CLIPS_DIR),
+  limits: { fileSize: 100 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (!file.mimetype.startsWith("video/")) {
+      cb(new HttpError(400, "videos must be video files"));
       return;
     }
     cb(null, true);

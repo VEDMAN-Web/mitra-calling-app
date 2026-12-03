@@ -30,7 +30,7 @@ const router = Router();
  *             type: object
  *             required: [phone]
  *             properties:
- *               phone: { type: string, example: "+919876543210" }
+ *               phone: { type: string, example: "+919876543210", description: "Partner's phone number to generate the OTP for." }
  *     responses:
  *       200:
  *         description: OTP generated
@@ -53,7 +53,7 @@ router.post("/otp/request", asyncHandler(requestOtp));
  *             type: object
  *             required: [phone]
  *             properties:
- *               phone: { type: string, example: "+919876543210" }
+ *               phone: { type: string, example: "+919876543210", description: "Partner's phone number to generate the OTP for." }
  *     responses:
  *       200:
  *         description: OTP resent
@@ -76,8 +76,8 @@ router.post("/otp/resend", asyncHandler(resendOtp));
  *             type: object
  *             required: [phone, otp]
  *             properties:
- *               phone: { type: string }
- *               otp: { type: string, example: "123456" }
+ *               phone: { type: string, description: "Phone number that received the OTP." }
+ *               otp: { type: string, example: "123456", description: "The OTP to verify (always 123456 until a real SMS provider is wired up)." }
  *     responses:
  *       200:
  *         description: Logged in
@@ -100,7 +100,7 @@ router.post("/otp/verify", asyncHandler(verifyOtp));
  *             type: object
  *             required: [email]
  *             properties:
- *               email: { type: string, example: "partner@gmail.com" }
+ *               email: { type: string, example: "partner@gmail.com", description: "Email address to generate the OTP for." }
  *     responses:
  *       200:
  *         description: OTP generated
@@ -125,7 +125,7 @@ router.post("/email/otp/request", asyncHandler(requestEmailOtp));
  *             type: object
  *             required: [email]
  *             properties:
- *               email: { type: string, example: "partner@gmail.com" }
+ *               email: { type: string, example: "partner@gmail.com", description: "Email address to generate the OTP for." }
  *     responses:
  *       200:
  *         description: OTP resent
@@ -150,8 +150,8 @@ router.post("/email/otp/resend", asyncHandler(resendEmailOtp));
  *             type: object
  *             required: [email, otp]
  *             properties:
- *               email: { type: string, example: "partner@gmail.com" }
- *               otp: { type: string, example: "123456" }
+ *               email: { type: string, example: "partner@gmail.com", description: "Email address that received the OTP." }
+ *               otp: { type: string, example: "123456", description: "The OTP to verify (always 123456 until a real email provider is wired up)." }
  *     responses:
  *       200:
  *         description: Logged in
@@ -176,7 +176,7 @@ router.post("/email/otp/verify", asyncHandler(verifyEmailOtp));
  *             type: object
  *             required: [idToken]
  *             properties:
- *               idToken: { type: string }
+ *               idToken: { type: string, description: "Google ID token obtained by the partner app's Google Sign-In SDK." }
  *     responses:
  *       200:
  *         description: Logged in. Body has token, partner and isNewPartner

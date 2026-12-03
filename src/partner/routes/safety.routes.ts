@@ -31,6 +31,7 @@ router.get("/blocks", asyncHandler(listBlocks));
  *         name: userId
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the user to block.
  *     responses:
  *       200:
  *         description: Blocked
@@ -40,12 +41,14 @@ router.get("/blocks", asyncHandler(listBlocks));
  *         description: User not found
  *   delete:
  *     summary: Unblock a user
+ *     description: Removes an existing block so the user can call, message and send gifts to this partner again.
  *     tags: [Partner Safety]
  *     parameters:
  *       - in: path
  *         name: userId
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the user to unblock.
  *     responses:
  *       200:
  *         description: Unblocked
@@ -60,6 +63,7 @@ router.delete("/blocks/:userId", asyncHandler(unblockUser));
  * /partners/reports:
  *   post:
  *     summary: Report a user (Help and safety)
+ *     description: Files a safety report against a user for admin review, from the partner app's Help and safety screen.
  *     tags: [Partner Safety]
  *     requestBody:
  *       required: true
@@ -69,9 +73,9 @@ router.delete("/blocks/:userId", asyncHandler(unblockUser));
  *             type: object
  *             required: [userId, reason]
  *             properties:
- *               userId: { type: string }
- *               reason: { type: string, enum: [abusive, sexual_harassment, spam, fake_profile, other] }
- *               note: { type: string, maxLength: 500 }
+ *               userId: { type: string, description: "MongoDB ObjectId of the user being reported." }
+ *               reason: { type: string, enum: [abusive, sexual_harassment, spam, fake_profile, other], description: "Category of the complaint." }
+ *               note: { type: string, maxLength: 500, description: "Optional free-text details about the report." }
  *     responses:
  *       201:
  *         description: Report created (status open)

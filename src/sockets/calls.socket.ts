@@ -3,7 +3,7 @@ import { Types } from "mongoose";
 import { CallLog, CallStatus } from "../models/CallLog";
 import { User } from "../models/User";
 import { Partner } from "../models/Partner";
-import { DIAMONDS_PER_MINUTE_CALL } from "../config/diamondPackages";
+import { getRatePerMinute } from "../shared/services/callRate.service";
 import { RING_TIMEOUT_MS } from "../config/presence";
 import { endOngoingCall, postCallOutcomeMessage, scheduleDiamondLimit } from "../shared/services/call.service";
 import { notifyPartner } from "../shared/services/notification.service";
@@ -92,7 +92,8 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
       const caller = await User.findById(actor.id);
       if (!caller) throw new HttpError(404, "User not found");
-      if (caller.diamondBalance < DIAMONDS_PER_MINUTE_CALL) {
+      const ratePerMinute = await getRatePerMinute(partner.isVip);
+      if (caller.diamondBalance < ratePerMinute) {
         throw new HttpError(402, "Insufficient diamond balance to start a call");
       }
       await assertPartnerCallable(partner, caller._id);
@@ -148,7 +149,11 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         const channel = String(call._id);
         const partnerToken = generateAgoraToken(channel, uidFromId(actor.id));
         const caller = await User.findById(call.callerId).select("diamondBalance");
-        if (caller) scheduleDiamondLimit(io, channel, caller.diamondBalance);
+        if (caller) {
+          const partner = await Partner.findById(call.partnerId).select("isVip");
+          const ratePerMinute = await getRatePerMinute(partner?.isVip ?? false);
+          scheduleDiamondLimit(io, channel, caller.diamondBalance, ratePerMinute);
+        }
 
         io.to(room("user", String(call.callerId))).emit("call:accepted", { callId: call._id, channel });
         ack?.({ call, channel, token: partnerToken });

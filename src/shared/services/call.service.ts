@@ -2,8 +2,9 @@
 import { Server } from "socket.io";
 import { CallLog } from "../../models/CallLog";
 import { User } from "../../models/User";
+import { Partner } from "../../models/Partner";
 import { Transaction } from "../../models/Transaction";
-import { DIAMONDS_PER_MINUTE_CALL } from "../../config/diamondPackages";
+import { getRatePerMinute } from "./callRate.service";
 import { CALL_RECONNECT_GRACE_MS } from "../../config/presence";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
@@ -88,8 +89,10 @@ export async function endOngoingCall(
   let diamondsCharged = 0;
   const caller = await User.findById(claimed.callerId);
   if (caller) {
+    const partner = await Partner.findById(claimed.partnerId).select("isVip");
+    const ratePerMinute = await getRatePerMinute(partner?.isVip ?? false);
     const minutesBilled = Math.ceil(durationSeconds / 60);
-    const fullCost = minutesBilled * DIAMONDS_PER_MINUTE_CALL;
+    const fullCost = minutesBilled * ratePerMinute;
     diamondsCharged = Math.min(fullCost, caller.diamondBalance);
 
     caller.diamondBalance -= diamondsCharged;
@@ -116,8 +119,8 @@ export async function endOngoingCall(
 }
 
 // Starts the countdown to the point where the caller runs out of diamonds.
-export function scheduleDiamondLimit(io: Server, callId: string, diamondBalance: number): void {
-  const maxSeconds = Math.floor(diamondBalance / DIAMONDS_PER_MINUTE_CALL) * 60;
+export function scheduleDiamondLimit(io: Server, callId: string, diamondBalance: number, ratePerMinute: number): void {
+  const maxSeconds = Math.floor(diamondBalance / ratePerMinute) * 60;
   const timer = setTimeout(() => {
     limitTimers.delete(callId);
     endOngoingCall(io, callId, "out_of_diamonds").catch((err) => logError(`Calls: out-of-diamonds end failed for ${callId}`, err));

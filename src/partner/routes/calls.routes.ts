@@ -21,9 +21,11 @@ router.use(requirePartnerAuth);
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number, starting at 1.
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20 }
+ *         description: Number of calls per page.
  *     responses:
  *       200:
  *         description: Page of past calls

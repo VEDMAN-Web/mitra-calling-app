@@ -18,6 +18,7 @@ router.use(requireUserAuth);
  *         name: partnerId
  *         required: true
  *         schema: { type: string }
+ *         description: The partner to send the gift to
  *     requestBody:
  *       required: true
  *       content:
@@ -26,7 +27,7 @@ router.use(requireUserAuth);
  *             type: object
  *             required: [giftId]
  *             properties:
- *               giftId: { type: string, example: "rose" }
+ *               giftId: { type: string, example: "rose", description: "Id of the gift to send; must match one of the configured gifts" }
  *     responses:
  *       201:
  *         description: Gift sent, sender's new diamond balance returned
@@ -34,6 +35,10 @@ router.use(requireUserAuth);
  *         description: Invalid giftId
  *       402:
  *         description: Insufficient diamond balance
+ *       403:
+ *         description: Partner is not available (blocked)
+ *       404:
+ *         description: Partner not found
  */
 router.post("/:partnerId/gift", asyncHandler(sendGift));
 

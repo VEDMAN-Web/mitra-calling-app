@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
-import { uploadPartnerDocs, uploadPartnerPreviewVideo } from "../../config/upload";
-import { getMe, updateMe, uploadPreviewVideo, addVideo, submitVerification } from "../controllers/profile.controller";
+import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets } from "../../config/upload";
+import { getMe, updateMe, uploadPreviewVideo, uploadVideos, uploadAssets, submitVerification } from "../controllers/profile.controller";
 
 const router = Router();
 router.use(requirePartnerAuth);
@@ -33,22 +33,22 @@ router.get("/me", asyncHandler(getMe));
  *           schema:
  *             type: object
  *             properties:
- *               name: { type: string }
- *               languages: { type: array, items: { type: string } }
- *               bio: { type: string }
+ *               name: { type: string, description: "New display name shown to users." }
+ *               languages: { type: array, items: { type: string }, description: "Languages this partner speaks." }
+ *               bio: { type: string, description: "Short bio shown on the partner's profile." }
  *               avatar: { type: string, format: binary, description: "Profile photo file - uploaded and stored, served back as avatarUrl" }
- *               phone: { type: string }
- *               email: { type: string }
+ *               phone: { type: string, description: "New phone number; rejected with 409 if already used by another account." }
+ *               email: { type: string, description: "New email address; rejected with 409 if already used by another account." }
  *         application/json:
  *           schema:
  *             type: object
  *             properties:
- *               name: { type: string }
- *               languages: { type: array, items: { type: string } }
- *               bio: { type: string }
- *               avatarUrl: { type: string }
- *               phone: { type: string }
- *               email: { type: string }
+ *               name: { type: string, description: "New display name shown to users." }
+ *               languages: { type: array, items: { type: string }, description: "Languages this partner speaks." }
+ *               bio: { type: string, description: "Short bio shown on the partner's profile." }
+ *               avatarUrl: { type: string, description: "Direct URL to use as the avatar instead of uploading a file." }
+ *               phone: { type: string, description: "New phone number; rejected with 409 if already used by another account." }
+ *               email: { type: string, description: "New email address; rejected with 409 if already used by another account." }
  *     responses:
  *       200:
  *         description: Updated profile
@@ -72,7 +72,7 @@ router.patch("/me", uploadPartnerDocs.single("avatar"), asyncHandler(updateMe));
  *             type: object
  *             required: [previewVideo]
  *             properties:
- *               previewVideo: { type: string, format: binary }
+ *               previewVideo: { type: string, format: binary, description: "Video clip; replaces any existing preview video." }
  *     responses:
  *       201:
  *         description: Preview video uploaded
@@ -85,8 +85,8 @@ router.post("/me/preview-video", uploadPartnerPreviewVideo.single("previewVideo"
  * @openapi
  * /partners/me/videos:
  *   post:
- *     summary: Add a video to my profile (max 3)
- *     description: Uploads a video clip and appends it to the partner's videos list, stored in this partner's folder in Google Drive. Fails with 409 once the partner already has 3 videos.
+ *     summary: Upload my profile videos (exactly 3)
+ *     description: Replaces the partner's videos list with the uploaded clips, stored in this partner's folder in Google Drive. Requires exactly 3 videos, each up to 100MB. Any previously uploaded videos are deleted from Drive.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -94,18 +94,48 @@ router.post("/me/preview-video", uploadPartnerPreviewVideo.single("previewVideo"
  *         multipart/form-data:
  *           schema:
  *             type: object
- *             required: [video]
+ *             required: [videos]
  *             properties:
- *               video: { type: string, format: binary }
+ *               videos:
+ *                 type: array
+ *                 items: { type: string, format: binary }
+ *                 minItems: 3
+ *                 maxItems: 3
  *     responses:
  *       201:
- *         description: Video added
+ *         description: Videos uploaded
  *       400:
- *         description: video file is required
- *       409:
- *         description: Already have the maximum of 3 videos
+ *         description: Exactly 3 videos are required, or a file is not a video, or exceeds 100MB
  */
-router.post("/me/videos", uploadPartnerPreviewVideo.single("video"), asyncHandler(addVideo));
+router.post("/me/videos", uploadPartnerVideos.array("videos", 3), asyncHandler(uploadVideos));
+
+/**
+ * @openapi
+ * /partners/me/assets:
+ *   post:
+ *     summary: Upload my profile gallery images (3 to 5)
+ *     description: Replaces the partner's gallery with the uploaded images. Requires at least 3 and at most 5 images, each an image file up to 2MB. Any previously uploaded gallery images are deleted.
+ *     tags: [Partner Profile]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [assets]
+ *             properties:
+ *               assets:
+ *                 type: array
+ *                 items: { type: string, format: binary }
+ *                 minItems: 3
+ *                 maxItems: 5
+ *     responses:
+ *       201:
+ *         description: Gallery uploaded
+ *       400:
+ *         description: At least 3 asset images are required, or a file is not an image, or exceeds 2MB
+ */
+router.post("/me/assets", uploadPartnerAssets.array("assets", 5), asyncHandler(uploadAssets));
 
 /**
  * @openapi
@@ -122,8 +152,8 @@ router.post("/me/videos", uploadPartnerPreviewVideo.single("video"), asyncHandle
  *             type: object
  *             required: [idType, idImage, selfieImage]
  *             properties:
- *               idType: { type: string, enum: [aadhaar, driving_licence, passport, voter_id] }
- *               age: { type: number }
+ *               idType: { type: string, enum: [aadhaar, driving_licence, passport, voter_id], description: "Type of government ID document being uploaded." }
+ *               age: { type: number, description: "Partner's age; saved to her profile if provided." }
  *               name: { type: string, description: "Display name" }
  *               idImage: { type: string, format: binary }
  *               selfieImage: { type: string, format: binary }
