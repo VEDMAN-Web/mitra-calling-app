@@ -32,12 +32,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     required RealCallEngine engine,
     required PermissionService permissions,
     this.realCallDuration = const Duration(seconds: 60),
+    this.noAnswerTimeout = const Duration(seconds: 10),
   }) : _repository = repository,
        _engine = engine,
        _permissions = permissions,
        super(const RealCallState()) {
     on<RealCallRequested>(_onRequested);
     on<RealCallEndPressed>(_onEndPressed);
+    on<RealCallCancelSilently>(_onCancelSilently);
     on<RealCallMuteToggled>(_onMuteToggled);
     on<RealCallCameraFlipped>((_, _) => _engine.switchCamera());
     on<_RealCallSocketEvent>(_onSocketEvent);
@@ -45,6 +47,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     on<_RealCallTick>(
       (_, emit) => emit(state.copyWith(seconds: state.seconds + 1)),
     );
+    on<_RealCallNoAnswerTimedOut>(_onNoAnswerTimedOut);
     _subscriptions = [
       _repository.events.listen((e) => add(_RealCallSocketEvent(e))),
       _engine.events.listen((e) => add(_RealCallEngineEvent(e))),
@@ -64,12 +67,23 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// test overrides it).
   final Duration realCallDuration;
 
+  /// How long the connecting screen waits for `call:accepted` before falling
+  /// back to that partner's video (10 s unless a test overrides it).
+  final Duration noAnswerTimeout;
+
   /// End was pressed before `call:start` was answered.
   bool _cancelRequested = false;
+
+  /// [RealCallCancelSilently] arrived before `call:start` was answered: the
+  /// call ends quietly (no message) once the ack arrives.
+  bool _cancelSilently = false;
   Timer? _ticker;
 
   /// Auto-ends the call after [realCallDuration] in the channel.
   Timer? _autoEndTimer;
+
+  /// Ends the connecting wait after [noAnswerTimeout] with no answer yet.
+  Timer? _noAnswerTimer;
 
   Future<void> _onRequested(
     RealCallRequested event,
@@ -78,6 +92,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     if (state.isCallActive) return;
     final profile = event.profile;
     _cancelRequested = false;
+    _cancelSilently = false;
     _callId = null;
     ChatLog.log('CALL_REAL', 'start: partnerId=${profile.id}');
     emit(RealCallState(status: RealCallStatus.starting, profile: profile));
@@ -104,10 +119,18 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     if (emit.isDone) return;
     if (_cancelRequested) {
       await _endOnServer(_callId!);
-      _finish(emit, AppStrings.realCallCancelled);
+      final silent = _cancelSilently;
+      _cancelSilently = false;
+      _finish(emit, AppStrings.realCallCancelled, silent: silent);
       return;
     }
     emit(state.copyWith(status: RealCallStatus.ringing));
+    // Keeps the connecting screen up; falls back to a video if the partner
+    // has not answered by then (Condition C: never assumed, always asked).
+    _noAnswerTimer?.cancel();
+    _noAnswerTimer = Timer(noAnswerTimeout, () {
+      if (!isClosed) add(const _RealCallNoAnswerTimedOut());
+    });
   }
 
   Future<bool> _ensureMediaPermissions() async {
@@ -134,6 +157,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     switch (e.event.name) {
       case 'call:accepted':
         if (state.status != RealCallStatus.ringing) return;
+        _noAnswerTimer?.cancel();
         emit(state.copyWith(status: RealCallStatus.connecting));
         try {
           final channel = '${e.event.data['channel'] ?? ''}';
@@ -214,6 +238,27 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     );
   }
 
+  /// The call went unanswered for [noAnswerTimeout]: ends it quietly (no
+  /// "call ended" message, no Continue Call dialog) so the fallback flow
+  /// (already asking the video API) can show a video, or "The Host is Busy",
+  /// in its place.
+  Future<void> _onCancelSilently(
+    RealCallCancelSilently event,
+    Emitter<RealCallState> emit,
+  ) async {
+    if (!state.isCallActive) return;
+    final id = _callId;
+    if (id == null) {
+      // call:start is still waiting for its ack.
+      _cancelRequested = true;
+      _cancelSilently = true;
+      return;
+    }
+    await _endOnServer(id);
+    if (emit.isDone || !state.isCallActive) return;
+    _finish(emit, '', silent: true);
+  }
+
   /// `call:end` must be sent even when the channel is left locally: it
   /// stops billing and tells the partner.
   Future<void> _endOnServer(String callId) async {
@@ -242,22 +287,49 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     };
   }
 
-  /// Back to idle: media stopped, the screen closes and [message] is shown.
-  void _finish(Emitter<RealCallState> emit, String message) {
+  /// Back to idle: media stopped, the screen closes. [message] is shown
+  /// unless [silent] (the call went unanswered and a fallback video, or
+  /// "The Host is Busy", is shown in its place instead).
+  void _finish(
+    Emitter<RealCallState> emit,
+    String message, {
+    bool silent = false,
+  }) {
     _ticker?.cancel();
     _ticker = null;
     _autoEndTimer?.cancel();
     _autoEndTimer = null;
+    _noAnswerTimer?.cancel();
+    _noAnswerTimer = null;
     _callId = null;
     unawaited(_engine.leave());
-    ChatLog.log('CALL_REAL', 'finished: $message');
-    emit(RealCallState(endNotice: state.endNotice + 1, endMessage: message));
+    ChatLog.log('CALL_REAL', 'finished: ${silent ? 'fallback (no answer)' : message}');
+    emit(
+      silent
+          ? const RealCallState()
+          : RealCallState(endNotice: state.endNotice + 1, endMessage: message),
+    );
+  }
+
+  /// No `call:accepted` within [noAnswerTimeout]: a notice fires so the
+  /// fallback flow can ask the video API, while the connecting screen stays
+  /// exactly as it is (nothing here changes it).
+  void _onNoAnswerTimedOut(
+    _RealCallNoAnswerTimedOut event,
+    Emitter<RealCallState> emit,
+  ) {
+    if (state.status != RealCallStatus.starting &&
+        state.status != RealCallStatus.ringing) {
+      return;
+    }
+    emit(state.copyWith(noAnswerNotice: state.noAnswerNotice + 1));
   }
 
   @override
   Future<void> close() async {
     _ticker?.cancel();
     _autoEndTimer?.cancel();
+    _noAnswerTimer?.cancel();
     for (final s in _subscriptions) {
       await s.cancel();
     }

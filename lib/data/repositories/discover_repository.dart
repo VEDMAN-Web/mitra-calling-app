@@ -2,6 +2,7 @@ import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
 import '../../core/network/chat_socket_service.dart';
+import '../models/call_eligibility_response.dart';
 import '../models/discover_response.dart';
 import '../models/favorites_response.dart';
 import '../models/partner_details_response.dart';
@@ -65,6 +66,18 @@ class DiscoverRepository {
     return PartnerVideosResponse.fromJson(response.data);
   }
 
+  /// `GET /api/discover/{partnerId}/videos/fallback`: the partner's next
+  /// unwatched video, used when a real (Agora) call to them went unanswered.
+  /// Throws `ApiException` on failure.
+  Future<PartnerVideosResponse> getPartnerVideosFallback(
+    String partnerId,
+  ) async {
+    final response = await _api.get(
+      ApiEndpoints.partnerVideosFallback(partnerId),
+    );
+    return PartnerVideosResponse.fromJson(response.data);
+  }
+
   /// `POST /api/discover/{partnerId}/videos/watched` with `{url}`: the
   /// partner's video [url] (as sent by [getPartnerVideos]) was watched.
   /// Throws `ApiException` on failure.
@@ -116,5 +129,18 @@ class DiscoverRepository {
       );
     }
     return isFavorited;
+  }
+
+  /// `POST /api/calls/check-eligibility` with `{partnerId}`: whether the
+  /// user has enough diamonds for a call with that partner.
+  /// Throws `ApiException` on failure.
+  Future<CallEligibilityResponse> checkCallEligibility(
+    String partnerId,
+  ) async {
+    final response = await _api.post(
+      ApiEndpoints.checkCallEligibility,
+      data: {'partnerId': partnerId},
+    );
+    return CallEligibilityResponse.fromJson(response.data);
   }
 }

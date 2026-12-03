@@ -14,6 +14,8 @@ class IncomingCallState extends Equatable {
     this.videos,
     this.hostBusyNotice = 0,
     this.isFreeCall = false,
+    this.hasEnoughDiamonds = false,
+    this.eligibilityNotice = 0,
   });
 
   /// [videoCall] is the app's one free first call (no payment dialog
@@ -54,6 +56,15 @@ class IncomingCallState extends Equatable {
   /// for the user's choice there; null otherwise.
   final ProfileModel? pendingCall;
 
+  /// The `check-eligibility` API's answer for [pendingCall], read when
+  /// [eligibilityNotice] opens its dialog.
+  final bool hasEnoughDiamonds;
+
+  /// Non-zero (and new each time) when Accept's `check-eligibility` call
+  /// answered and [pendingCall] is waiting for "Spend"/"Buy Diamonds" or
+  /// "Watch Reward Ad".
+  final int eligibilityNotice;
+
   /// A profile is being fetched for the next call.
   final bool isPreparing;
 
@@ -92,5 +103,7 @@ class IncomingCallState extends Equatable {
     videos,
     hostBusyNotice,
     isFreeCall,
+    hasEnoughDiamonds,
+    eligibilityNotice,
   ];
 }

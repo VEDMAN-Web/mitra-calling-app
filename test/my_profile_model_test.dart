@@ -8,6 +8,7 @@ const _user = {
   'isGuest': true,
   'name': 'Sumit',
   'coinBalance': 100,
+  'diamondBalance': 150,
   'favorites': [],
   'age': 25,
   'imageUrl': 'https://host/uploads/users/a.png',
@@ -18,6 +19,7 @@ void main() {
     final r = MyProfileResponse.fromJson({'user': _user, 'totalFavorites': 4});
     expect(r.totalFavorites, 4);
     expect(r.user.age, 25);
+    expect(r.user.diamondBalance, 150);
     expect(r.user.displayImageUrl, 'https://host/uploads/users/a.png');
     expect(MyProfileResponse.fromJson(r.toJson()), r);
   });

@@ -134,6 +134,7 @@ class _FakeApiService extends Fake implements ApiService {
     'name': 'Guest explorer 1',
     'isGuest': true,
     'coinBalance': 100,
+    'diamondBalance': 150,
     'favorites': <String>[],
     'createdAt': '2026-11-24T08:46:51.771Z',
   };
@@ -2111,10 +2112,12 @@ void main() {
           ),
           findsOneWidget,
         );
+        // The diamond balance (not coinBalance, a different number in the
+        // fixture) is shown.
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('stat-coins')),
-            matching: find.text('100'),
+            matching: find.text('150'),
           ),
           findsOneWidget,
         );

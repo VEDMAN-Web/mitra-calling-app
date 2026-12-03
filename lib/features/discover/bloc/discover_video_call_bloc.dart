@@ -49,16 +49,29 @@ class DiscoverVideoCallBloc
     on<DiscoverVideoCallEnded>((_, emit) => _finish(emit));
     on<_DiscoverVideoCallTimedOut>((_, emit) => _finish(emit));
     on<DiscoverVideoCallDurationShown>(_onDurationShown);
-    on<DiscoverRealCallFinished>(
-      (_, emit) => emit(state._copy(clearRealCall: true)),
+    on<DiscoverRealCallFinished>((_, emit) => _onRealCallFinished(emit));
+    on<DiscoverVideoCallFallbackRequested>(_onFallbackRequested);
+    on<DiscoverVideoCallContinueRequested>(_onContinueRequested);
+    on<DiscoverVideoCallContinueDismissed>(
+      (_, emit) => emit(state._copy(clearContinuePrompt: true)),
     );
     on<_DiscoverVideoCallLogged>(
       (_, emit) => emit(state._copy(callLogNotice: ++_callLogNoticeId)),
     );
   }
 
-  /// How long a call lasts before it ends by itself.
+  /// How long a call lasts before it ends by itself when the videos API
+  /// sends no `index` (the older response shape).
   final Duration callDuration;
+
+  /// Call `index` 0 -> 30 s, 1 and 2 -> 60 s, same as the automatic
+  /// incoming calls: the server's own `video.index` on the videos response
+  /// says which of these a given call is.
+  static const List<Duration> videoCallDurations = [
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+    Duration(seconds: 60),
+  ];
 
   final DiscoverRepository _repository;
   final FreeCallRepository _freeCall;
@@ -76,6 +89,14 @@ class DiscoverVideoCallBloc
   int _busyNoticeId = 0;
   int _discoverRefreshNoticeId = 0;
   int _callLogNoticeId = 0;
+  int _continueNoticeId = 0;
+  int _cancelRealCallNoticeId = 0;
+
+  /// Set right before a quiet (no message, no Continue dialog) real-call
+  /// cancellation is requested of the real-call bloc, for the no-answer
+  /// fallback: the finished event that follows must not open the Continue
+  /// Call dialog (the fallback flow already decided what shows instead).
+  bool _suppressNextRealCallFinished = false;
 
   /// The duration the call screen shows, for the call log.
   int _shownSeconds = 0;
@@ -91,6 +112,7 @@ class DiscoverVideoCallBloc
         state.realCall != null ||
         state.pendingProfile != null ||
         state.checkingProfile != null ||
+        state.continuePrompt != null ||
         (_isOtherCallActive?.call() ?? false)) {
       return;
     }
@@ -123,12 +145,14 @@ class DiscoverVideoCallBloc
       return;
     }
     if (videos == null || !_hasPlayableVideo(videos, profile.id)) {
-      // "The Host is Busy", then a fresh Discover list.
+      // "The Host is Busy". An Exclusive partner is then hidden with a
+      // fresh Discover list; a VIP partner stays visible (never hidden for
+      // being busy).
       emit(
         state._copy(
           clearChecking: true,
           busyNotice: ++_busyNoticeId,
-          discoverRefreshNotice: ++_discoverRefreshNoticeId,
+          discoverRefreshNotice: _refreshNoticeFor(profile),
         ),
       );
       return;
@@ -149,6 +173,12 @@ class DiscoverVideoCallBloc
       ),
     );
   }
+
+  /// A VIP partner stays visible in Discover when "The Host is Busy" (never
+  /// hidden for being busy); only an Exclusive partner is hidden, with a
+  /// fresh Discover list.
+  int? _refreshNoticeFor(ProfileModel profile) =>
+      profile.isVip ? null : ++_discoverRefreshNoticeId;
 
   /// A video URL the player can stream, sent for this very partner (the
   /// same checks the call screen applies before playing).
@@ -185,6 +215,14 @@ class DiscoverVideoCallBloc
     emit(state._copy(clearPending: true, clearVideos: true));
   }
 
+  /// The call's `index` (0, 1 or 2) decides how long it lasts (30 s, 60 s,
+  /// 60 s); an older response with no `index` falls back to [callDuration].
+  Duration _durationFor(PartnerVideosResponse videos) {
+    final index = videos.index;
+    if (index == null) return callDuration;
+    return videoCallDurations[index.clamp(0, videoCallDurations.length - 1)];
+  }
+
   void _start(
     ProfileModel profile,
     PartnerVideosResponse videos,
@@ -193,31 +231,180 @@ class DiscoverVideoCallBloc
   }) {
     _timer?.cancel();
     _shownSeconds = 0;
+    final duration = _durationFor(videos);
     emit(
       state._copy(
         videoCall: profile,
         videos: videos,
+        videoDuration: duration,
         isFreeCall: isFreeCall,
         clearPending: true,
         clearChecking: true,
+        clearRealCall: true,
       ),
     );
-    _timer = Timer(callDuration, () {
+    _timer = Timer(duration, () {
       if (!isClosed) add(const _DiscoverVideoCallTimedOut());
     });
   }
 
   /// The call is over (time is up, or End): logged with the duration the
-  /// screen showed, and the screen closes.
-  void _finish(Emitter<DiscoverVideoCallState> emit) {
+  /// screen showed, then the screen closes. Before its last index (2), the
+  /// Continue Call dialog offers to watch an ad and carry on with the same
+  /// partner; at index 2 (or an older response with no index) "The Host is
+  /// Busy" shows instead, same as a fresh tap with no video.
+  Future<void> _finish(Emitter<DiscoverVideoCallState> emit) async {
     final profile = state.videoCall;
     if (profile == null) return;
     _timer?.cancel();
     _logCall(profile.id, _shownSeconds);
     _shownSeconds = 0;
+    final index = state.videos?.index;
+    final atLastIndex =
+        index == null || index >= videoCallDurations.length - 1;
+    if (atLastIndex) {
+      emit(
+        state._copy(
+          clearVideoCall: true,
+          clearVideos: true,
+          isFreeCall: false,
+          busyNotice: ++_busyNoticeId,
+          discoverRefreshNotice: _refreshNoticeFor(profile),
+        ),
+      );
+      return;
+    }
     emit(
-      state._copy(clearVideoCall: true, clearVideos: true, isFreeCall: false),
+      state._copy(
+        clearVideoCall: true,
+        clearVideos: true,
+        isFreeCall: false,
+        checkingProfile: profile,
+      ),
     );
+    await _promptContinue(profile, emit);
+  }
+
+  /// A real (Agora) call ended: the Continue Call dialog offers to watch an
+  /// ad and call the videos API again for the same partner (Condition C:
+  /// the fresh response decides what happens next, never assumed). Skipped
+  /// when the call was instead cancelled quietly because it went unanswered
+  /// (the no-answer fallback already decided what shows next).
+  Future<void> _onRealCallFinished(Emitter<DiscoverVideoCallState> emit) async {
+    if (_suppressNextRealCallFinished) {
+      _suppressNextRealCallFinished = false;
+      emit(state._copy(clearRealCall: true));
+      return;
+    }
+    final profile = state.realCall;
+    if (profile == null) {
+      emit(state._copy(clearRealCall: true));
+      return;
+    }
+    emit(state._copy(clearRealCall: true, checkingProfile: profile));
+    await _promptContinue(profile, emit);
+  }
+
+  /// Asks `check-eligibility` for [profile] (fail-safe: a failed request
+  /// counts as not enough diamonds) and then opens the Continue Call
+  /// dialog with that answer. [profile] is held in [checkingProfile]
+  /// meanwhile, so nothing else may start in between.
+  Future<void> _promptContinue(
+    ProfileModel profile,
+    Emitter<DiscoverVideoCallState> emit,
+  ) async {
+    bool hasEnough;
+    try {
+      final result = await _repository.checkCallEligibility(profile.id);
+      hasEnough = result.hasEnoughDiamonds;
+    } catch (e) {
+      debugPrint('[CALL CHECK] eligibility partner=${profile.id} failed: $e');
+      hasEnough = false;
+    }
+    if (emit.isDone || state.checkingProfile?.id != profile.id) return;
+    emit(
+      state._copy(
+        clearChecking: true,
+        continuePrompt: profile,
+        continueNotice: ++_continueNoticeId,
+        hasEnoughDiamonds: hasEnough,
+      ),
+    );
+  }
+
+  /// [profile]'s real (Agora) call went unanswered for 10 s: the videos API
+  /// is asked again, this time with the fallback endpoint (ignores VIP /
+  /// online / real-call logic, always the partner's next unwatched video).
+  /// A playable video plays (the call's `index` decides its duration, same
+  /// as any other video call); none means "The Host is Busy" (a VIP partner
+  /// stays visible; Condition from Section 5). Either way the pending real
+  /// call is then cancelled quietly: no "call ended" message, no Continue
+  /// Call dialog for it (the real call screen stays up until this resolves,
+  /// so nothing about it changes meanwhile).
+  Future<void> _onFallbackRequested(
+    DiscoverVideoCallFallbackRequested event,
+    Emitter<DiscoverVideoCallState> emit,
+  ) async {
+    final profile = event.profile;
+    if (state.realCall?.id != profile.id) return;
+    PartnerVideosResponse? videos;
+    try {
+      videos = await _repository.getPartnerVideosFallback(profile.id);
+    } catch (e) {
+      debugPrint('[CALL CHECK] fallback partner=${profile.id} failed: $e');
+      videos = null;
+    }
+    if (emit.isDone || state.realCall?.id != profile.id) return;
+    _suppressNextRealCallFinished = true;
+    if (videos == null || !_hasPlayableVideo(videos, profile.id)) {
+      emit(
+        state._copy(
+          clearRealCall: true,
+          busyNotice: ++_busyNoticeId,
+          discoverRefreshNotice: _refreshNoticeFor(profile),
+          cancelRealCallNotice: ++_cancelRealCallNoticeId,
+        ),
+      );
+      return;
+    }
+    _start(profile, videos, emit);
+    emit(state._copy(cancelRealCallNotice: ++_cancelRealCallNoticeId));
+  }
+
+  /// "Watch Ad to Continue": fetches [DiscoverVideoCallState.continuePrompt]'s
+  /// videos again and follows the fresh response, exactly like a first tap
+  /// (real call, playable video, or "The Host is Busy").
+  Future<void> _onContinueRequested(
+    DiscoverVideoCallContinueRequested event,
+    Emitter<DiscoverVideoCallState> emit,
+  ) async {
+    final profile = state.continuePrompt;
+    if (profile == null) return;
+    emit(state._copy(clearContinuePrompt: true));
+    PartnerVideosResponse? videos;
+    try {
+      videos = await _repository.getPartnerVideos(profile.id);
+    } catch (e) {
+      debugPrint('[CALL CHECK] continue partner=${profile.id} failed: $e');
+      videos = null;
+    }
+    if (emit.isDone) return;
+    if (videos != null &&
+        videos.isRealCall &&
+        (videos.id.isEmpty || videos.id == profile.id)) {
+      emit(state._copy(realCall: profile));
+      return;
+    }
+    if (videos == null || !_hasPlayableVideo(videos, profile.id)) {
+      emit(
+        state._copy(
+          busyNotice: ++_busyNoticeId,
+          discoverRefreshNotice: _refreshNoticeFor(profile),
+        ),
+      );
+      return;
+    }
+    _start(profile, videos, emit);
   }
 
   void _onDurationShown(

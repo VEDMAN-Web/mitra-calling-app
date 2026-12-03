@@ -14,6 +14,7 @@ class RealCallState extends Equatable {
     this.isMuted = false,
     this.endNotice = 0,
     this.endMessage,
+    this.noAnswerNotice = 0,
   });
 
   final RealCallStatus status;
@@ -33,6 +34,10 @@ class RealCallState extends Equatable {
   final int endNotice;
   final String? endMessage;
 
+  /// New each time a VIP real call goes unanswered for 10 s: the connecting
+  /// screen stays up while the video API is asked for a fallback video.
+  final int noAnswerNotice;
+
   bool get isCallActive => status != RealCallStatus.idle;
 
   RealCallState copyWith({
@@ -42,6 +47,7 @@ class RealCallState extends Equatable {
     bool clearRemote = false,
     int? seconds,
     bool? isMuted,
+    int? noAnswerNotice,
   }) => RealCallState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
@@ -50,6 +56,7 @@ class RealCallState extends Equatable {
     isMuted: isMuted ?? this.isMuted,
     endNotice: endNotice,
     endMessage: endMessage,
+    noAnswerNotice: noAnswerNotice ?? this.noAnswerNotice,
   );
 
   @override
@@ -61,5 +68,6 @@ class RealCallState extends Equatable {
     isMuted,
     endNotice,
     endMessage,
+    noAnswerNotice,
   ];
 }

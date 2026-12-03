@@ -22,6 +22,14 @@ class RealCallEndPressed extends RealCallEvent {
   const RealCallEndPressed();
 }
 
+/// The call went unanswered for 10 s and a fallback video (or "The Host is
+/// Busy") is being shown instead: ends the call quietly, with no "call
+/// ended" message and no Continue Call dialog (the fallback flow handles
+/// both on its own).
+class RealCallCancelSilently extends RealCallEvent {
+  const RealCallCancelSilently();
+}
+
 class RealCallMuteToggled extends RealCallEvent {
   const RealCallMuteToggled();
 }
@@ -47,4 +55,8 @@ class _RealCallEngineEvent extends RealCallEvent {
 
 class _RealCallTick extends RealCallEvent {
   const _RealCallTick();
+}
+
+class _RealCallNoAnswerTimedOut extends RealCallEvent {
+  const _RealCallNoAnswerTimedOut();
 }

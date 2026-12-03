@@ -11,6 +11,7 @@ import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/data/models/discover_response.dart';
 import 'package:mitra_user_app/data/models/favorites_response.dart';
 import 'package:mitra_user_app/data/models/partner_details_response.dart';
+import 'package:mitra_user_app/data/models/call_eligibility_response.dart';
 import 'package:mitra_user_app/data/models/partner_videos_response.dart';
 import 'package:mitra_user_app/data/models/profile_model.dart';
 import 'package:mitra_user_app/data/repositories/call_limit_repository.dart';
@@ -72,6 +73,10 @@ class _FakeRepo implements DiscoverRepository {
   bool videosFail = false;
   bool noVideo = false;
 
+  /// The server's own `video.index`; null answers with no index at all
+  /// (the older response shape), as every other test in this file expects.
+  int? serverIndex;
+
   @override
   Future<PartnerVideosResponse> getPartnerVideos(String partnerId) async {
     videoRequests.add(partnerId);
@@ -79,11 +84,17 @@ class _FakeRepo implements DiscoverRepository {
     return PartnerVideosResponse(
       id: partnerId,
       video: noVideo ? '' : 'https://cdn.test/$partnerId.mp4',
+      index: serverIndex,
     );
   }
 
   @override
   Future<void> markVideoWatched(String partnerId, String url) async {}
+
+  @override
+  Future<PartnerVideosResponse> getPartnerVideosFallback(
+    String partnerId,
+  ) async => getPartnerVideos(partnerId);
 
   /// Call-log requests sent: (partnerId, status, durationSeconds).
   final List<(String, CallLogStatus, int)> callLogs = [];
@@ -102,6 +113,20 @@ class _FakeRepo implements DiscoverRepository {
     callLogs.add((partnerId, status, durationSeconds));
     callerRoles.add(callerRole);
     if (callLogFails) throw const ApiException('Server error.');
+  }
+
+  /// Eligibility requests sent (partner ids), and how they answer.
+  final List<String> eligibilityRequests = [];
+  bool hasEnoughDiamonds = true;
+  bool eligibilityFails = false;
+
+  @override
+  Future<CallEligibilityResponse> checkCallEligibility(
+    String partnerId,
+  ) async {
+    eligibilityRequests.add(partnerId);
+    if (eligibilityFails) throw const ApiException('Server error.');
+    return CallEligibilityResponse(hasEnoughDiamonds: hasEnoughDiamonds);
   }
 }
 
@@ -124,6 +149,17 @@ class _SlowVideosRepo extends _FakeRepo {
   Future<PartnerVideosResponse> getPartnerVideos(String partnerId) async {
     await Future<void>.delayed(const Duration(seconds: 1));
     return super.getPartnerVideos(partnerId);
+  }
+}
+
+/// Answers the check-eligibility request 1 s later.
+class _SlowEligibilityRepo extends _FakeRepo {
+  @override
+  Future<CallEligibilityResponse> checkCallEligibility(
+    String partnerId,
+  ) async {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    return super.checkCallEligibility(partnerId);
   }
 }
 
@@ -170,7 +206,7 @@ void main() {
     async.flushMicrotasks();
   }
 
-  group('partner-wise sequences: each partner rings exactly 3 times', () {
+  group('automatic call sequences (at most 3 calls per session in total)', () {
     /// A bloc over [count] Exclusive partners (p0, p1, ...).
     void withPartners(
       int count,
@@ -216,6 +252,10 @@ void main() {
     (String, int, int) acceptToEnd(FakeAsync async, IncomingCallBloc b) {
       final id = b.state.call!.id;
       b.add(const IncomingCallAccepted());
+      async.flushMicrotasks();
+      // "Spend Diamonds & Continue" on the eligibility dialog that opens
+      // for this normal (not free) accept.
+      b.add(const IncomingCallDiamondsSpent());
       async.flushMicrotasks();
       expect(b.state.videoCall, isNotNull);
       final seconds = b.state.videoDuration.inSeconds;
@@ -271,27 +311,29 @@ void main() {
       });
     });
 
-    test('every partner has its own sequence, independent of the others', () {
-      withPartners(3, (async, b, sess, repo) {
-        final rec = <(String, int, int)>[];
-        for (var k = 0; k < 20 && ringsWithin(async, b, 120); k++) {
-          rec.add(acceptToEnd(async, b));
-        }
-        expect(rec, hasLength(9), reason: '3 partners x 3 calls');
-        for (final id in ['p0', 'p1', 'p2']) {
-          final own = [
-            for (final r in rec)
-              if (r.$1 == id) (r.$2, r.$3),
-          ];
-          expect(own, [(0, 30), (1, 60), (2, 60)], reason: id);
-          expect(sess.callsOf(id), 3);
-        }
-        // All done: nobody rings and nothing is left running.
-        tickS(async, 3600);
-        expect(b.state.call, isNull);
-        expect(async.pendingTimers, isEmpty);
-      });
-    });
+    test(
+      'only 3 calls ring in the whole session, even with several partners '
+      'available',
+      () {
+        withPartners(3, (async, b, sess, repo) {
+          final rec = <(String, int, int)>[];
+          for (var k = 0; k < 20 && ringsWithin(async, b, 120); k++) {
+            rec.add(acceptToEnd(async, b));
+          }
+          expect(
+            rec,
+            hasLength(3),
+            reason: 'the session-wide cap, not 3 per partner',
+          );
+          expect(sess.shown, 3);
+          // All done: nobody rings again, however long we wait, even though
+          // other partners never used up their own 3 calls.
+          tickS(async, 3600);
+          expect(b.state.call, isNull);
+          expect(async.pendingTimers, isEmpty);
+        });
+      },
+    );
 
     test('a partner that used its 3 calls is skipped while others remain', () {
       withPartners(2, (async, b, sess, repo) {
@@ -396,34 +438,34 @@ void main() {
     });
   });
 
-  test('3 accepted calls: 7 s, 15 s, 20 s, then calls every 45 s', () {
-    run((async) {
-      final waits = [7, 15, 20];
-      for (var n = 0; n < 3; n++) {
-        tick(async, waits[n] - 1);
-        expect(bloc.state.call, isNull, reason: 'call ${n + 1} too early');
-        tick(async, 1);
-        expect(bloc.state.call, isNotNull, reason: 'call ${n + 1} missing');
-        bloc.add(const IncomingCallAccepted());
-        async.flushMicrotasks();
-        // Each call is a different partner's 1st call (partner-wise).
-        expect(bloc.state.videoIndex, 0);
-        bloc.add(const IncomingCallHungUp());
-        async.flushMicrotasks();
-      }
-      expect(session.accepted, 3);
-      // Calls keep coming, 45 s after the previous one ends.
-      for (var n = 4; n <= 6; n++) {
-        tick(async, 44);
-        expect(bloc.state.call, isNull, reason: 'call $n too early');
-        tick(async, 1);
-        expect(bloc.state.call, isNotNull, reason: 'call $n missing');
-        bloc.add(const IncomingCallDeclined());
-        async.flushMicrotasks();
-      }
-      expect(repo.calls, 6);
-    });
-  });
+  test(
+    '3 accepted calls: 7 s, 15 s, 20 s, then no more this session',
+    () {
+      run((async) {
+        final waits = [7, 15, 20];
+        for (var n = 0; n < 3; n++) {
+          tick(async, waits[n] - 1);
+          expect(bloc.state.call, isNull, reason: 'call ${n + 1} too early');
+          tick(async, 1);
+          expect(bloc.state.call, isNotNull, reason: 'call ${n + 1} missing');
+          bloc.add(const IncomingCallAccepted());
+          async.flushMicrotasks();
+          bloc.add(const IncomingCallDiamondsSpent());
+          async.flushMicrotasks();
+          // Each call is a different partner's 1st call (partner-wise).
+          expect(bloc.state.videoIndex, 0);
+          bloc.add(const IncomingCallHungUp());
+          async.flushMicrotasks();
+        }
+        expect(session.accepted, 3);
+        // The 3-calls-per-session cap is reached: nothing rings again,
+        // however long we wait.
+        tick(async, 3600);
+        expect(bloc.state.call, isNull);
+        expect(repo.calls, 3);
+      });
+    },
+  );
 
   test('declined / missed calls count: the sequence carries on, never back '
       'to 7 s', () {
@@ -445,19 +487,16 @@ void main() {
       expect(bloc.state.call, isNotNull);
       bloc.add(const IncomingCallAccepted()); // 1st accepted
       async.flushMicrotasks();
+      bloc.add(const IncomingCallDiamondsSpent());
+      async.flushMicrotasks();
       expect(bloc.state.videoIndex, 0);
       bloc.add(const IncomingCallHungUp());
       async.flushMicrotasks();
-      // Ended: 45 s from now on.
-      tick(async, 44);
+      // That was the 3rd call this session (declined, missed and accepted
+      // all count): the cap is reached, so nothing rings again.
+      expect(session.shown, 3);
+      tick(async, 3600);
       expect(bloc.state.call, isNull);
-      tick(async, 1);
-      expect(bloc.state.call, isNotNull);
-      bloc.add(const IncomingCallDeclined());
-      async.flushMicrotasks();
-      tick(async, 45);
-      expect(bloc.state.call, isNotNull);
-      expect(session.shown, 5);
     });
   });
 
@@ -593,6 +632,8 @@ void main() {
         // Double tap while the videos load: still one request.
         bloc.add(const IncomingCallAccepted());
         async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
         expect(repo.videoRequests, [caller.id]);
         expect(bloc.state.videoCall, caller);
         expect(bloc.state.videos?.id, caller.id);
@@ -645,6 +686,141 @@ void main() {
         expect(repo.callLogs, hasLength(1));
         bloc.close();
         async.flushMicrotasks();
+      });
+    });
+  });
+
+  group('check-eligibility on a normal accept (not free, not over limit)', () {
+    test('asks check-eligibility with the caller\'s id once the videos are '
+        'in, before any call screen shows', () {
+      run((async) {
+        tick(async, 7);
+        final caller = bloc.state.call!;
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        expect(repo.eligibilityRequests, [caller.id]);
+        expect(bloc.state.videoCall, isNull, reason: 'waits for the dialog');
+        expect(bloc.state.pendingCall, caller);
+        expect(bloc.state.call, isNull);
+      });
+    });
+
+    test('hasEnoughDiamonds true: the dialog opens with that answer; '
+        'Spend Diamonds starts the call', () {
+      run((async) {
+        repo.hasEnoughDiamonds = true;
+        tick(async, 7);
+        final caller = bloc.state.call!;
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        expect(bloc.state.hasEnoughDiamonds, isTrue);
+        expect(bloc.state.eligibilityNotice, isNot(0));
+        expect(bloc.state.pendingCall, caller);
+        expect(bloc.state.freeCallNotice, 0, reason: 'not the free-call path');
+        expect(repo.callLogs, isEmpty, reason: 'waits for the dialog');
+
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, caller);
+        expect(bloc.state.pendingCall, isNull);
+        tick(async, 30);
+        expect(repo.callLogs, [(caller.id, CallLogStatus.answer, 0)]);
+      });
+    });
+
+    test('hasEnoughDiamonds false: the dialog opens with that answer; '
+        'Buy Diamonds ends the call like a decline (same as the free-call '
+        'dialog)', () {
+      run((async) {
+        repo.hasEnoughDiamonds = false;
+        tick(async, 7);
+        final caller = bloc.state.call!;
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        expect(bloc.state.hasEnoughDiamonds, isFalse);
+        expect(bloc.state.eligibilityNotice, isNot(0));
+        expect(bloc.state.pendingCall, caller);
+
+        // No other call rings while the dialog holds the caller.
+        tick(async, 60);
+        expect(bloc.state.call, isNull);
+        expect(bloc.state.pendingCall, caller);
+
+        // Buy Diamonds, like every other "ran out" dialog, reports a
+        // dismissal first (the UI then opens the purchase dialog).
+        bloc.add(const IncomingCallRewardDismissed());
+        async.flushMicrotasks();
+        expect(bloc.state.pendingCall, isNull);
+        expect(bloc.state.videoCall, isNull);
+        expect(repo.callLogs, [(caller.id, CallLogStatus.reject, 0)]);
+
+        // The schedule carries on (this session's 2nd call, 15 s later).
+        tick(async, 15);
+        expect(bloc.state.call, isNotNull);
+      });
+    });
+
+    test('Watch Reward Ad starts the call either way', () {
+      run((async) {
+        repo.hasEnoughDiamonds = false;
+        tick(async, 7);
+        final caller = bloc.state.call!;
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallRewardGranted());
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, caller);
+        expect(bloc.state.pendingCall, isNull);
+      });
+    });
+
+    test('a failing check-eligibility request is treated as not enough '
+        'diamonds (fail-safe), not a crash', () {
+      run((async) {
+        repo.eligibilityFails = true;
+        tick(async, 7);
+        final caller = bloc.state.call!;
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        expect(bloc.state.hasEnoughDiamonds, isFalse);
+        expect(bloc.state.eligibilityNotice, isNot(0));
+        expect(bloc.state.pendingCall, caller);
+      });
+    });
+
+    test('declined while check-eligibility is in flight: no dialog opens '
+        'once it answers', () {
+      fakeAsync((async) {
+        final repo = _SlowEligibilityRepo();
+        final bloc = IncomingCallBloc(
+          repository: repo,
+          ringtone: _FakeRingtone(),
+          session: IncomingCallSession(),
+          random: Random(1),
+        )..add(const IncomingCallStarted());
+        tick(async, 7);
+        final caller = bloc.state.call!;
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDeclined());
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 1)); // the slow answer arrives
+        expect(bloc.state.eligibilityNotice, 0);
+        expect(bloc.state.pendingCall, isNull);
+        expect(repo.callLogs, [(caller.id, CallLogStatus.reject, 0)]);
+        bloc.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('a fast double tap on Accept asks check-eligibility once', () {
+      run((async) {
+        tick(async, 7);
+        bloc
+          ..add(const IncomingCallAccepted())
+          ..add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        expect(repo.eligibilityRequests, hasLength(1));
       });
     });
   });
@@ -709,6 +885,8 @@ void main() {
         final caller = bloc.state.call!;
         bloc.add(const IncomingCallAccepted());
         async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
         expect(repo.callLogs, isEmpty, reason: 'logged when the call ends');
         for (var s = 1; s <= 29; s++) {
           tick(async, 1);
@@ -730,6 +908,8 @@ void main() {
         final caller = bloc.state.call!;
         bloc.add(const IncomingCallAccepted());
         async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
         for (var s = 1; s <= 11; s++) {
           tick(async, 1);
           shown(async, s);
@@ -749,6 +929,8 @@ void main() {
         final caller = bloc.state.call!;
         bloc.add(const IncomingCallAccepted());
         async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
         tick(async, 30);
         expect(repo.callLogs, [(caller.id, CallLogStatus.answer, 0)]);
       });
@@ -765,6 +947,8 @@ void main() {
         tick(async, 15);
         final second = bloc.state.call!;
         bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
         async.flushMicrotasks();
         tick(async, 30);
         expect(repo.callLogs, [
@@ -783,6 +967,8 @@ void main() {
         expect(bloc.state.call, isNull);
         tick(async, 15); // the schedule carries on as before
         bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
         async.flushMicrotasks();
         expect(bloc.state.videoCall, isNotNull);
         tick(async, 30);
@@ -847,6 +1033,8 @@ void main() {
       final caller = bloc.state.call!;
       bloc.add(const IncomingCallAccepted());
       async.flushMicrotasks();
+      bloc.add(const IncomingCallDiamondsSpent());
+      async.flushMicrotasks();
       expect(bloc.state.call, isNull);
       expect(bloc.state.videoCall, caller);
       expect(ringtone.stops, 1);
@@ -875,6 +1063,8 @@ void main() {
       tick(async, 7);
       bloc.add(const IncomingCallAccepted());
       async.flushMicrotasks();
+      bloc.add(const IncomingCallDiamondsSpent());
+      async.flushMicrotasks();
       tick(async, 30); // video call over
       tick(async, 15); // 2nd call
       bloc.add(const IncomingCallDeclined());
@@ -890,6 +1080,8 @@ void main() {
     run((async) {
       tick(async, 7);
       bloc.add(const IncomingCallAccepted());
+      async.flushMicrotasks();
+      bloc.add(const IncomingCallDiamondsSpent());
       async.flushMicrotasks();
       tick(async, 8);
       bloc.add(const IncomingCallHungUp());
@@ -913,6 +1105,8 @@ void main() {
       tick(async, 7);
       bloc.add(const IncomingCallAccepted());
       async.flushMicrotasks();
+      bloc.add(const IncomingCallDiamondsSpent());
+      async.flushMicrotasks();
       expect(bloc.state.videoIndex, 0);
       expect(bloc.state.videoDuration, const Duration(seconds: 30));
       tick(async, 30);
@@ -920,6 +1114,8 @@ void main() {
 
       tick(async, 15);
       bloc.add(const IncomingCallAccepted());
+      async.flushMicrotasks();
+      bloc.add(const IncomingCallDiamondsSpent());
       async.flushMicrotasks();
       expect(bloc.state.videoIndex, 1);
       expect(bloc.state.videoDuration, const Duration(seconds: 60));
@@ -929,6 +1125,8 @@ void main() {
       expect(bloc.state.call, isNull);
       tick(async, 1);
       bloc.add(const IncomingCallAccepted());
+      async.flushMicrotasks();
+      bloc.add(const IncomingCallDiamondsSpent());
       async.flushMicrotasks();
       expect(bloc.state.videoIndex, 2);
       expect(bloc.state.videoDuration, const Duration(seconds: 60));
@@ -944,10 +1142,104 @@ void main() {
     });
   });
 
+  group("the server's own video.index decides the duration (flag "
+      '"video"): 30 s for index 0, 60 s for 1 or 2', () {
+    test('index 0: 30 s, even though this is the partner\'s 1st call '
+        'locally too', () {
+      run((async) {
+        repo.serverIndex = 0;
+        tick(async, 7);
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
+        expect(bloc.state.videoIndex, 0);
+        expect(bloc.state.videoDuration, const Duration(seconds: 30));
+        tick(async, 29);
+        expect(bloc.state.videoCall, isNotNull);
+        tick(async, 1);
+        expect(bloc.state.videoCall, isNull);
+      });
+    });
+
+    test('index 1: 60 s, used exactly as the server says, not the local '
+        "count (this is still the partner's 1st local call)", () {
+      run((async) {
+        repo.serverIndex = 1;
+        tick(async, 7);
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
+        expect(bloc.state.videoIndex, 1);
+        expect(bloc.state.videoDuration, const Duration(seconds: 60));
+        tick(async, 59);
+        expect(bloc.state.videoCall, isNotNull);
+        tick(async, 1);
+        expect(bloc.state.videoCall, isNull);
+      });
+    });
+
+    test('index 2: 60 s, same as index 1', () {
+      run((async) {
+        repo.serverIndex = 2;
+        tick(async, 7);
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
+        expect(bloc.state.videoIndex, 2);
+        expect(bloc.state.videoDuration, const Duration(seconds: 60));
+        tick(async, 59);
+        expect(bloc.state.videoCall, isNotNull);
+        tick(async, 1);
+        expect(bloc.state.videoCall, isNull);
+      });
+    });
+
+    test('an out-of-range index is clamped, never a crash', () {
+      run((async) {
+        repo.serverIndex = 7;
+        tick(async, 7);
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
+        expect(bloc.state.videoIndex, 2);
+        expect(bloc.state.videoDuration, const Duration(seconds: 60));
+      });
+    });
+
+    test('no index in the response (older shape): falls back to counting '
+        "this partner's own calls, exactly as before", () {
+      run((async) {
+        repo
+          ..serverIndex = null
+          ..count = 1; // the same partner rings every time
+        tick(async, 7);
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
+        expect(bloc.state.videoIndex, 0);
+        tick(async, 30);
+
+        tick(async, 15);
+        bloc.add(const IncomingCallAccepted());
+        async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
+        expect(bloc.state.videoIndex, 1);
+      });
+    });
+  });
+
   test('rebuilding Home in the same session does not restart at 7 s', () {
     run((async) {
       tick(async, 7);
       bloc.add(const IncomingCallAccepted());
+      async.flushMicrotasks();
+      bloc.add(const IncomingCallDiamondsSpent());
       async.flushMicrotasks();
       bloc.add(const IncomingCallHungUp());
       async.flushMicrotasks();
@@ -980,6 +1272,8 @@ void main() {
       )..add(const IncomingCallStarted());
       tick(async, 7);
       fresh.add(const IncomingCallAccepted());
+      async.flushMicrotasks();
+      fresh.add(const IncomingCallDiamondsSpent());
       async.flushMicrotasks();
       expect(fresh.state.videoIndex, 0);
       expect(fresh.state.videoDuration, const Duration(seconds: 30));
@@ -1110,7 +1404,8 @@ void _screenTests() {
     }
 
     test('declined and missed calls keep it; the first accept uses it; '
-        'the next Accept shows the dialog instead of a video call', () async {
+        'the next Accept (after a restart) shows the dialog instead of a '
+        'video call', () async {
       final freeCall = await makeFreeCall();
       final repo = _FakeRepo();
       runWithFreeCall(freeCall, repo, (async, bloc) {
@@ -1129,7 +1424,16 @@ void _screenTests() {
         expect(freeCall.isFreeCallUsed, isTrue);
         tick(async, 30); // free call over
 
-        tick(async, 45); // 4th call
+        // That was the session's 3rd ring: the cap is reached, so nothing
+        // rings again this session.
+        tick(async, 3600);
+        expect(bloc.state.call, isNull);
+      });
+
+      // App restarted (fresh session): the free call is already used, so
+      // the next Accept shows the dialog instead of a video call.
+      runWithFreeCall(freeCall, repo, (async, bloc) {
+        tick(async, 7);
         final caller = bloc.state.call!;
         repo.callLogs.clear();
         bloc.add(const IncomingCallAccepted());
@@ -1155,8 +1459,9 @@ void _screenTests() {
         expect(bloc.state.videoCall, isNull);
         expect(repo.callLogs, [(caller.id, CallLogStatus.reject, 0)]);
 
-        // The schedule carries on (45 s); Accept asks again.
-        tick(async, 45);
+        // The schedule carries on (this session's 2nd call, 15 s later);
+        // Accept asks again.
+        tick(async, 15);
         bloc.add(const IncomingCallAccepted());
         async.flushMicrotasks();
         expect(bloc.state.freeCallNotice, 2);
@@ -1352,6 +1657,10 @@ void _screenTests() {
     void accept(FakeAsync async, IncomingCallBloc bloc) {
       bloc.add(const IncomingCallAccepted());
       async.flushMicrotasks();
+      // "Spend Diamonds & Continue" on the eligibility dialog, when there
+      // is one waiting (a no-op otherwise, e.g. the daily-limit popup).
+      bloc.add(const IncomingCallDiamondsSpent());
+      async.flushMicrotasks();
     }
 
     void hangUp(FakeAsync async, IncomingCallBloc bloc) {
@@ -1359,49 +1668,41 @@ void _screenTests() {
       async.flushMicrotasks();
     }
 
-    test('after 3 accepts calls keep coming; Accept shows Buy Diamonds, '
-        'also after a restart', () async {
-      now = DateTime(2026, 11, 26, 10);
-      final limit = await makeLimit();
-      runWithLimit(limit, (async, first, ringtone) {
-        for (final wait in [7, 15, 20]) {
-          tick(async, wait);
-          accept(async, first);
-          expect(first.state.videoCall, isNotNull);
-          hangUp(async, first);
-        }
-        expect(limit.acceptedToday, 3);
+    test(
+      'after 3 accepts the session stops ringing; a restart still shows '
+      'Buy Diamonds for the daily limit',
+      () async {
+        now = DateTime(2026, 11, 26, 10);
+        final limit = await makeLimit();
+        runWithLimit(limit, (async, first, ringtone) {
+          for (final wait in [7, 15, 20]) {
+            tick(async, wait);
+            accept(async, first);
+            expect(first.state.videoCall, isNotNull);
+            hangUp(async, first);
+          }
+          expect(limit.acceptedToday, 3);
 
-        // 4th call rings 45 s later; Accept -> popup, no video call.
-        tick(async, 45);
-        expect(first.state.call, isNotNull);
-        accept(async, first);
-        expect(first.state.videoCall, isNull);
-        expect(first.state.call, isNull);
-        final notice = first.state.limitNotice;
-        expect(notice, isNot(0));
-        expect(limit.acceptedToday, 3);
+          // The 3-calls-per-session cap is reached: nothing rings again,
+          // however long we wait, even though the daily limit is also 3.
+          tick(async, 3600);
+          expect(first.state.call, isNull);
 
-        // ... and calls keep coming.
-        tick(async, 45);
-        expect(first.state.call, isNotNull);
-        accept(async, first);
-        expect(first.state.videoCall, isNull);
-        expect(first.state.limitNotice, isNot(notice)); // popup again
-
-        // App killed and reopened the same day: first call after 7 s,
-        // and Accept still shows the popup.
-        final bloc = reopenApp(async, first, limit);
-        tick(async, 7);
-        expect(bloc.state.call, isNotNull);
-        accept(async, bloc);
-        expect(bloc.state.videoCall, isNull);
-        expect(bloc.state.limitNotice, isNot(0));
-        expect(limit.acceptedToday, 3);
-        bloc.close();
-        async.flushMicrotasks();
-      });
-    });
+          // App killed and reopened the same day: a fresh session rings
+          // again at 7 s, and Accept shows the daily-limit popup (the
+          // saved count is still 3).
+          final bloc = reopenApp(async, first, limit);
+          tick(async, 7);
+          expect(bloc.state.call, isNotNull);
+          accept(async, bloc);
+          expect(bloc.state.videoCall, isNull);
+          expect(bloc.state.limitNotice, isNot(0));
+          expect(limit.acceptedToday, 3);
+          bloc.close();
+          async.flushMicrotasks();
+        });
+      },
+    );
 
     test('Accept over the daily limit (no video call) logs a reject', () async {
       now = DateTime(2026, 11, 26, 10);
@@ -1469,64 +1770,94 @@ void _screenTests() {
           ..add(const IncomingCallAccepted())
           ..add(const IncomingCallAccepted());
         async.flushMicrotasks();
+        bloc.add(const IncomingCallDiamondsSpent());
+        async.flushMicrotasks();
         expect(bloc.state.videoCall, isNotNull);
         expect(limit.acceptedToday, 1);
       });
     });
 
     test(
-      'declined 1st and 2nd calls: 3 accepts allowed, then the popup',
+      'declined calls still use up the session\'s rings; once the daily '
+      'limit of 3 accepts is reached (across sessions), Accept shows the '
+      'popup',
       () async {
         now = DateTime(2026, 11, 26, 10);
         final limit = await makeLimit();
-        runWithLimit(limit, (async, bloc, ringtone) {
+        runWithLimit(limit, (async, first, ringtone) {
+          // Session 1: call 1 and 2 declined, call 3 accepted. That is the
+          // session's 3-ring cap, so nothing else rings this session.
           tick(async, 7);
-          bloc.add(const IncomingCallDeclined()); // call 1
+          first.add(const IncomingCallDeclined());
           async.flushMicrotasks();
           tick(async, 15);
-          bloc.add(const IncomingCallDeclined()); // call 2
+          first.add(const IncomingCallDeclined());
           async.flushMicrotasks();
           expect(limit.acceptedToday, 0);
+          tick(async, 20);
+          accept(async, first);
+          expect(first.state.videoCall, isNotNull);
+          expect(first.state.limitNotice, 0);
+          hangUp(async, first);
+          expect(limit.acceptedToday, 1);
+          tick(async, 3600);
+          expect(first.state.call, isNull, reason: 'session cap reached');
 
-          // Calls 3, 4, 5 accepted: no dialog.
-          for (final wait in [20, 45, 45]) {
+          // Session 2 (app restarted): 2 more accepts reach the daily
+          // limit of 3; the 3rd ring of this session then shows the popup
+          // instead of a video call.
+          final second = reopenApp(async, first, limit);
+          for (final wait in [7, 15]) {
             tick(async, wait);
-            accept(async, bloc);
-            expect(bloc.state.videoCall, isNotNull);
-            expect(bloc.state.limitNotice, 0);
-            hangUp(async, bloc);
+            accept(async, second);
+            expect(second.state.videoCall, isNotNull);
+            expect(second.state.limitNotice, 0);
+            hangUp(async, second);
           }
           expect(limit.acceptedToday, 3);
-
-          // The next call still comes; Accept shows the popup.
-          tick(async, 45);
-          accept(async, bloc);
-          expect(bloc.state.videoCall, isNull);
-          expect(bloc.state.limitNotice, isNot(0));
+          tick(async, 20);
+          accept(async, second);
+          expect(second.state.videoCall, isNull);
+          expect(second.state.limitNotice, isNot(0));
+          second.close();
+          async.flushMicrotasks();
         });
       },
     );
 
-    test('next day: the count starts at 0 again; 3 more accepts', () async {
-      now = DateTime(2026, 11, 27, 9);
-      final limit = await makeLimit({
-        'accepted_calls_date': '2026-11-26',
-        'accepted_calls_count': 3,
-      });
-      runWithLimit(limit, (async, bloc, ringtone) {
-        for (final wait in [7, 15, 20]) {
-          tick(async, wait);
-          accept(async, bloc);
-          expect(bloc.state.videoCall, isNotNull);
-          hangUp(async, bloc);
-        }
-        expect(limit.acceptedToday, 3);
-        tick(async, 45);
-        accept(async, bloc);
-        expect(bloc.state.videoCall, isNull);
-        expect(bloc.state.limitNotice, isNot(0));
-      });
-    });
+    test(
+      'next day: the count starts at 0 again; the 4th accept this '
+      'session (after a restart) shows the popup',
+      () async {
+        now = DateTime(2026, 11, 27, 9);
+        final limit = await makeLimit({
+          'accepted_calls_date': '2026-11-26',
+          'accepted_calls_count': 3,
+        });
+        runWithLimit(limit, (async, first, ringtone) {
+          for (final wait in [7, 15, 20]) {
+            tick(async, wait);
+            accept(async, first);
+            expect(first.state.videoCall, isNotNull);
+            hangUp(async, first);
+          }
+          expect(limit.acceptedToday, 3);
+          // The session's 3-ring cap is reached too: nothing rings again
+          // this session.
+          tick(async, 3600);
+          expect(first.state.call, isNull);
+
+          // A restart rings again; Accept now shows the daily-limit popup.
+          final second = reopenApp(async, first, limit);
+          tick(async, 7);
+          accept(async, second);
+          expect(second.state.videoCall, isNull);
+          expect(second.state.limitNotice, isNot(0));
+          second.close();
+          async.flushMicrotasks();
+        });
+      },
+    );
   });
 
   group('one free first call for the whole app (incoming)', () {

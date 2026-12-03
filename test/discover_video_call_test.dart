@@ -2,6 +2,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mitra_user_app/core/network/api_exception.dart';
+import 'package:mitra_user_app/data/models/call_eligibility_response.dart';
 import 'package:mitra_user_app/data/models/discover_response.dart';
 import 'package:mitra_user_app/data/models/partner_videos_response.dart';
 import 'package:mitra_user_app/data/models/profile_model.dart';
@@ -45,6 +46,11 @@ class _FakeRepo extends Fake implements DiscoverRepository {
   String? wrongId;
   final List<String> videoRequests = [];
 
+  /// The server's own `video.index`; null (every test but the
+  /// check-eligibility ones) answers with no index, so a call always ends
+  /// at "the last index" (no Continue Call dialog).
+  int? videoIndex;
+
   @override
   Future<PartnerVideosResponse> getPartnerVideos(String partnerId) async {
     videoRequests.add(partnerId);
@@ -52,6 +58,7 @@ class _FakeRepo extends Fake implements DiscoverRepository {
     return PartnerVideosResponse(
       id: wrongId ?? partnerId,
       video: videoUrls[partnerId],
+      index: videoIndex,
     );
   }
 
@@ -69,6 +76,20 @@ class _FakeRepo extends Fake implements DiscoverRepository {
   }) async {
     callLogs.add((partnerId, status, durationSeconds));
     callerRoles.add(callerRole);
+  }
+
+  /// Eligibility requests sent (partner ids), and how they answer.
+  final List<String> eligibilityRequests = [];
+  bool hasEnoughDiamonds = true;
+  bool eligibilityFails = false;
+
+  @override
+  Future<CallEligibilityResponse> checkCallEligibility(
+    String partnerId,
+  ) async {
+    eligibilityRequests.add(partnerId);
+    if (eligibilityFails) throw const ApiException('Server error.');
+    return CallEligibilityResponse(hasEnoughDiamonds: hasEnoughDiamonds);
   }
 }
 
@@ -456,5 +477,130 @@ void main() {
         bloc.close();
       });
     });
+  });
+
+  group('check-eligibility on the Continue Call dialog (before its last '
+      'video)', () {
+    /// A call for [_a] already on screen, not at its last index (so ending
+    /// it reaches the Continue Call dialog, not "The Host is Busy").
+    DiscoverVideoCallBloc readyCall(
+      FakeAsync async,
+      FreeCallRepository freeCall,
+    ) {
+      repo.videoIndex = 0; // index 0 of 0..2: not the last one
+      final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
+        ..add(const DiscoverVideoCallRequested(_a));
+      async.flushMicrotasks();
+      expect(bloc.state.videoCall, _a, reason: 'the free call connects');
+      return bloc;
+    }
+
+    test(
+      'a call ending automatically (its duration elapsing) asks '
+      'check-eligibility for the partner and shows the Continue Call '
+      'dialog with its answer; the call screen closes',
+      () async {
+        final freeCall = await makeFreeCall();
+        fakeAsync((async) {
+          final bloc = readyCall(async, freeCall);
+          repo.hasEnoughDiamonds = true;
+          async.elapse(const Duration(seconds: 30)); // ends by itself
+          async.flushMicrotasks();
+          expect(bloc.state.videoCall, isNull, reason: 'call screen closed');
+          expect(repo.eligibilityRequests, ['a']);
+          expect(bloc.state.continuePrompt, _a);
+          expect(bloc.state.continueNotice, isNot(0));
+          expect(bloc.state.hasEnoughDiamonds, isTrue);
+          expect(
+            bloc.state.isCallActive,
+            isTrue,
+            reason: 'held while the dialog is open: nothing else may start',
+          );
+          bloc.close();
+        });
+      },
+    );
+
+    test(
+      'the user manually disconnecting (End) before the duration elapses '
+      'asks check-eligibility the same way',
+      () async {
+        final freeCall = await makeFreeCall();
+        fakeAsync((async) {
+          final bloc = readyCall(async, freeCall);
+          repo.hasEnoughDiamonds = false;
+          async.elapse(const Duration(seconds: 5)); // well before 30 s
+          bloc.add(const DiscoverVideoCallEnded());
+          async.flushMicrotasks();
+          expect(bloc.state.videoCall, isNull, reason: 'call screen closed');
+          expect(repo.eligibilityRequests, ['a']);
+          expect(bloc.state.continuePrompt, _a);
+          expect(bloc.state.hasEnoughDiamonds, isFalse);
+          // The 30 s timer was cancelled: no late, duplicate end.
+          async.elapse(const Duration(seconds: 30));
+          expect(repo.eligibilityRequests, ['a']);
+          bloc.close();
+        });
+      },
+    );
+
+    test(
+      'hasEnoughDiamonds true: "Spend Diamonds & Continue" (same action as '
+      'Watch Reward Ad) fetches the videos again and reconnects',
+      () async {
+        final freeCall = await makeFreeCall();
+        fakeAsync((async) {
+          final bloc = readyCall(async, freeCall);
+          repo.hasEnoughDiamonds = true;
+          async.elapse(const Duration(seconds: 30));
+          async.flushMicrotasks();
+          expect(bloc.state.continuePrompt, _a);
+          bloc.add(const DiscoverVideoCallContinueRequested());
+          async.flushMicrotasks();
+          expect(repo.videoRequests, ['a', 'a'], reason: 'fetched again');
+          expect(bloc.state.videoCall, _a);
+          expect(bloc.state.continuePrompt, isNull);
+          bloc.close();
+        });
+      },
+    );
+
+    test(
+      'hasEnoughDiamonds false: closing the dialog without the ad ends '
+      'nothing more, same as the original "Diamonds Ran Out" dialog',
+      () async {
+        final freeCall = await makeFreeCall();
+        fakeAsync((async) {
+          final bloc = readyCall(async, freeCall);
+          repo.hasEnoughDiamonds = false;
+          async.elapse(const Duration(seconds: 30));
+          async.flushMicrotasks();
+          expect(bloc.state.continuePrompt, _a);
+          bloc.add(const DiscoverVideoCallContinueDismissed());
+          async.flushMicrotasks();
+          expect(bloc.state.continuePrompt, isNull);
+          expect(bloc.state.videoCall, isNull);
+          expect(bloc.state.isCallActive, isFalse);
+          bloc.close();
+        });
+      },
+    );
+
+    test(
+      'a failing check-eligibility request is treated as not enough '
+      'diamonds (fail-safe), not a crash',
+      () async {
+        final freeCall = await makeFreeCall();
+        fakeAsync((async) {
+          final bloc = readyCall(async, freeCall);
+          repo.eligibilityFails = true;
+          async.elapse(const Duration(seconds: 30));
+          async.flushMicrotasks();
+          expect(bloc.state.continuePrompt, _a);
+          expect(bloc.state.hasEnoughDiamonds, isFalse);
+          bloc.close();
+        });
+      },
+    );
   });
 }

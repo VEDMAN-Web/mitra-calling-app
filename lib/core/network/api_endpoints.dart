@@ -62,6 +62,16 @@ class ApiEndpoints {
   static String partnerVideoWatched(String partnerId) =>
       '${partnerVideos(partnerId)}/watched';
 
+  /// GET: the partner's next unwatched video, ignoring VIP/online/real-call
+  /// logic. Used when a real (Agora) call to this partner went unanswered,
+  /// to fall back to a video instead.
+  static String partnerVideosFallback(String partnerId) =>
+      '${partnerVideos(partnerId)}/fallback';
+
   static String favorite(String profileId) =>
       '$discover/${Uri.encodeComponent(profileId)}/favorite';
+
+  /// POST `{partnerId}`: whether the user has enough diamonds for a call
+  /// with that partner (`{hasEnoughDiamonds}`).
+  static const String checkCallEligibility = '/api/calls/check-eligibility';
 }

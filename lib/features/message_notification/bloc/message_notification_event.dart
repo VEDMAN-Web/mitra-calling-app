@@ -32,6 +32,13 @@ class MessageNotificationsAppResumed extends MessageNotificationEvent {
   const MessageNotificationsAppResumed();
 }
 
+/// The app is being shut down for good (not just backgrounded): drops every
+/// notification scheduled with the device, so none fire once the app is no
+/// longer running at all.
+class MessageNotificationsAppDetached extends MessageNotificationEvent {
+  const MessageNotificationsAppDetached();
+}
+
 class _MessageDue extends MessageNotificationEvent {
   const _MessageDue();
 }

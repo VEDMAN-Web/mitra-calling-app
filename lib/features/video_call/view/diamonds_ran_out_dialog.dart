@@ -16,17 +16,30 @@ part 'host_busy_dialog.dart';
 /// the existing Diamond Purchase Dialog; "Watch Ad to Continue" closes it
 /// and calls [onWatchAd] (no ad is shown yet); "Talk Tomorrow" and × close
 /// it. [onDismissed] runs when it closes any way other than the ad.
+///
+/// [hasEnoughDiamonds] switches it to the `check-eligibility` API's answer
+/// (on accepting an incoming call, or a call that ended / was disconnected
+/// and may continue): `true` shows "Spend Diamonds & Continue" (calls
+/// [onSpendDiamonds]) instead of "Buy Diamonds & Continue"; `false` keeps
+/// "Buy Diamonds & Continue" but with this scenario's title. Left null
+/// (every other caller), the dialog is unchanged.
 Future<void> showDiamondsRanOutDialog(
   BuildContext context, {
   VoidCallback? onWatchAd,
   VoidCallback? onDismissed,
+  bool? hasEnoughDiamonds,
+  VoidCallback? onSpendDiamonds,
 }) async {
   final choice = await showDialog<_Choice>(
     context: context,
-    builder: (_) => const _DiamondsRanOutDialog(),
+    builder: (_) => _DiamondsRanOutDialog(hasEnoughDiamonds: hasEnoughDiamonds),
   );
   if (choice == _Choice.watchAd) {
     onWatchAd?.call();
+    return;
+  }
+  if (choice == _Choice.spend) {
+    onSpendDiamonds?.call();
     return;
   }
   onDismissed?.call();
@@ -36,13 +49,20 @@ Future<void> showDiamondsRanOutDialog(
   }
 }
 
-enum _Choice { buy, watchAd, close }
+enum _Choice { buy, spend, watchAd, close }
 
 class _DiamondsRanOutDialog extends StatelessWidget {
-  const _DiamondsRanOutDialog();
+  const _DiamondsRanOutDialog({this.hasEnoughDiamonds});
+
+  /// Null: the original "Diamonds Ran Out" copy. Non-null: the
+  /// `check-eligibility` scenario's copy, true/false picking "Spend" or
+  /// "Buy" Diamonds.
+  final bool? hasEnoughDiamonds;
 
   @override
   Widget build(BuildContext context) {
+    final eligibility = hasEnoughDiamonds;
+    final inEligibilityFlow = eligibility != null;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
     return Dialog(
       key: const ValueKey('diamonds-ran-out-dialog'),
@@ -91,7 +111,9 @@ class _DiamondsRanOutDialog extends StatelessWidget {
                     const _Diamond(size: 76),
                     const SizedBox(height: AppDimensions.md),
                     Text(
-                      AppStrings.diamondsRanOutTitle,
+                      inEligibilityFlow
+                          ? AppStrings.eligibilityTitle
+                          : AppStrings.diamondsRanOutTitle,
                       textAlign: TextAlign.center,
                       style: AppTypography.sectionTitle.copyWith(
                         fontSize: 24,
@@ -105,7 +127,9 @@ class _DiamondsRanOutDialog extends StatelessWidget {
                         horizontal: AppDimensions.lg,
                       ),
                       child: Text(
-                        AppStrings.diamondsRanOutSubtitle,
+                        inEligibilityFlow
+                            ? AppStrings.eligibilitySubtitle
+                            : AppStrings.diamondsRanOutSubtitle,
                         textAlign: TextAlign.center,
                         style: AppTypography.body.copyWith(
                           color: AppColors.textPrimary,
@@ -116,10 +140,14 @@ class _DiamondsRanOutDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: AppDimensions.xl),
                     _BuyOption(
-                      onTap: () => Navigator.of(context).pop(_Choice.buy),
+                      hasEnoughDiamonds: eligibility,
+                      onTap: () => Navigator.of(
+                        context,
+                      ).pop(eligibility == true ? _Choice.spend : _Choice.buy),
                     ),
                     const SizedBox(height: AppDimensions.md),
                     _AdOption(
+                      useEligibilityCopy: inEligibilityFlow,
                       onTap: () => Navigator.of(context).pop(_Choice.watchAd),
                     ),
                     const SizedBox(height: AppDimensions.xl),
@@ -247,12 +275,18 @@ class _OptionContent extends StatelessWidget {
 
 /// Purple card: closes this dialog and opens the Diamond Purchase Dialog.
 class _BuyOption extends StatelessWidget {
-  const _BuyOption({required this.onTap});
+  const _BuyOption({required this.onTap, this.hasEnoughDiamonds});
 
   final VoidCallback onTap;
 
+  /// Null: "Buy Diamonds & Continue" (the original copy). True: "Spend
+  /// Diamonds & Continue". False: "Buy Diamonds & Continue" again, same
+  /// text as null (not enough diamonds for the `check-eligibility` flow).
+  final bool? hasEnoughDiamonds;
+
   @override
   Widget build(BuildContext context) {
+    final spend = hasEnoughDiamonds == true;
     final radius = BorderRadius.circular(AppDimensions.radiusMd);
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -273,13 +307,19 @@ class _BuyOption extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          key: const ValueKey('diamonds-ran-out-buy'),
+          key: ValueKey(
+            spend ? 'diamonds-ran-out-spend' : 'diamonds-ran-out-buy',
+          ),
           borderRadius: radius,
           onTap: onTap,
           child: _OptionContent(
             onDark: true,
-            title: AppStrings.diamondsRanOutBuy,
-            hint: AppStrings.diamondsRanOutBuyHint,
+            title: spend
+                ? AppStrings.eligibilitySpend
+                : AppStrings.diamondsRanOutBuy,
+            hint: spend
+                ? AppStrings.eligibilitySpendHint
+                : AppStrings.diamondsRanOutBuyHint,
             leading: Container(
               width: 40,
               height: 40,
@@ -305,9 +345,13 @@ class _BuyOption extends StatelessWidget {
 /// White card for the rewarded ad. No ad is shown yet: [onTap] continues
 /// straight to the call.
 class _AdOption extends StatelessWidget {
-  const _AdOption({required this.onTap});
+  const _AdOption({required this.onTap, this.useEligibilityCopy = false});
 
   final VoidCallback onTap;
+
+  /// The `check-eligibility` flow's copy ("Watch Reward Ad") instead of
+  /// the original "Watch Ad to Continue".
+  final bool useEligibilityCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -333,8 +377,12 @@ class _AdOption extends StatelessWidget {
           onTap: onTap,
           child: _OptionContent(
             onDark: false,
-            title: AppStrings.diamondsRanOutAd,
-            hint: AppStrings.diamondsRanOutAdHint,
+            title: useEligibilityCopy
+                ? AppStrings.eligibilityAd
+                : AppStrings.diamondsRanOutAd,
+            hint: useEligibilityCopy
+                ? AppStrings.eligibilityAdHint
+                : AppStrings.diamondsRanOutAdHint,
             leading: Container(
               width: 40,
               height: 40,

@@ -9,6 +9,7 @@ class GuestUserModel extends Equatable {
     this.name = '',
     this.isGuest = true,
     this.coinBalance = 0,
+    this.diamondBalance = 0,
     this.favorites = const [],
     this.createdAt,
     this.version,
@@ -22,6 +23,9 @@ class GuestUserModel extends Equatable {
   final String name;
   final bool isGuest;
   final int coinBalance;
+
+  /// The user's diamond balance from `GET /api/users/me`.
+  final int diamondBalance;
   final List<String> favorites;
   final DateTime? createdAt;
 
@@ -56,6 +60,7 @@ class GuestUserModel extends Equatable {
       name: json['name']?.toString() ?? '',
       isGuest: json['isGuest'] is bool ? json['isGuest'] as bool : true,
       coinBalance: _toInt(json['coinBalance']) ?? 0,
+      diamondBalance: _toInt(json['diamondBalance']) ?? 0,
       favorites: rawFavorites is List
           ? [
               for (final f in rawFavorites)
@@ -76,6 +81,7 @@ class GuestUserModel extends Equatable {
     'name': name,
     'isGuest': isGuest,
     'coinBalance': coinBalance,
+    'diamondBalance': diamondBalance,
     'favorites': favorites,
     'createdAt': createdAt?.toUtc().toIso8601String(),
     '__v': version,
@@ -99,6 +105,7 @@ class GuestUserModel extends Equatable {
     name,
     isGuest,
     coinBalance,
+    diamondBalance,
     favorites,
     createdAt,
     version,
@@ -114,6 +121,7 @@ class GuestUserModel extends Equatable {
     name: name,
     isGuest: isGuest,
     coinBalance: coinBalance,
+    diamondBalance: diamondBalance,
     favorites: favorites,
     createdAt: createdAt,
     version: version,

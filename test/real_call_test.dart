@@ -6,6 +6,7 @@ import 'package:mitra_user_app/core/call/real_call_engine.dart';
 import 'package:mitra_user_app/core/network/chat_socket_service.dart';
 import 'package:mitra_user_app/core/network/token_manager.dart';
 import 'package:mitra_user_app/core/permissions/permission_service.dart';
+import 'package:mitra_user_app/data/models/call_eligibility_response.dart';
 import 'package:mitra_user_app/data/models/partner_videos_response.dart';
 import 'package:mitra_user_app/data/models/profile_model.dart';
 import 'package:mitra_user_app/data/repositories/discover_repository.dart';
@@ -121,6 +122,30 @@ class _FakeDiscover extends Fake implements DiscoverRepository {
     videoRequests.add(partnerId);
     return response;
   }
+
+  /// check-eligibility requests sent (partner ids), and how they answer.
+  final List<String> eligibilityRequests = [];
+  bool hasEnoughDiamonds = true;
+
+  @override
+  Future<CallEligibilityResponse> checkCallEligibility(
+    String partnerId,
+  ) async {
+    eligibilityRequests.add(partnerId);
+    return CallEligibilityResponse(hasEnoughDiamonds: hasEnoughDiamonds);
+  }
+
+  /// What the fallback endpoint (no answer within 10 s) answers.
+  PartnerVideosResponse? fallbackResponse;
+  final List<String> fallbackRequests = [];
+
+  @override
+  Future<PartnerVideosResponse> getPartnerVideosFallback(
+    String partnerId,
+  ) async {
+    fallbackRequests.add(partnerId);
+    return fallbackResponse ?? response;
+  }
 }
 
 void main() {
@@ -195,6 +220,7 @@ void main() {
       final repo = _FakeDiscover(
         const PartnerVideosResponse(id: 'p1', flag: 'real'),
       );
+      repo.hasEnoughDiamonds = false;
       final b = await bloc(repo.response, repo);
       b.add(const DiscoverVideoCallRequested(_partner));
       await _settle();
@@ -208,11 +234,47 @@ void main() {
       b.add(const DiscoverVideoCallRequested(_partner));
       await _settle();
       expect(repo.videoRequests, ['p1']);
+      // The real call ended: check-eligibility is asked for the partner,
+      // and the Continue Call dialog offers to carry on with the answer
+      // (still "active": nothing else may start).
       b.add(const DiscoverRealCallFinished());
       await _settle();
+      expect(repo.eligibilityRequests, ['p1']);
+      expect(b.state.realCall, isNull);
+      expect(b.state.continuePrompt, _partner);
+      expect(b.state.continueNotice, isNot(0));
+      expect(b.state.hasEnoughDiamonds, isFalse);
+      expect(b.state.isCallActive, isTrue);
+      // Closing that dialog without the ad: nothing more happens.
+      b.add(const DiscoverVideoCallContinueDismissed());
+      await _settle();
+      expect(b.state.continuePrompt, isNull);
       expect(b.state.isCallActive, isFalse);
       await b.close();
     });
+
+    test(
+      'real call ended, Watch Ad to Continue: the videos API is asked '
+      'again and the fresh response is followed (still real here)',
+      () async {
+        final repo = _FakeDiscover(
+          const PartnerVideosResponse(id: 'p1', flag: 'real'),
+        );
+        repo.hasEnoughDiamonds = true;
+        final b = await bloc(repo.response, repo);
+        b.add(const DiscoverVideoCallRequested(_partner));
+        await _settle();
+        b.add(const DiscoverRealCallFinished());
+        await _settle();
+        expect(b.state.hasEnoughDiamonds, isTrue);
+        b.add(const DiscoverVideoCallContinueRequested());
+        await _settle();
+        expect(repo.videoRequests, ['p1', 'p1'], reason: 'fetched again');
+        expect(b.state.realCall, _partner);
+        expect(b.state.continuePrompt, isNull);
+        await b.close();
+      },
+    );
 
     test(
       'video with a URL: the existing video flow (diamonds dialog)',
@@ -483,5 +545,254 @@ void main() {
       await _settle();
       expect(transport.emits.where((e) => e.$1 == 'call:start'), hasLength(1));
     });
+
+    group('auto-ends after realCallDuration (a real call is kept up for '
+        '60 s)', () {
+      // Short enough to keep the suite fast, long enough that it never
+      // fires during join()'s own settling (only during the test's own
+      // explicit wait below).
+      const testDuration = Duration(milliseconds: 400);
+      const pastDuration = Duration(milliseconds: 700);
+
+      Future<void> join() async {
+        // Replace setUp's default-duration bloc; close it first so it is
+        // not left listening to the same shared transport/engine streams.
+        await bloc.close();
+        bloc = RealCallBloc(
+          repository: RealCallRepository(socket: socket, tokenManager: tokens),
+          engine: engine,
+          permissions: permissions,
+          realCallDuration: testDuration,
+        );
+        bloc.add(const RealCallRequested(_partner));
+        await _settle();
+        transport.acks.single({
+          'call': {'_id': 'call1'},
+          'channel': 'call1',
+          'token': 'agora-token',
+        });
+        await _settle();
+        transport.server('call:accepted', {
+          'callId': 'call1',
+          'channel': 'call1',
+        });
+        await _settle();
+        engine.push(const RealCallJoined());
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.active);
+      }
+
+      test('ends itself once the duration is up: call:end, idle, one '
+          'end-notice, media left', () async {
+        await join();
+        await Future<void>.delayed(pastDuration);
+        await _settle();
+        expect(transport.emits.where((e) => e.$1 == 'call:end'), hasLength(1));
+        expect(transport.emits.last.$2, {'callId': 'call1'});
+        // The fake transport needs its ack completed, like every other
+        // call:end in this file, before the bloc can finish.
+        transport.acks.last({'call': {}});
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.idle);
+        expect(bloc.state.endNotice, 1);
+        expect(bloc.state.endMessage, startsWith('Call ended'));
+        expect(engine.log.last, 'leave');
+      });
+
+      test('the server ending it first (call:ended) is not followed by a '
+          'second, local call:end once the duration is also up', () async {
+        await join();
+        transport.server('call:ended', {
+          'callId': 'call1',
+          'durationSeconds': 12,
+          'reason': 'hangup',
+        });
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.idle);
+        expect(bloc.state.endNotice, 1);
+        expect(transport.emits.where((e) => e.$1 == 'call:end'), isEmpty);
+        // The auto-end timer is due meanwhile: it must not fire a second
+        // call:end or a second end-notice.
+        await Future<void>.delayed(pastDuration);
+        await _settle();
+        expect(transport.emits.where((e) => e.$1 == 'call:end'), isEmpty);
+        expect(bloc.state.endNotice, 1);
+      });
+
+      test('pressing End before the duration is up: no later, second '
+          'call:end from the auto-end timer', () async {
+        await join();
+        bloc.add(const RealCallEndPressed());
+        await _settle();
+        expect(transport.emits.where((e) => e.$1 == 'call:end'), hasLength(1));
+        transport.acks.last({'call': {}});
+        await _settle();
+        expect(bloc.state.endNotice, 1);
+        await Future<void>.delayed(pastDuration);
+        await _settle();
+        expect(transport.emits.where((e) => e.$1 == 'call:end'), hasLength(1));
+        expect(bloc.state.endNotice, 1);
+      });
+
+      test('closing the bloc mid-call cancels the auto-end timer too (no '
+          'late event on a closed bloc)', () async {
+        await join();
+        await bloc.close();
+        // close() itself sends exactly one call:end (it always has, for a
+        // call active when Home disposes mid-call); the auto-end timer
+        // must not add a second one, now or later.
+        expect(transport.emits.where((e) => e.$1 == 'call:end'), hasLength(1));
+        final before = transport.emits.length;
+        await Future<void>.delayed(pastDuration);
+        expect(transport.emits.length, before);
+      });
+    });
+
+    group('no answer within 10 s: falls back to a video', () {
+      const testTimeout = Duration(milliseconds: 400);
+      const pastTimeout = Duration(milliseconds: 700);
+
+      Future<void> ringWithShortTimeout() async {
+        await bloc.close();
+        bloc = RealCallBloc(
+          repository: RealCallRepository(socket: socket, tokenManager: tokens),
+          engine: engine,
+          permissions: permissions,
+          noAnswerTimeout: testTimeout,
+        );
+        bloc.add(const RealCallRequested(_partner));
+        await _settle();
+        transport.acks.single({
+          'call': {'_id': 'call1'},
+          'channel': 'call1',
+          'token': 'agora-token',
+        });
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.ringing);
+      }
+
+      test(
+        'no answer: a notice fires, the connecting screen does not change '
+        '(no message, no idle)',
+        () async {
+          await ringWithShortTimeout();
+          await Future<void>.delayed(pastTimeout);
+          await _settle();
+          expect(bloc.state.noAnswerNotice, 1);
+          expect(bloc.state.status, RealCallStatus.ringing);
+          expect(bloc.state.profile, _partner);
+          expect(bloc.state.endNotice, 0);
+        },
+      );
+
+      test(
+        'call:accepted before the timeout cancels it: no notice, ever',
+        () async {
+          await ringWithShortTimeout();
+          transport.server('call:accepted', {
+            'callId': 'call1',
+            'channel': 'call1',
+          });
+          await _settle();
+          await Future<void>.delayed(pastTimeout);
+          await _settle();
+          expect(bloc.state.noAnswerNotice, 0);
+        },
+      );
+
+      test(
+        'RealCallCancelSilently ends the call with no message and no '
+        'end-notice bump',
+        () async {
+          await ringWithShortTimeout();
+          await Future<void>.delayed(pastTimeout);
+          await _settle();
+          expect(bloc.state.noAnswerNotice, 1);
+          bloc.add(const RealCallCancelSilently());
+          await _settle();
+          expect(transport.emits.last.$1, 'call:end');
+          transport.acks.last({'call': {}});
+          await _settle();
+          expect(bloc.state.status, RealCallStatus.idle);
+          expect(bloc.state.profile, isNull);
+          expect(bloc.state.endNotice, 0);
+          expect(bloc.state.endMessage, isNull);
+        },
+      );
+    });
+  });
+
+  group('DiscoverVideoCallBloc: real call no-answer fallback', () {
+    Future<DiscoverVideoCallBloc> bloc(_FakeDiscover repo) async {
+      SharedPreferences.setMockInitialValues({'free_call_used': true});
+      return DiscoverVideoCallBloc(
+        repository: repo,
+        freeCall: FreeCallRepository(
+          prefs: await SharedPreferences.getInstance(),
+        ),
+      );
+    }
+
+    test(
+      'fallback finds a video: it plays (index-wise duration), the real '
+      'call is cancelled quietly, and later ending it does not open the '
+      'Continue Call dialog a second time for the fallback itself',
+      () async {
+        final repo = _FakeDiscover(
+          const PartnerVideosResponse(id: 'p1', flag: 'real'),
+        );
+        final b = await bloc(repo);
+        b.add(const DiscoverVideoCallRequested(_partner));
+        await _settle();
+        expect(b.state.realCall, _partner);
+        repo.fallbackResponse = const PartnerVideosResponse(
+          id: 'p1',
+          flag: 'video',
+          video: 'https://cdn.test/fallback.mp4',
+          index: 1,
+        );
+        b.add(const DiscoverVideoCallFallbackRequested(_partner));
+        await _settle();
+        expect(repo.fallbackRequests, ['p1']);
+        expect(b.state.realCall, isNull);
+        expect(b.state.videoCall, _partner);
+        expect(b.state.videoDuration, const Duration(seconds: 60));
+        expect(b.state.cancelRealCallNotice, isNot(0));
+        // Home would dispatch this once the real-call bloc confirms: no
+        // Continue Call dialog opens for the cancelled real call.
+        b.add(const DiscoverRealCallFinished());
+        await _settle();
+        expect(b.state.continuePrompt, isNull);
+        expect(b.state.videoCall, _partner, reason: 'the video keeps playing');
+        await b.close();
+      },
+    );
+
+    test(
+      'fallback finds nothing: "The Host is Busy", real call cancelled '
+      'quietly, no Continue Call dialog',
+      () async {
+        final repo = _FakeDiscover(
+          const PartnerVideosResponse(id: 'p1', flag: 'real'),
+        );
+        final b = await bloc(repo);
+        b.add(const DiscoverVideoCallRequested(_partner));
+        await _settle();
+        repo.fallbackResponse = const PartnerVideosResponse(
+          id: 'p1',
+          flag: 'video',
+        );
+        b.add(const DiscoverVideoCallFallbackRequested(_partner));
+        await _settle();
+        expect(b.state.realCall, isNull);
+        expect(b.state.videoCall, isNull);
+        expect(b.state.busyNotice, 1);
+        expect(b.state.cancelRealCallNotice, isNot(0));
+        b.add(const DiscoverRealCallFinished());
+        await _settle();
+        expect(b.state.continuePrompt, isNull);
+        await b.close();
+      },
+    );
   });
 }

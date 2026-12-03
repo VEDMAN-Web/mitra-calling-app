@@ -33,6 +33,12 @@ class IncomingCallRewardDismissed extends IncomingCallEvent {
   const IncomingCallRewardDismissed();
 }
 
+/// "Spend Diamonds & Continue" on the `check-eligibility` dialog (enough
+/// diamonds): start the waiting caller's video call.
+class IncomingCallDiamondsSpent extends IncomingCallEvent {
+  const IncomingCallDiamondsSpent();
+}
+
 /// The user pressed End during the video call.
 class IncomingCallHungUp extends IncomingCallEvent {
   const IncomingCallHungUp();

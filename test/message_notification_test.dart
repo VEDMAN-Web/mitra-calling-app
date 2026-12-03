@@ -271,6 +271,20 @@ void main() {
         expect(scheduler.pending, 0);
       });
     });
+
+    test('the app being shut down (not just backgrounded) drops every '
+        'pending notification: none fire once it is no longer running', () {
+      run((async) {
+        background(async);
+        expect(scheduler.pending, 1);
+        bloc.add(const MessageNotificationsAppDetached());
+        async.flushMicrotasks();
+        expect(scheduler.pending, 0);
+        // Nothing left to tick: the in-app timer is gone too.
+        tick(async, 180);
+        expect(shown, isEmpty);
+      });
+    });
   });
 
   group('POST /api/chats/message', () {

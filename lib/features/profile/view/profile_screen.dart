@@ -195,7 +195,7 @@ class _AccountSection extends StatelessWidget {
                   child: _StatCard(
                     key: const ValueKey('stat-coins'),
                     leading: const CoinIcon(size: 26),
-                    value: '${user.coinBalance}',
+                    value: '${user.diamondBalance}',
                     label: AppStrings.coinBalanceLabel,
                   ),
                 ),

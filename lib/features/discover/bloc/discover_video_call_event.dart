@@ -48,6 +48,32 @@ class DiscoverRealCallFinished extends DiscoverVideoCallEvent {
   const DiscoverRealCallFinished();
 }
 
+/// [profile]'s real (Agora) call went unanswered for 10 s: the fallback
+/// video API decides what shows instead (a video, or "The Host is Busy"),
+/// while the connecting screen stays up until that is known.
+class DiscoverVideoCallFallbackRequested extends DiscoverVideoCallEvent {
+  const DiscoverVideoCallFallbackRequested(this.profile);
+
+  final ProfileModel profile;
+
+  @override
+  List<Object?> get props => [profile];
+}
+
+/// "Watch Ad to Continue" on the Continue Call dialog shown after a video
+/// or real call ended before its last index: fetches the waiting partner's
+/// videos again and follows the fresh response (video, real, or none -
+/// never assumed).
+class DiscoverVideoCallContinueRequested extends DiscoverVideoCallEvent {
+  const DiscoverVideoCallContinueRequested();
+}
+
+/// The Continue Call dialog closed without the ad (Buy Diamonds, Talk
+/// Tomorrow, or the close button): nothing more happens with that partner.
+class DiscoverVideoCallContinueDismissed extends DiscoverVideoCallEvent {
+  const DiscoverVideoCallContinueDismissed();
+}
+
 class _DiscoverVideoCallTimedOut extends DiscoverVideoCallEvent {
   const _DiscoverVideoCallTimedOut();
 }

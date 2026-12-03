@@ -40,16 +40,15 @@ class IncomingCallSession {
 
 /// Runs the fake incoming-call schedule while Home is open (started once the
 /// startup popups are closed):
-/// - calls arrive 7 s after the start, then 15 s and 20 s after the
-///   previous call ends, then every 45 s;
-/// - every partner has its own sequence of exactly [callsPerPartner] (3)
-///   calls: its 1st call plays its video for 30 s, the 2nd for 60 s, the 3rd
-///   for 60 s (then the call drops by itself), and after that this partner
-///   never rings again. Every call rung counts, whether it was declined,
-///   missed or accepted, and no sequence restarts within a session
-///   (screens, rebuilds, Home opening again). Killing the app starts a new
-///   session: every partner starts again at its 1st call. Once every
-///   partner has used its 3 calls, no more calls ring;
+/// - at most [maxCallsPerSession] (3) automatic calls ring per app session,
+///   in total, counting every call rung (declined, missed or accepted) from
+///   any partner: calls arrive 7 s after the start, then 15 s and 20 s after
+///   the previous call ends. After the 3rd call ends, no further automatic
+///   call rings until the app is killed and reopened, which starts a fresh
+///   session (3 more calls, starting again at 7 s). Each partner's own call
+///   also plays its video for 30 s on its 1st call, 60 s on its 2nd and 3rd
+///   ([callsPerPartner] guards this per partner, but the 3-per-session cap
+///   above is always reached first or at the same time);
 /// - no call rings while one is ringing, connecting or on screen, or while
 ///   a Discover video call is on: the schedule waits and the next interval
 ///   starts once that call ends;
@@ -83,6 +82,7 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
     on<IncomingCallAccepted>(_onAccepted);
     on<IncomingCallRewardGranted>(_onRewardGranted);
     on<IncomingCallRewardDismissed>(_onRewardDismissed);
+    on<IncomingCallDiamondsSpent>(_onDiamondsSpent);
     on<_VideoCallEnded>((_, emit) => _finishVideoCall(emit));
     on<IncomingCallHungUp>((_, emit) => _finishVideoCall(emit));
     on<IncomingCallDurationShown>(_onDurationShown);
@@ -103,6 +103,8 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
           videos: state.videos,
           hostBusyNotice: state.hostBusyNotice,
           isFreeCall: state.isFreeCall,
+          hasEnoughDiamonds: state.hasEnoughDiamonds,
+          eligibilityNotice: state.eligibilityNotice,
           callLogNotice: ++_callLogNoticeId,
         ),
       ),
@@ -111,6 +113,11 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
 
   /// Automatic incoming calls each partner may ring per app session.
   static const int callsPerPartner = 3;
+
+  /// Automatic incoming calls rung in total per app session, any partner.
+  /// Once reached, the schedule stops until the app is killed and reopened
+  /// (a fresh session starts over at [firstCallDelay]).
+  static const int maxCallsPerSession = 3;
 
   /// Several lists in a row held only partners that used up their calls:
   /// the schedule stops (nobody is left to ring).
@@ -125,9 +132,6 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
     Duration(seconds: 15),
     Duration(seconds: 20),
   ];
-
-  /// Wait before the 4th call and every call after it.
-  static const Duration laterCallDelay = Duration(seconds: 45);
 
   static const Duration ringDuration = Duration(seconds: 10);
 
@@ -156,6 +160,7 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
   int _freeCallNoticeId = 0;
   int _callLogNoticeId = 0;
   int _hostBusyNoticeId = 0;
+  int _eligibilityNoticeId = 0;
 
   /// Accept was tapped and the caller's videos are being fetched: a second
   /// Accept (double tap) is ignored meanwhile.
@@ -200,18 +205,19 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
     });
   }
 
-  /// 7 s before the 1st call, 15 s before the 2nd, 20 s before the 3rd and
-  /// 45 s before every call after that, counting every call rung (declined,
-  /// missed or accepted). Only one timer exists at a time.
+  /// 7 s before the 1st call, 15 s before the 2nd, 20 s before the 3rd,
+  /// counting every call rung (declined, missed or accepted). Once
+  /// [maxCallsPerSession] calls have rung this session, nothing more is
+  /// scheduled: the cap is the single place that stops every caller of this
+  /// method (a fresh app session is the only way to ring again). Only one
+  /// timer exists at a time.
   void _scheduleNext() {
     final shown = _session.shown;
-    _schedule(
-      shown == 0
-          ? firstCallDelay
-          : shown <= nextCallDelays.length
-          ? nextCallDelays[shown - 1]
-          : laterCallDelay,
-    );
+    if (shown >= maxCallsPerSession) {
+      _timer?.cancel();
+      return;
+    }
+    _schedule(shown == 0 ? firstCallDelay : nextCallDelays[shown - 1]);
   }
 
   /// A Discover video call started or ended. While it is on, no incoming
@@ -377,42 +383,49 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
     final token = ++_acceptToken;
     _timer?.cancel();
     unawaited(_ringtone.stop());
-    // First the caller's videos (`GET /api/discover/{partnerId}/videos`),
-    // once per Accept; the call screen plays this very response.
-    PartnerVideosResponse? videos;
+    // Held until the whole pipeline below (including the eligibility
+    // check inside _startVideoCall) is done, so a double tap arriving
+    // during any of its awaits is still ignored.
     try {
-      videos = await _repository.getPartnerVideos(profile.id);
-    } catch (e) {
-      debugPrint('[CALL CHECK] incoming partner=${profile.id} failed: $e');
-      videos = null;
+      // First the caller's videos (`GET /api/discover/{partnerId}/videos`),
+      // once per Accept; the call screen plays this very response.
+      PartnerVideosResponse? videos;
+      try {
+        videos = await _repository.getPartnerVideos(profile.id);
+      } catch (e) {
+        debugPrint('[CALL CHECK] incoming partner=${profile.id} failed: $e');
+        videos = null;
+      }
+      // Declined (or closed) while the videos loaded: nothing more to do.
+      if (emit.isDone || token != _acceptToken) return;
+      if (state.call?.id != profile.id) return;
+      if (videos == null || !_hasPlayableVideo(videos, profile.id)) {
+        // No video to play: no call screen. Logged like a declined call,
+        // "The Host is Busy" shows, and the schedule carries on.
+        _logCall(profile.id, CallLogStatus.reject, 0);
+        emit(IncomingCallState(hostBusyNotice: ++_hostBusyNoticeId));
+        _scheduleNext();
+        return;
+      }
+      // Everything below runs without pausing, so a second Accept (double
+      // tap) arriving meanwhile always finds no ringing call and is
+      // ignored (until this whole try block returns).
+      final freeCall = _freeCall;
+      if (freeCall != null && freeCall.isFreeCallUsed) {
+        // The caller waits for the dialog's answer (reward ad or not).
+        emit(
+          IncomingCallState(
+            pendingCall: profile,
+            videos: videos,
+            freeCallNotice: ++_freeCallNoticeId,
+          ),
+        );
+        return;
+      }
+      await _startVideoCall(profile, emit, videos: videos, token: token);
+    } finally {
+      _connecting = false;
     }
-    // Declined (or closed) while the videos loaded: nothing more to do.
-    if (emit.isDone || token != _acceptToken) return;
-    _connecting = false;
-    if (state.call?.id != profile.id) return;
-    if (videos == null || !_hasPlayableVideo(videos, profile.id)) {
-      // No video to play: no call screen. Logged like a declined call,
-      // "The Host is Busy" shows, and the schedule carries on.
-      _logCall(profile.id, CallLogStatus.reject, 0);
-      emit(IncomingCallState(hostBusyNotice: ++_hostBusyNoticeId));
-      _scheduleNext();
-      return;
-    }
-    // Everything below runs without pausing, so a second Accept (double
-    // tap) arriving meanwhile always finds no ringing call and is ignored.
-    final freeCall = _freeCall;
-    if (freeCall != null && freeCall.isFreeCallUsed) {
-      // The caller waits for the dialog's answer (reward ad or not).
-      emit(
-        IncomingCallState(
-          pendingCall: profile,
-          videos: videos,
-          freeCallNotice: ++_freeCallNoticeId,
-        ),
-      );
-      return;
-    }
-    _startVideoCall(profile, emit, videos: videos);
   }
 
   /// The video this call would play (the partner's call n plays
@@ -440,7 +453,27 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
   ) {
     final profile = state.pendingCall;
     if (profile == null) return;
-    _startVideoCall(profile, emit, rewarded: true, videos: state.videos);
+    unawaited(
+      _startVideoCall(profile, emit, rewarded: true, videos: state.videos),
+    );
+  }
+
+  /// "Spend Diamonds & Continue" on the `check-eligibility` dialog (enough
+  /// diamonds): the waiting caller's video call starts at once.
+  void _onDiamondsSpent(
+    IncomingCallDiamondsSpent event,
+    Emitter<IncomingCallState> emit,
+  ) {
+    final profile = state.pendingCall;
+    if (profile == null) return;
+    unawaited(
+      _startVideoCall(
+        profile,
+        emit,
+        diamondsConfirmedSpent: true,
+        videos: state.videos,
+      ),
+    );
   }
 
   /// The dialog was closed without the reward ad: the waiting call ends
@@ -457,13 +490,23 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
   }
 
   /// Starts the video call with [profile], unless today's limit is used up
-  /// ([rewarded]: the user watched the ad, so the call always connects).
-  void _startVideoCall(
+  /// ([rewarded]: the user watched the ad, so the call always connects), or
+  /// the `check-eligibility` API has not yet been asked for this normal
+  /// (not free, not rewarded) call ([diamondsConfirmedSpent]: "Spend
+  /// Diamonds & Continue" was already tapped on that answer, so the call
+  /// connects without asking again).
+  ///
+  /// [token] (the Accept that is driving this call) is checked again after
+  /// the eligibility request: a decline or a new Accept arriving during it
+  /// drops this one.
+  Future<void> _startVideoCall(
     ProfileModel profile,
     Emitter<IncomingCallState> emit, {
     bool rewarded = false,
+    bool diamondsConfirmedSpent = false,
     PartnerVideosResponse? videos,
-  }) {
+    int? token,
+  }) async {
     final freeCall = _freeCall;
     final limit = _callLimit;
     // The app's one free first call: no payment dialog (not even the daily
@@ -474,6 +517,31 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
       // No video call took place: logged like a declined call.
       _logCall(profile.id, CallLogStatus.reject, 0);
       _scheduleNext();
+      return;
+    }
+    // Whether there are enough diamonds for this call, asked once per
+    // Accept; skipped for a free or rewarded call, or once "Spend Diamonds
+    // & Continue" already answered it.
+    if (!rewarded && !isFreeCall && !diamondsConfirmedSpent) {
+      bool hasEnough;
+      try {
+        final result = await _repository.checkCallEligibility(profile.id);
+        hasEnough = result.hasEnoughDiamonds;
+      } catch (e) {
+        debugPrint('[CALL CHECK] eligibility partner=${profile.id} failed: $e');
+        hasEnough = false;
+      }
+      if (emit.isDone) return;
+      if (token != null && token != _acceptToken) return;
+      // The caller waits for the dialog's answer (spend, buy, or ad).
+      emit(
+        IncomingCallState(
+          pendingCall: profile,
+          videos: videos,
+          hasEnoughDiamonds: hasEnough,
+          eligibilityNotice: ++_eligibilityNoticeId,
+        ),
+      );
       return;
     }
     // The partner's 1st, 2nd or 3rd call: videos[0], [1] or [2] (the
@@ -507,7 +575,10 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
 
   /// The video call is over (30 seconds passed, or the user pressed End):
   /// back to normal, and the schedule resumes with the next pending call
-  /// (if any are left this session).
+  /// (if any are left this session). This partner's 3rd (last) call ending
+  /// shows "The Host is Busy" instead, same as Accept finding no video: this
+  /// bloc only ever rings Exclusive partners, so the UI hides it from
+  /// Discover with a fresh list.
   void _finishVideoCall(Emitter<IncomingCallState> emit) {
     final profile = state.videoCall;
     if (profile == null) return;
@@ -515,7 +586,12 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
     // The duration the call screen showed when the call ended.
     _logCall(profile.id, CallLogStatus.answer, _shownSeconds);
     _shownSeconds = 0;
-    emit(const IncomingCallState());
+    final wasLastCall = state.videoIndex >= videoCallDurations.length - 1;
+    emit(
+      wasLastCall
+          ? IncomingCallState(hostBusyNotice: ++_hostBusyNoticeId)
+          : const IncomingCallState(),
+    );
     _scheduleNext();
   }
 

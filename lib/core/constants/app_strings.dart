@@ -66,6 +66,20 @@ class AppStrings {
   static const String diamondsRanOutLaterHint =
       'End this call and come back later.';
 
+  // Same dialog, shown with the `check-eligibility` API's answer: on
+  // accepting an incoming call, or when a call ends / is disconnected and
+  // may continue. "Buy Diamonds & Continue" (not enough diamonds) reuses
+  // the strings above; "Watch Ad to Continue" above also reuses as "Watch
+  // Reward Ad" here.
+  static const String eligibilityTitle = 'Want to continue the call?';
+  static const String eligibilitySubtitle =
+      "Your call paused when your diamonds ran out. Choose how you'd like "
+      'to continue.';
+  static const String eligibilitySpend = 'Spend Diamonds & Continue';
+  static const String eligibilitySpendHint = 'Resume your call using diamonds.';
+  static const String eligibilityAd = 'Watch Reward Ad';
+  static const String eligibilityAdHint = 'Watch an ad & get 1 extra min of call.';
+
   // "The Host is Busy" dialog (the partner has no video to play).
   static const String hostBusyTitle = 'The Host is Busy';
   static const String hostBusySubtitle =

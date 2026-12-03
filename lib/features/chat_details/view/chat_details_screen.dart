@@ -13,8 +13,10 @@ import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/status_indicator.dart';
+import '../../../core/router/app_router.dart';
 import '../../../data/models/chat_message.dart';
 import '../../../data/models/chat_preview.dart';
+import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -113,6 +115,17 @@ class _Header extends StatelessWidget {
 
   final ChatPreview chat;
 
+  void _openPartnerProfile(BuildContext context) {
+    Navigator.of(context).pushNamed<ProfileModel>(
+      AppRoutes.profileDetails,
+      arguments: ProfileModel(
+        id: chat.partnerId,
+        name: chat.name,
+        avatarUrl: chat.avatar,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -131,69 +144,84 @@ class _Header extends StatelessWidget {
                   onTap: () => Navigator.of(context).maybePop(),
                 ),
                 const SizedBox(width: AppDimensions.sm),
-                SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: Stack(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(1.5),
-                        decoration: const BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                        ),
-                        child: AvatarImage(
-                          asset: chat.avatar,
-                          size: 39,
-                          radius: 20,
-                        ),
-                      ),
-                      BlocBuilder<
-                        ChatPartnerStatusBloc,
-                        ChatPartnerStatusState
-                      >(
-                        builder: (context, status) {
-                          final online = status.isOnline;
-                          if (online == null) return const SizedBox.shrink();
-                          return Positioned(
-                            right: 0,
-                            bottom: 0,
-                            child: Container(
-                              key: const ValueKey('chat-status-dot'),
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: statusColor(online),
-                                shape: BoxShape.circle,
-                                border: Border.all(
+                Expanded(
+                  child: GestureDetector(
+                    key: const ValueKey('chat-partner-profile'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _openPartnerProfile(context),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 42,
+                          height: 42,
+                          child: Stack(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(1.5),
+                                decoration: const BoxDecoration(
                                   color: Colors.white,
-                                  width: 2,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: AvatarImage(
+                                  asset: chat.avatar,
+                                  size: 39,
+                                  radius: 20,
                                 ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: AppDimensions.md),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        chat.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.sectionTitle.copyWith(
-                          color: Colors.white,
-                          fontSize: 18,
+                              BlocBuilder<
+                                ChatPartnerStatusBloc,
+                                ChatPartnerStatusState
+                              >(
+                                builder: (context, status) {
+                                  final online = status.isOnline;
+                                  if (online == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Positioned(
+                                    right: 0,
+                                    bottom: 0,
+                                    child: Container(
+                                      key: const ValueKey(
+                                        'chat-status-dot',
+                                      ),
+                                      width: 12,
+                                      height: 12,
+                                      decoration: BoxDecoration(
+                                        color: statusColor(online),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 2,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const _PartnerStatusLine(),
-                    ],
+                        const SizedBox(width: AppDimensions.md),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                chat.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.sectionTitle.copyWith(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                ),
+                              ),
+                              const _PartnerStatusLine(),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppDimensions.sm),

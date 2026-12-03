@@ -6,6 +6,7 @@ class DiscoverVideoCallState extends Equatable {
     this.pendingProfile,
     this.checkingProfile,
     this.videos,
+    this.videoDuration = const Duration(seconds: 30),
     this.accessNotice = 0,
     this.busyNotice = 0,
     this.callLogNotice = 0,
@@ -13,6 +14,10 @@ class DiscoverVideoCallState extends Equatable {
     this.isFreeCall = false,
     this.realCall,
     this.vipLockedNotice = 0,
+    this.continuePrompt,
+    this.continueNotice = 0,
+    this.cancelRealCallNotice = 0,
+    this.hasEnoughDiamonds = false,
   });
 
   /// [videoCall] is the app's one free first call (no payment dialog
@@ -42,14 +47,35 @@ class DiscoverVideoCallState extends Equatable {
   /// The videos fetched for [videoCall] / [pendingProfile] on this tap.
   final PartnerVideosResponse? videos;
 
+  /// How long [videoCall] lasts before it ends by itself: resolved from
+  /// [videos]'s `index` (0 -> 30 s, 1 and 2 -> 60 s) when the API sent one.
+  final Duration videoDuration;
+
   /// New each time the "Diamonds Ran Out" dialog should open.
   final int accessNotice;
 
   /// New each time a VIP partner was tapped while VIP is locked.
   final int vipLockedNotice;
 
+  /// The partner waiting for the Continue Call dialog's answer, after a
+  /// video or real call ended before its last index; null when none.
+  final ProfileModel? continuePrompt;
+
+  /// New each time the Continue Call dialog should open for
+  /// [continuePrompt].
+  final int continueNotice;
+
+  /// The `check-eligibility` API's answer for [continuePrompt], read when
+  /// [continueNotice] opens its dialog.
+  final bool hasEnoughDiamonds;
+
   /// New each time "The Host is Busy" dialog should open (no video).
   final int busyNotice;
+
+  /// New each time a real (Agora) call that went unanswered must be ended
+  /// quietly (the fallback video, or "The Host is Busy", takes its place:
+  /// no "call ended" message, no Continue Call dialog for it).
+  final int cancelRealCallNotice;
 
   /// New each time a call's outcome was saved by the call-log API.
   final int callLogNotice;
@@ -60,7 +86,8 @@ class DiscoverVideoCallState extends Equatable {
       videoCall != null ||
       pendingProfile != null ||
       checkingProfile != null ||
-      realCall != null;
+      realCall != null ||
+      continuePrompt != null;
 
   DiscoverVideoCallState _copy({
     ProfileModel? videoCall,
@@ -71,6 +98,7 @@ class DiscoverVideoCallState extends Equatable {
     bool clearChecking = false,
     PartnerVideosResponse? videos,
     bool clearVideos = false,
+    Duration? videoDuration,
     int? accessNotice,
     int? busyNotice,
     int? callLogNotice,
@@ -79,6 +107,11 @@ class DiscoverVideoCallState extends Equatable {
     ProfileModel? realCall,
     bool clearRealCall = false,
     int? vipLockedNotice,
+    ProfileModel? continuePrompt,
+    bool clearContinuePrompt = false,
+    int? continueNotice,
+    int? cancelRealCallNotice,
+    bool? hasEnoughDiamonds,
   }) => DiscoverVideoCallState(
     videoCall: clearVideoCall ? null : videoCall ?? this.videoCall,
     pendingProfile: clearPending ? null : pendingProfile ?? this.pendingProfile,
@@ -86,6 +119,7 @@ class DiscoverVideoCallState extends Equatable {
         ? null
         : checkingProfile ?? this.checkingProfile,
     videos: clearVideos ? null : videos ?? this.videos,
+    videoDuration: videoDuration ?? this.videoDuration,
     accessNotice: accessNotice ?? this.accessNotice,
     busyNotice: busyNotice ?? this.busyNotice,
     callLogNotice: callLogNotice ?? this.callLogNotice,
@@ -93,6 +127,12 @@ class DiscoverVideoCallState extends Equatable {
     isFreeCall: isFreeCall ?? this.isFreeCall,
     realCall: clearRealCall ? null : realCall ?? this.realCall,
     vipLockedNotice: vipLockedNotice ?? this.vipLockedNotice,
+    continuePrompt: clearContinuePrompt
+        ? null
+        : continuePrompt ?? this.continuePrompt,
+    continueNotice: continueNotice ?? this.continueNotice,
+    cancelRealCallNotice: cancelRealCallNotice ?? this.cancelRealCallNotice,
+    hasEnoughDiamonds: hasEnoughDiamonds ?? this.hasEnoughDiamonds,
   );
 
   @override
@@ -101,6 +141,7 @@ class DiscoverVideoCallState extends Equatable {
     pendingProfile,
     checkingProfile,
     videos,
+    videoDuration,
     accessNotice,
     busyNotice,
     callLogNotice,
@@ -108,5 +149,9 @@ class DiscoverVideoCallState extends Equatable {
     isFreeCall,
     realCall,
     vipLockedNotice,
+    continuePrompt,
+    continueNotice,
+    cancelRealCallNotice,
+    hasEnoughDiamonds,
   ];
 }

@@ -25,6 +25,9 @@ part 'message_notification_state.dart';
 ///   scheduler ([BackgroundMessageScheduler]); they are cancelled when the
 ///   app comes back or a call starts. In the foreground only the in-app
 ///   banner shows, so no message ever shows twice.
+/// - When the app itself is shut down (not just backgrounded), every
+///   notification already handed to the device is dropped too: nothing
+///   fires once the app is no longer running at all.
 /// - Every message shown is saved once with `POST /api/chats/message`
 ///   (same partner and text, `chatRole: partner`), in the background and
 ///   ignoring errors. A background message is saved once the app runs
@@ -50,6 +53,7 @@ class MessageNotificationBloc
     on<MessageNotificationsCallChanged>(_onCallChanged);
     on<MessageNotificationsAppBackgrounded>(_onBackgrounded);
     on<MessageNotificationsAppResumed>(_onResumed);
+    on<MessageNotificationsAppDetached>(_onDetached);
     on<_MessageDue>(_onDue);
     // The app is in the foreground now: drop what an earlier run left
     // scheduled for the background.
@@ -206,6 +210,18 @@ class MessageNotificationBloc
     _inBackground = false;
     _cancelBackground();
     _resume();
+  }
+
+  /// The app is being destroyed, not just backgrounded: every notification
+  /// already handed to the device for later is dropped, so nothing fires
+  /// once the app is no longer running at all.
+  void _onDetached(
+    MessageNotificationsAppDetached event,
+    Emitter<MessageNotificationState> emit,
+  ) {
+    _timer?.cancel();
+    _timer = null;
+    _cancelBackground();
   }
 
   /// A call started: no notification until it is over. No call on any more:
