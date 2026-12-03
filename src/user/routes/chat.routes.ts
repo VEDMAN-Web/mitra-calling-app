@@ -18,9 +18,11 @@ router.use(requireUserAuth);
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number to return (1-based)
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 10 }
+ *         description: Max conversations per page
  *     responses:
  *       200:
  *         description: Page of conversations with last message and unread count
@@ -48,12 +50,15 @@ router.get("/", asyncHandler(listConversations));
  *         name: conversationId
  *         required: true
  *         schema: { type: string }
+ *         description: The conversation to fetch messages from
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number to return (1-based)
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 30 }
+ *         description: Max messages per page
  *     responses:
  *       200:
  *         description: Page of messages, oldest to newest
@@ -74,6 +79,7 @@ router.get("/:conversationId/messages", asyncHandler(getMessages));
  *         name: conversationId
  *         required: true
  *         schema: { type: string }
+ *         description: The conversation to post the image into
  *     requestBody:
  *       required: true
  *       content:
@@ -105,6 +111,7 @@ router.post("/:conversationId/messages/image", uploadChatImage.single("image"), 
  *         name: partnerId
  *         required: true
  *         schema: { type: string }
+ *         description: The partner the call was with
  *     requestBody:
  *       required: true
  *       content:
@@ -113,7 +120,7 @@ router.post("/:conversationId/messages/image", uploadChatImage.single("image"), 
  *             type: object
  *             required: [status, callerRole]
  *             properties:
- *               status: { type: string, enum: [answer, reject] }
+ *               status: { type: string, enum: [answer, reject], description: "Call outcome - answer if the call connected, reject if it was declined/not picked up" }
  *               callerRole: { type: string, enum: [user, partner], description: "Who initiated the call" }
  *               durationSeconds: { type: number, description: "Required when status is 'answer'" }
  *     responses:
@@ -141,8 +148,8 @@ router.post("/:partnerId/call-log", asyncHandler(logCall));
  *             type: object
  *             required: [partnerId, message, chatRole]
  *             properties:
- *               partnerId: { type: string }
- *               message: { type: string }
+ *               partnerId: { type: string, description: "The partner to message (conversation is created if it doesn't exist yet)" }
+ *               message: { type: string, description: "Text content of the message" }
  *               chatRole: { type: string, enum: [user, partner], description: "Who the message is sent as" }
  *     responses:
  *       201:

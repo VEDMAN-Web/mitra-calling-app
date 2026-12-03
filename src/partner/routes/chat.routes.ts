@@ -18,9 +18,11 @@ router.use(requirePartnerAuth);
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number, starting at 1.
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 10 }
+ *         description: Number of conversations per page.
  *     responses:
  *       200:
  *         description: Page of conversations with last message and unread count
@@ -48,9 +50,24 @@ router.get("/chats", asyncHandler(listConversations));
  *         name: conversationId
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the conversation.
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *         description: Page number, starting at 1.
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 30 }
+ *         description: Number of messages per page.
  *     responses:
  *       200:
  *         description: Page of messages, oldest to newest
+ *       400:
+ *         description: Invalid conversation id
+ *       403:
+ *         description: Not a participant of this conversation
+ *       404:
+ *         description: Conversation not found
  */
 router.get("/chats/:conversationId/messages", asyncHandler(getMessages));
 
@@ -66,6 +83,7 @@ router.get("/chats/:conversationId/messages", asyncHandler(getMessages));
  *         name: conversationId
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the conversation.
  *     requestBody:
  *       required: true
  *       content:
@@ -82,6 +100,8 @@ router.get("/chats/:conversationId/messages", asyncHandler(getMessages));
  *         description: image file is required, is not an image, or is larger than 2MB
  *       403:
  *         description: Not a participant of this conversation
+ *       404:
+ *         description: Conversation not found
  */
 router.post("/chats/:conversationId/messages/image", uploadChatImage.single("image"), asyncHandler(sendChatImage));
 

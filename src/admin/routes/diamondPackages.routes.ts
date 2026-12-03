@@ -38,12 +38,14 @@ router.get("/diamond-packages", asyncHandler(listDiamondPackages));
  * /admin/diamond-packages/{id}:
  *   get:
  *     summary: Get a diamond package by id
+ *     description: Fetches a single diamond package, used by the admin panel's edit screen to pre-fill the form.
  *     tags: [Admin Diamond Packages]
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the diamond package.
  *     responses:
  *       200:
  *         description: Diamond package found
@@ -67,11 +69,11 @@ router.get("/diamond-packages/:id", asyncHandler(getDiamondPackage));
  *             type: object
  *             required: [id, diamonds, label, priceInr]
  *             properties:
- *               id: { type: string, example: "extra_value" }
- *               diamonds: { type: number }
- *               label: { type: string }
- *               priceInr: { type: number }
- *               bestValue: { type: boolean }
+ *               id: { type: string, example: "extra_value", description: "Unique package identifier; rejected with 409 if already in use." }
+ *               diamonds: { type: number, description: "Number of diamonds the user receives for purchasing this package." }
+ *               label: { type: string, description: "Display label shown to users on the purchase screen." }
+ *               priceInr: { type: number, description: "Price in Indian Rupees charged for this package." }
+ *               bestValue: { type: boolean, description: "When true, highlights this package as the best value option in the user app." }
  *               vipUnlock: { type: boolean, description: "Purchasing this package permanently sets the user's isVipUnlock to true" }
  *     responses:
  *       201:
@@ -95,18 +97,19 @@ router.post("/diamond-packages", asyncHandler(createDiamondPackage));
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the diamond package to update.
  *     requestBody:
  *       content:
  *         application/json:
  *           schema:
  *             type: object
  *             properties:
- *               id: { type: string }
- *               diamonds: { type: number }
- *               label: { type: string }
- *               priceInr: { type: number }
- *               bestValue: { type: boolean }
- *               vipUnlock: { type: boolean }
+ *               id: { type: string, description: "New unique identifier for this package, if changing it; rejected with 409 if already in use." }
+ *               diamonds: { type: number, description: "New diamond count for this package." }
+ *               label: { type: string, description: "New display label shown to users on the purchase screen." }
+ *               priceInr: { type: number, description: "New price in Indian Rupees." }
+ *               bestValue: { type: boolean, description: "Highlight/un-highlight this package as the best value option." }
+ *               vipUnlock: { type: boolean, description: "Purchasing this package permanently sets the user's isVipUnlock to true" }
  *     responses:
  *       200:
  *         description: Updated diamond package
@@ -122,12 +125,14 @@ router.patch("/diamond-packages/:id", asyncHandler(updateDiamondPackage));
  * /admin/diamond-packages/{id}:
  *   delete:
  *     summary: Delete a diamond package
+ *     description: Permanently removes a package so it's no longer offered on the "Get more diamonds" screen. Does not affect diamonds users already purchased with it.
  *     tags: [Admin Diamond Packages]
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the diamond package to delete.
  *     responses:
  *       200:
  *         description: Diamond package deleted

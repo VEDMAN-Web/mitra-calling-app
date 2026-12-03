@@ -31,14 +31,17 @@ router.get("/wallet", asyncHandler(getWallet));
  * /partners/wallet/transactions:
  *   get:
  *     summary: Ledger history (every rupee in and out), newest first
+ *     description: Returns every wallet ledger line - earnings such as fixed pay, gift bonus and call pay, plus withdrawals, reversals and admin adjustments - for the Partner Wallet screen's transaction list.
  *     tags: [Partner Wallet]
  *     parameters:
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number, starting at 1.
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20 }
+ *         description: Number of ledger lines per page.
  *     responses:
  *       200:
  *         description: Page of ledger lines
@@ -50,6 +53,7 @@ router.get("/wallet/transactions", asyncHandler(getWalletTransactions));
  * /partners/payout-account:
  *   get:
  *     summary: My saved payout details (masked) and their approval status
+ *     description: Used by the Payout details screen to show what's on file (masked) and whether it's still pending admin approval.
  *     tags: [Partner Wallet]
  *     responses:
  *       200:
@@ -66,12 +70,12 @@ router.get("/wallet/transactions", asyncHandler(getWalletTransactions));
  *             type: object
  *             required: [method]
  *             properties:
- *               method: { type: string, enum: [upi, bank] }
- *               upiId: { type: string }
- *               accountHolder: { type: string }
- *               accountNumber: { type: string }
- *               ifsc: { type: string }
- *               pan: { type: string }
+ *               method: { type: string, enum: [upi, bank], description: "Payout method; determines which other fields are required." }
+ *               upiId: { type: string, description: "UPI id to pay out to; required when method is upi." }
+ *               accountHolder: { type: string, description: "Bank account holder name; required when method is bank." }
+ *               accountNumber: { type: string, description: "Bank account number; required when method is bank." }
+ *               ifsc: { type: string, description: "Bank IFSC code; required when method is bank." }
+ *               pan: { type: string, description: "PAN number; optional for either method." }
  *     responses:
  *       200:
  *         description: Saved payout account (masked)
@@ -106,14 +110,17 @@ router.put("/payout-account", asyncHandler(putPayoutAccount));
  *         description: A request is already waiting
  *   get:
  *     summary: My past withdrawal requests
+ *     description: Returns this partner's withdrawal history, each with its status, payout destination and admin rejection reason when applicable.
  *     tags: [Partner Wallet]
  *     parameters:
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number, starting at 1.
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20 }
+ *         description: Number of withdrawal requests per page.
  *     responses:
  *       200:
  *         description: Page of withdrawal requests

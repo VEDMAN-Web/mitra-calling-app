@@ -11,6 +11,7 @@ router.use(requireAdmin);
  * /admin/withdrawals:
  *   get:
  *     summary: List withdrawal requests (Money > Withdrawal requests)
+ *     description: Lets an admin see which partners are waiting to be paid out, so money can be sent from the bank app and the request marked paid.
  *     tags: [Admin Withdrawals]
  *     parameters:
  *       - in: query
@@ -35,6 +36,7 @@ router.get("/withdrawals", asyncHandler(listWithdrawalRequests));
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the withdrawal request.
  *     requestBody:
  *       required: true
  *       content:
@@ -43,7 +45,7 @@ router.get("/withdrawals", asyncHandler(listWithdrawalRequests));
  *             type: object
  *             required: [utr]
  *             properties:
- *               utr: { type: string }
+ *               utr: { type: string, description: "Bank UTR/reference number proving the transfer was made." }
  *     responses:
  *       200:
  *         description: Request marked paid
@@ -68,6 +70,7 @@ router.post("/withdrawals/:id/mark-paid", asyncHandler(markPaid));
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the withdrawal request.
  *     requestBody:
  *       required: true
  *       content:

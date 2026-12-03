@@ -5,6 +5,7 @@ import reportsRoutes from "./reports.routes";
 import withdrawalsRoutes from "./withdrawals.routes";
 import payoutAccountsRoutes from "./payoutAccounts.routes";
 import diamondPackagesRoutes from "./diamondPackages.routes";
+import callRatesRoutes from "./callRates.routes";
 
 const router = Router();
 
@@ -14,5 +15,6 @@ router.use("/", reportsRoutes);
 router.use("/", withdrawalsRoutes);
 router.use("/", payoutAccountsRoutes);
 router.use("/", diamondPackagesRoutes);
+router.use("/", callRatesRoutes);
 
 export default router;

@@ -17,12 +17,14 @@ router.use(requireAdmin);
  * /admin/partners/{id}/payout-account:
  *   get:
  *     summary: A partner's payout details (masked), next to her approved ID card
+ *     description: Shows the partner's saved bank/UPI details with the account number and PAN masked, so an admin can review them for approval without exposing the full sensitive values.
  *     tags: [Admin Payout Accounts]
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
  *     responses:
  *       200:
  *         description: Masked payout account, or account null if she hasn't saved one
@@ -36,13 +38,14 @@ router.get("/partners/:id/payout-account", asyncHandler(getPayoutAccount));
  * /admin/partners/{id}/payout-account/reveal:
  *   post:
  *     summary: Show the full account number and PAN
- *     description: This press is saved in the activity log.
+ *     description: Decrypts and returns the partner's full account number and PAN, needed to verify her bank details before approving a payout account. This press is saved in the activity log.
  *     tags: [Admin Payout Accounts]
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
  *     responses:
  *       200:
  *         description: Full (decrypted) payout details
@@ -63,6 +66,7 @@ router.post("/partners/:id/payout-account/reveal", asyncHandler(revealPayoutAcco
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
  *     responses:
  *       200:
  *         description: Approved
@@ -76,12 +80,14 @@ router.post("/partners/:id/payout-account/approve", asyncHandler(approve));
  * /admin/partners/{id}/payout-account/reject:
  *   post:
  *     summary: Reject a partner's payout details, with a reason
+ *     description: Used when the submitted bank/UPI details look wrong or suspicious (e.g. name mismatch). Notifies the partner with the reason so she can fix and resubmit.
  *     tags: [Admin Payout Accounts]
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
  *     requestBody:
  *       required: true
  *       content:
@@ -90,7 +96,7 @@ router.post("/partners/:id/payout-account/approve", asyncHandler(approve));
  *             type: object
  *             required: [reason]
  *             properties:
- *               reason: { type: string }
+ *               reason: { type: string, description: "Why the payout details were rejected; shown back to the partner." }
  *     responses:
  *       200:
  *         description: Rejected
@@ -113,6 +119,7 @@ router.post("/partners/:id/payout-account/reject", asyncHandler(reject));
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner whose wallet is being adjusted.
  *     requestBody:
  *       required: true
  *       content:
@@ -122,7 +129,7 @@ router.post("/partners/:id/payout-account/reject", asyncHandler(reject));
  *             required: [amountPaise, reason]
  *             properties:
  *               amountPaise: { type: integer, description: "Whole paise, positive or negative" }
- *               reason: { type: string }
+ *               reason: { type: string, description: "Why this adjustment is being made; kept as a permanent audit note on the ledger line." }
  *     responses:
  *       201:
  *         description: Adjustment recorded

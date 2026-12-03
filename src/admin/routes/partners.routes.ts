@@ -34,21 +34,27 @@ router.use(requireAdmin);
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number to return, starting at 1.
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20 }
+ *         description: Number of partners per page, capped at 100.
  *       - in: query
  *         name: search
  *         schema: { type: string }
+ *         description: Case-insensitive text matched against name, phone and email.
  *       - in: query
  *         name: verificationStatus
  *         schema: { type: string, enum: [not_submitted, in_review, approved, rejected] }
+ *         description: Filters to partners with this verification status.
  *       - in: query
  *         name: isOnline
  *         schema: { type: boolean }
+ *         description: Filters to partners currently online (true) or offline (false).
  *       - in: query
  *         name: isVip
  *         schema: { type: boolean }
+ *         description: Filters to VIP partners (true) or non-VIP partners (false).
  *     responses:
  *       200:
  *         description: Paginated list of partners
@@ -75,12 +81,14 @@ router.get("/partners/pending", asyncHandler(listPendingPartners));
  * /admin/partners/{id}:
  *   get:
  *     summary: Get a partner by id
+ *     description: Fetches a single partner's full profile, used by the admin panel's partner detail screen.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
  *     responses:
  *       200:
  *         description: Partner found
@@ -94,7 +102,7 @@ router.get("/partners/:id", asyncHandler(getPartner));
  * /admin/partners:
  *   post:
  *     summary: Create a partner
- *     description: Creates a new partner record.
+ *     description: Lets an admin onboard a partner directly from the admin panel, bypassing the partner app's own signup/verification flow. Useful for manually adding partners recruited offline.
  *     tags: [Admin Partners]
  *     requestBody:
  *       required: true
@@ -104,13 +112,13 @@ router.get("/partners/:id", asyncHandler(getPartner));
  *             type: object
  *             required: [name]
  *             properties:
- *               name: { type: string }
- *               phone: { type: string }
- *               email: { type: string }
- *               age: { type: number }
- *               languages: { type: array, items: { type: string } }
- *               bio: { type: string }
- *               isVip: { type: boolean }
+ *               name: { type: string, description: "Partner's display name." }
+ *               phone: { type: string, description: "Partner's phone number; must be unique if provided." }
+ *               email: { type: string, description: "Partner's email address; must be unique if provided." }
+ *               age: { type: number, description: "Partner's age." }
+ *               languages: { type: array, items: { type: string }, description: "Languages the partner speaks." }
+ *               bio: { type: string, description: "Short bio shown on the partner's profile." }
+ *               isVip: { type: boolean, description: "Marks the partner as a VIP partner." }
  *               avatar: { type: string, format: binary, description: "Profile photo" }
  *               assets: { type: array, items: { type: string, format: binary }, description: "Gallery images, up to 5" }
  *               previewVideo: { type: string, format: binary, description: "Short preview clip, stored in Google Drive" }
@@ -137,20 +145,21 @@ router.post("/partners", partnerMediaFields, asyncHandler(createPartner));
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner to update.
  *     requestBody:
  *       content:
  *         multipart/form-data:
  *           schema:
  *             type: object
  *             properties:
- *               name: { type: string }
- *               phone: { type: string }
- *               email: { type: string }
- *               age: { type: number }
- *               languages: { type: array, items: { type: string } }
- *               bio: { type: string }
- *               isVip: { type: boolean }
- *               isOnline: { type: boolean }
+ *               name: { type: string, description: "Partner's display name." }
+ *               phone: { type: string, description: "Partner's phone number; must be unique if provided." }
+ *               email: { type: string, description: "Partner's email address; must be unique if provided." }
+ *               age: { type: number, description: "Partner's age." }
+ *               languages: { type: array, items: { type: string }, description: "Languages the partner speaks; replaces the existing list." }
+ *               bio: { type: string, description: "Short bio shown on the partner's profile." }
+ *               isVip: { type: boolean, description: "Marks the partner as a VIP partner." }
+ *               isOnline: { type: boolean, description: "Admin override of the partner's online/offline status." }
  *               avatar: { type: string, format: binary, description: "Profile photo - replaces the existing one" }
  *               assets: { type: array, items: { type: string, format: binary }, description: "Gallery images, up to 5 - replaces the existing set" }
  *               previewVideo: { type: string, format: binary, description: "Short preview clip - replaces the existing one, stored in Google Drive" }
@@ -170,12 +179,14 @@ router.patch("/partners/:id", partnerMediaFields, asyncHandler(updatePartner));
  * /admin/partners/{id}:
  *   delete:
  *     summary: Delete a partner
+ *     description: Permanently removes a partner's account and deletes their uploaded avatar, gallery images, preview video and profile videos.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner to delete.
  *     responses:
  *       200:
  *         description: Partner deleted
@@ -196,6 +207,7 @@ router.delete("/partners/:id", asyncHandler(deletePartner));
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner to approve.
  *     responses:
  *       200:
  *         description: Partner approved
@@ -214,13 +226,14 @@ router.post("/partners/:id/approve", asyncHandler(approvePartner));
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner to reject.
  *     requestBody:
  *       content:
  *         application/json:
  *           schema:
  *             type: object
  *             properties:
- *               reason: { type: string }
+ *               reason: { type: string, description: "Why verification was rejected; shown back to the partner. Defaults to 'Not specified' if omitted." }
  *     responses:
  *       200:
  *         description: Partner rejected

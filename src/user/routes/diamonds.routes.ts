@@ -81,9 +81,11 @@ router.post("/purchase", asyncHandler(purchasePackage));
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number to return (1-based)
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20 }
+ *         description: Max transactions per page
  *     responses:
  *       200:
  *         description: Page of transactions

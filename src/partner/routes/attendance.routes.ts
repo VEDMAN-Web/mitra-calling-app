@@ -21,7 +21,7 @@ router.use(requirePartnerAuth);
  *             type: object
  *             required: [isOnline]
  *             properties:
- *               isOnline: { type: boolean }
+ *               isOnline: { type: boolean, description: "True to go online (callable, and marks today's attendance), false to go offline." }
  *     responses:
  *       200:
  *         description: New availability state

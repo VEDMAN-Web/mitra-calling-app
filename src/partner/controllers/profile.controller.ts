@@ -99,32 +99,68 @@ export async function uploadPreviewVideo(req: Request, res: Response) {
   res.status(201).json({ partner });
 }
 
-export async function addVideo(req: Request, res: Response) {
-  const file = req.file;
-  if (!file) throw new HttpError(400, "video file is required");
+export async function uploadVideos(req: Request, res: Response) {
+  const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+  const cleanup = () => Promise.all(files.map((f) => fs.promises.unlink(f.path).catch(() => {})));
+
+  if (files.length !== 3) {
+    await cleanup();
+    throw new HttpError(400, "Exactly 3 videos are required");
+  }
 
   const partner = await Partner.findById(req.actor!.id).select("videos");
   if (!partner) {
-    await fs.promises.unlink(file.path).catch(() => {});
+    await cleanup();
     throw new HttpError(404, "Partner not found");
   }
 
-  if ((partner.videos?.length ?? 0) >= 3) {
-    await fs.promises.unlink(file.path).catch(() => {});
-    throw new HttpError(409, "Already have the maximum of 3 videos");
-  }
-
-  let videoUrl: string;
+  const oldVideos = partner.videos;
+  let videoUrls: string[];
   try {
-    videoUrl = await uploadPreviewVideoToDrive(file.path, file.originalname, file.mimetype, String(partner._id));
+    videoUrls = await Promise.all(
+      files.map((f) => uploadPreviewVideoToDrive(f.path, f.originalname, f.mimetype, String(partner._id)))
+    );
   } finally {
-    await fs.promises.unlink(file.path).catch(() => {});
+    await cleanup();
   }
 
-  partner.videos = [...(partner.videos ?? []), videoUrl];
+  partner.videos = videoUrls;
   await partner.save();
 
+  if (oldVideos?.length) {
+    await Promise.all(
+      oldVideos.map((url) => {
+        const fileId = extractDriveFileId(url);
+        return fileId ? deleteDriveFile(fileId).catch(() => {}) : Promise.resolve();
+      })
+    );
+  }
+
   res.status(201).json({ partner });
+}
+
+export async function uploadAssets(req: Request, res: Response) {
+  const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+  const cleanup = () => Promise.all(files.map((f) => fs.promises.unlink(f.path).catch(() => {})));
+
+  if (files.length < 3) {
+    await cleanup();
+    throw new HttpError(400, "At least 3 asset images are required");
+  }
+
+  const partner = await Partner.findById(req.actor!.id).select("assets");
+  if (!partner) {
+    await cleanup();
+    throw new HttpError(404, "Partner not found");
+  }
+
+  const oldAssets = partner.assets;
+  partner.assets = files.map((f) => uploadedFileUrl(f.filename));
+  await partner.save();
+
+  if (oldAssets?.length) await Promise.all(oldAssets.map((url) => deletePartnerFile(url)));
+
+  res.status(201).json({ partner: toClientPartner(partner) });
 }
 
 export async function submitVerification(req: Request, res: Response) {

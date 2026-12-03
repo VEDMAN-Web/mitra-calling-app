@@ -101,7 +101,7 @@ router.post("/guest", asyncHandler(createGuest));
  *             type: object
  *             required: [email]
  *             properties:
- *               email: { type: string, example: "someone@gmail.com" }
+ *               email: { type: string, example: "someone@gmail.com", description: "Email address to send the login OTP to" }
  *     responses:
  *       200:
  *         description: OTP generated
@@ -126,7 +126,7 @@ router.post("/email/otp/request", asyncHandler(requestEmailOtp));
  *             type: object
  *             required: [email]
  *             properties:
- *               email: { type: string, example: "someone@gmail.com" }
+ *               email: { type: string, example: "someone@gmail.com", description: "Email address to resend the login OTP to" }
  *     responses:
  *       200:
  *         description: OTP resent
@@ -151,8 +151,8 @@ router.post("/email/otp/resend", asyncHandler(resendEmailOtp));
  *             type: object
  *             required: [email, otp]
  *             properties:
- *               email: { type: string, example: "someone@gmail.com" }
- *               otp: { type: string, example: "123456" }
+ *               email: { type: string, example: "someone@gmail.com", description: "Email address that requested the OTP" }
+ *               otp: { type: string, example: "123456", description: "The OTP sent to the email (always 123456 for now since no email provider is wired up)" }
  *     responses:
  *       200:
  *         description: Logged in
@@ -206,8 +206,8 @@ router.post("/logout", requireAuth, asyncHandler(logout));
  *             type: object
  *             required: [email, password]
  *             properties:
- *               email: { type: string, example: "admin@mitra.app" }
- *               password: { type: string, example: "changeme" }
+ *               email: { type: string, example: "admin@mitra.app", description: "Admin email, configured via the ADMIN_EMAIL env var" }
+ *               password: { type: string, example: "changeme", description: "Admin password, configured via the ADMIN_PASSWORD env var" }
  *     responses:
  *       200:
  *         description: Logged in

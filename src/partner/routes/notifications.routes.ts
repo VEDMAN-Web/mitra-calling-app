@@ -17,9 +17,11 @@ router.use(requirePartnerAuth);
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
+ *         description: Page number, starting at 1.
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20, maximum: 50 }
+ *         description: Number of notifications per page, capped at 50.
  *     responses:
  *       200:
  *         description: Page of notifications and the unread count
@@ -40,7 +42,7 @@ router.get("/", asyncHandler(listNotifications));
  *           schema:
  *             type: object
  *             properties:
- *               ids: { type: array, items: { type: string } }
+ *               ids: { type: array, items: { type: string }, description: "Notification ids to mark as read; if omitted, every unread notification is marked read." }
  *     responses:
  *       200:
  *         description: Unread count after marking
