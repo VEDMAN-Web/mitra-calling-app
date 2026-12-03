@@ -13,6 +13,9 @@ class ApiEndpoints {
 
   // Partner Profile
   static const String me = '/partners/me';
+  static const String previewVideo = '/partners/me/preview-video';
+  static const String videos = '/partners/me/videos';
+  static const String assets = '/partners/me/assets';
   static const String verification = '/partners/verification';
   static const String availability = '/partners/availability';
   static const String dashboard = '/partners/dashboard';

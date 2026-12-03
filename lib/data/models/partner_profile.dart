@@ -67,6 +67,7 @@ class PartnerProfile extends Equatable {
 
   PartnerProfile copyWith({
     String? displayName,
+    int? age,
     List<String>? languages,
     String? about,
     String? avatarUrl,
@@ -76,7 +77,7 @@ class PartnerProfile extends Equatable {
     id: id,
     partnerCode: partnerCode,
     displayName: displayName ?? this.displayName,
-    age: age,
+    age: age ?? this.age,
     languages: languages ?? this.languages,
     about: about ?? this.about,
     avatarUrl: avatarUrl ?? this.avatarUrl,

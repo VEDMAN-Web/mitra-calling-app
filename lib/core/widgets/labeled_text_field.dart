@@ -18,12 +18,17 @@ class LabeledTextField extends StatelessWidget {
     this.readOnly = false,
     this.maxLines = 1,
     this.hint,
+    this.fieldKey,
   });
 
   final String label;
   final TextEditingController controller;
   final ValueChanged<String>? onChanged;
   final String? helper;
+
+  /// Key on the inner [TextField] itself, for tests (`super.key` lands on
+  /// this whole composite instead).
+  final Key? fieldKey;
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final bool readOnly;
@@ -43,6 +48,7 @@ class LabeledTextField extends StatelessWidget {
         Text(label, style: AppTypography.fieldLabel),
         const SizedBox(height: AppDimensions.sm),
         TextField(
+          key: fieldKey,
           controller: controller,
           onChanged: onChanged,
           readOnly: readOnly,

@@ -55,12 +55,26 @@ class AppStrings {
       'This is what users will see when you go online.';
   static const String displayName = 'Display name';
   static const String age = 'Age';
-  static const String ageHint = 'Age comes from your verified documents';
+  static const String ageHint = 'You must be 18 or older to join as a partner';
+  static const String ageRequired = 'Please enter your age';
+  static const String ageMinimum = 'You must be 18 or older';
   static const String languages = 'Languages';
   static const String aboutYou = 'About you';
   static const String profileNote =
       'Keep your profile genuine. Real photos and clear bios help improve '
       'call performance.';
+  static const String previewVideo = 'Preview video';
+  static const String previewVideoHint =
+      'A short clip shown on your card (from gallery only)';
+  static const String previewVideoSelected = 'Preview video selected';
+  static const String previewVideoRequired = 'Please add a preview video';
+  static const String profileVideos = 'Profile videos';
+  static const String profileVideosHint = 'Add exactly 3 videos from gallery';
+  static const String profileVideosRequired = 'Please add all 3 videos';
+  static const String galleryPhotos = 'Gallery photos';
+  static const String galleryPhotosHint = 'Add 3 to 5 photos from gallery';
+  static const String galleryPhotosRequired = 'Add at least 3 photos';
+  static const String videoPickFailed = 'Couldn’t open your videos';
 
   // 05 Identity verification
   static const String identityVerification = 'Identity verification';

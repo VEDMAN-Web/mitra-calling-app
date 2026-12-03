@@ -151,12 +151,40 @@ void main() {
     await tester.tap(find.text(AppStrings.startRegistration));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Hindi'));
+    await tester.enterText(find.byKey(const Key('age-field')), '25');
     await tester.pump();
-    await tester.ensureVisible(find.text(AppStrings.continueLabel));
-    await tester.tap(find.text(AppStrings.continueLabel));
+    // Continue stays disabled with the preview video, videos and gallery
+    // still missing, and says so once tapped.
+    await tester.ensureVisible(find.byKey(const Key('preview-video-tile')));
+    await tester.tap(find.byKey(const Key('preview-video-tile')));
+    await tester.pump();
+    for (var i = 0; i < 3; i++) {
+      await tester.ensureVisible(find.byKey(Key('video-slot-$i')));
+      await tester.tap(find.byKey(Key('video-slot-$i')));
+      await tester.pump();
+    }
+    await tester.ensureVisible(find.byKey(const Key('gallery-add-tile')));
+    await tester.tap(find.byKey(const Key('gallery-add-tile')));
     await tester.pumpAndSettle();
+    // The fake gallery picker fills every requested slot in one go.
+    expect(find.text('5/5'), findsOneWidget);
+
+    await tester.ensureVisible(find.text(AppStrings.continueLabel));
+    // Saving here uploads 3 real files (preview video, videos, gallery),
+    // which — like the selfie step below — needs the real event loop
+    // rather than the test's fake clock.
+    await tester.runAsync(() async {
+      await tester.tap(find.text(AppStrings.continueLabel));
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
     expect(find.text(AppStrings.verifyIdentity), findsOneWidget);
     expect(api.paths('PATCH'), contains('/partners/me'));
+    expect(api.paths('POST'), contains('/partners/me/preview-video'));
+    expect(api.paths('POST'), contains('/partners/me/videos'));
+    expect(api.paths('POST'), contains('/partners/me/assets'));
 
     await tester.ensureVisible(find.text(AppStrings.startVerification));
     await tester.tap(find.text(AppStrings.startVerification));

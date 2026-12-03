@@ -104,6 +104,12 @@ class FakeApi implements HttpClientAdapter {
       if (r.data is Map) partner = {...partner, ...(r.data as Map)};
       return FakeReply({'partner': partner});
     },
+    'POST /partners/me/preview-video': (_) =>
+        const FakeReply({'message': 'Preview video uploaded'}, status: 201),
+    'POST /partners/me/videos': (_) =>
+        const FakeReply({'message': 'Videos uploaded'}, status: 201),
+    'POST /partners/me/assets': (_) =>
+        const FakeReply({'message': 'Gallery uploaded'}, status: 201),
     'POST /partners/verification': (_) {
       partner = {...partner, 'verificationStatus': 'in_review'};
       return FakeReply({'partner': partner}, status: 201);
@@ -250,6 +256,13 @@ class FakeMediaPicker extends MediaPicker {
     bool fromCamera = false,
     bool frontCamera = false,
   }) async => path;
+
+  @override
+  Future<String?> pickVideo() async => path;
+
+  @override
+  Future<List<String>> pickMultiImage({int? limit}) async =>
+      List.filled(limit ?? 1, path);
 }
 
 /// Builds app dependencies backed by [api]; [token] starts signed in.

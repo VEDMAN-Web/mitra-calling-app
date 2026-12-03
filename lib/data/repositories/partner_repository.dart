@@ -51,6 +51,17 @@ class PartnerRepository {
     return updated.id.isEmpty ? fetchProfile() : _cache(updated);
   }
 
+  /// Uploads the short preview clip shown on the partner's card.
+  Future<void> uploadPreviewVideo(String path) => _api.uploadPreviewVideo(path);
+
+  /// Replaces the partner's profile videos. The server requires exactly 3.
+  Future<void> uploadProfileVideos(List<String> paths) =>
+      _api.uploadProfileVideos(paths);
+
+  /// Replaces the partner's gallery photos. The server requires 3 to 5.
+  Future<void> uploadGalleryPhotos(List<String> paths) =>
+      _api.uploadGalleryAssets(paths);
+
   /// Uploads the ID and selfie; the status becomes in_review.
   Future<void> submitVerification({
     required IdDocumentType idType,

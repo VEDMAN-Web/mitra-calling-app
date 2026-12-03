@@ -23,4 +23,21 @@ class MediaPicker {
     );
     return file?.path;
   }
+
+  /// Picks one video from the gallery. Returns null if cancelled.
+  Future<String?> pickVideo() async {
+    final file = await _picker.pickVideo(source: ImageSource.gallery);
+    return file?.path;
+  }
+
+  /// Picks several photos from the gallery at once (up to [limit]).
+  Future<List<String>> pickMultiImage({int? limit}) async {
+    final files = await _picker.pickMultiImage(
+      limit: limit,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 85,
+    );
+    return [for (final f in files) f.path];
+  }
 }

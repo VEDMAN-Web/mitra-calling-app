@@ -24,6 +24,24 @@ class PartnerApiService {
     files: [UploadFile(field: 'avatar', path: avatarPath)],
   );
 
+  /// One short clip, field `previewVideo`.
+  Future<dynamic> uploadPreviewVideo(String path) => _client.multipart(
+    ApiEndpoints.previewVideo,
+    files: [UploadFile(field: 'previewVideo', path: path)],
+  );
+
+  /// Replaces the profile videos. Must be exactly 3, field `videos`.
+  Future<dynamic> uploadProfileVideos(List<String> paths) => _client.multipart(
+    ApiEndpoints.videos,
+    files: [for (final p in paths) UploadFile(field: 'videos', path: p)],
+  );
+
+  /// Replaces the gallery. Must be 3 to 5, field `assets`.
+  Future<dynamic> uploadGalleryAssets(List<String> paths) => _client.multipart(
+    ApiEndpoints.assets,
+    files: [for (final p in paths) UploadFile(field: 'assets', path: p)],
+  );
+
   Future<dynamic> submitVerification({
     required String idType,
     required String idImagePath,
