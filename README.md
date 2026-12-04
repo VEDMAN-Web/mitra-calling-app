@@ -243,7 +243,7 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 - A **User** calls/chats/gifts a **Partner** — they're different Mongo collections with separate JWTs (`role: "user"` vs `role: "partner"` in the token), so a user's token can't hit partner-only routes and vice versa.
 - A **Partner** only shows up in Discover once `verificationStatus` is `approved` (submit via `/partners/verification`, approve via the admin endpoints — there's no admin UI yet, just these endpoints).
 - Going online (`POST /partners/availability`) the first time in a calendar day creates an `Attendance` row. The ₹500 fixed daily pay (`PARTNER_FIXED_DAILY_PAY` in `src/config/gifts.ts`) is only credited once she's been online at least `MIN_ONLINE_SECONDS_FOR_FIXED_PAY` (`src/config/wallet.ts`, 4 hours by default) that day — checked on disconnect and every heartbeat tick (`src/shared/services/wallet.service.ts` `awardFixedPayIfEligible`).
-- **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Diamonds are only ever deducted by `POST /calls/deduct` - the app should call it periodically (e.g. every 30s or 60s) while a call is `ongoing`. Ending a call itself never charges diamonds.
+- **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Diamonds are billed automatically by the backend, once per minute, starting once both sides emit `call:joined` after their Agora join succeeds — see `docs/call-diamond-billing.md`. `POST /calls/deduct` is now a no-op kept only for old clients.
 - **Gifts** (`src/config/gifts.ts`) are spent from the user's diamond wallet; 50% of the diamond cost is credited to the partner's gift-bonus ledger (`PartnerTransaction`).
 - **Wallet** (`src/shared/services/wallet.service.ts`): `PartnerTransaction` is an append-only ledger (gift bonus, fixed pay, withdrawal, withdrawal reversal, admin adjustment) — the balance is always the sum of its lines, nothing is ever edited or deleted. Money earned today becomes withdrawable the next day (IST). A partner requests a payout once her `PayoutAccount` (UPI or bank, bank number/PAN encrypted — `src/common/utils/encryption.ts`) is admin-approved; the Super admin pays by hand and marks the `WithdrawalRequest` paid with a bank reference number (UTR), or rejects it (money goes back to her wallet). Every admin money action is written to `AdminActivityLog`.
 - Partner KPIs/payout are computed on the fly from `CallLog` + `PartnerTransaction` + `Attendance` for a given day, not stored as a running total.
@@ -261,6 +261,7 @@ Each socket auto-joins a personal room scoped to its role, so events arrive rega
 | Event (client → server) | Payload                    | Ack response                 |
 |--------------------------|-----------------------------|--------------------------------|
 | `message:send`            | `{ conversationId, text }`  | `{ message }` or `{ error }`   |
+| `call:joined`              | `{ callId }` — sent by each side once its Agora join succeeds; billing starts once both have sent it | `{ ok: true }` or `{ error }` |
 
 | Event (server → client) | Payload                                              |
 |--------------------------|--------------------------------------------------------|
@@ -268,8 +269,12 @@ Each socket auto-joins a personal room scoped to its role, so events arrive rega
 | `call:incoming`            | `{ callId, type, caller }` — sent to the partner when a user calls |
 | `call:accepted`            | `{ callId }` — sent to the user when the partner accepts |
 | `call:declined`            | `{ callId }` — sent to the user when the partner declines |
-| `call:ended`               | `{ callId, durationSeconds? }` — sent to both sides when the call ends |
+| `call:diamonds_deducted`   | `{ callId, diamondsCharged, diamondBalance }` — sent to the user every minute billed |
+| `call:earning_credited`    | `{ callId, amountDiamonds, amountInr }` — sent to the partner every minute billed |
+| `call:ended`               | `{ callId, durationSeconds?, reason }` — sent to both sides when the call ends |
 | `partner:status_changed`   | `{ partnerId, status: "online" \| "offline", timestamp }` — sent to every connected **user** socket whenever a partner's `isOnline` actually flips (via `POST /partners/availability`, or the presence grace-timer after she loses her socket). See `docs/USER_APP_PARTNER_STATUS_INTEGRATION.md` (User app) and `docs/PARTNER_APP_PARTNER_STATUS_NOTE.md` (Partner app, no code changes needed) for the Flutter integration guides. |
+
+See `docs/call-diamond-billing.md` for the full call + billing flow and what the app must do with `call:joined`.
 
 Sending a message via REST also triggers a `message:new` push to connected sockets, so REST and Socket.io stay in sync. The call events are *only* pushed over Socket.io — the REST endpoints are what actually start/accept/decline/end a call. Likewise, `partner:status_changed` is only a live push (no event replay/history) — the User app should seed current status from the Discover REST endpoints (which already include `isOnline`) and resync them after a reconnect.
 
@@ -308,8 +313,10 @@ The partner app connects to Socket.io with its JWT and must handle these events:
 
 - `call:incoming` — a user is calling (ring)
 - `call:missed` — a ring ended without an answer
+- `call:earning_credited` — live call-pay credit, once per minute billed (includes `amountInr`); see `docs/call-diamond-billing.md`
 - `call:ended` — the call is over; includes `reason` (`hangup`, `connection_lost`, `out_of_diamonds`, `server_restart`)
 - (`call:accepted` and `call:declined` go to the user app only; partners cannot start calls)
+- Partners must emit `call:joined` once their Agora join succeeds — billing won't start otherwise, see `docs/call-diamond-billing.md`
 - `gift:received` — live gift popup (includes `bonusInr`)
 - `notification:new` — a new item for the bell (verification result, missed call, gift)
 - `message:new` — new chat message or call summary in a conversation

@@ -33,6 +33,7 @@ export function initChatSocket(httpServer: HttpServer): Server {
 
   io.on("connection", (socket: Socket) => {
     const actor: { id: string; role: ActorRole } = socket.data.actor;
+    console.log(`Socket: ${actor.role} ${actor.id} connected (socket ${socket.id})`);
     socket.join(room(actor.role, actor.id));
     if (actor.role === "user") socket.join(USERS_ROOM);
     addConnection(actor.role, actor.id);
