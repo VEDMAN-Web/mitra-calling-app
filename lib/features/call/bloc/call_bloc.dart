@@ -7,6 +7,7 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/services/call_permissions.dart';
 import '../../../core/services/video_call_engine.dart';
+import '../../../core/utils/agora_debug_log.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/call_models.dart';
 import '../../../data/repositories/call_repository.dart';
@@ -53,6 +54,10 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       _repository.endedCalls.listen((c) => add(_CallEnded(c))),
       _engine.events.listen((e) => add(_CallEngineEvent(e))),
     ];
+    logAgoraPartner(
+      'CallBloc created — listeners attached for call:incoming, '
+      'call:missed, call:ended and the Agora engine',
+    );
   }
 
   final CallRepository _repository;
@@ -75,8 +80,18 @@ class CallBloc extends Bloc<CallEvent, CallState> {
 
   void _onIncoming(_CallIncoming event, Emitter<CallState> emit) {
     // A repeat of this call, or a second call while busy: keep one screen.
-    if (state.phase != CallPhase.idle) return;
+    if (state.phase != CallPhase.idle) {
+      logAgoraPartner(
+        'call:incoming for callId=${event.call.callId} ignored — '
+        'already in phase ${state.phase} (busy or duplicate event)',
+      );
+      return;
+    }
     final call = event.call;
+    logAgoraPartner(
+      'incoming call accepted into the ringing phase — callId=${call.callId} '
+      'from callerId=${call.callerId} (${call.callerName})',
+    );
     emit(
       CallState(phase: CallPhase.ringing, call: call, noticeId: state.noticeId),
     );
@@ -87,12 +102,20 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   void _onMissed(_CallMissed event, Emitter<CallState> emit) {
     if (state.call?.callId != event.callId) return;
     if (state.phase != CallPhase.ringing) return;
+    logAgoraPartner(
+      'callId=${event.callId}: server sent call:missed — closing the '
+      'ringing screen',
+    );
     _finishRinging(emit, AppStrings.callMissedFrom(state.call!.callerName));
   }
 
   void _onRingExpired(_CallRingExpired event, Emitter<CallState> emit) {
     if (state.call?.callId != event.callId) return;
     if (state.phase != CallPhase.ringing || state.isResponding) return;
+    logAgoraPartner(
+      'callId=${event.callId}: our own ${ringTimeout.inSeconds}s ring '
+      'timeout fired without a call:missed/call:ended from the server',
+    );
     _finishRinging(emit, AppStrings.callMissedFrom(state.call!.callerName));
   }
 
@@ -111,6 +134,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         state.isResponding) {
       return;
     }
+    logAgoraPartner('Decline tapped for callId=${call.callId}');
     emit(state.copyWith(isResponding: true));
     _ringTimer?.cancel();
     try {
@@ -119,6 +143,10 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       emit(state.cleared());
     } catch (e) {
       // e.g. "Call is not pending": the call is over either way.
+      logAgoraPartner(
+        'decline() for callId=${call.callId} returned an error (the call '
+        'was likely already over): ${ApiException.messageOf(e)}',
+      );
       if (state.call?.callId != call.callId) return;
       emit(
         state.cleared().withNotice(ApiException.messageOf(e), isError: true),
@@ -138,8 +166,15 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         state.isResponding) {
       return;
     }
+    logAgoraPartner(
+      'Accept tapped for callId=${call.callId} — asking for '
+      'camera/microphone permission',
+    );
     emit(state.copyWith(isResponding: true));
     if (!await _permissions.request()) {
+      logAgoraPartner(
+        'camera/microphone permission DENIED — call stays ringing',
+      );
       // Still ringing: the partner can allow access and try again, or decline.
       if (state.call?.callId != call.callId) return;
       emit(
@@ -149,8 +184,12 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       );
       return;
     }
+    logAgoraPartner('permission granted — validating partner id / Agora uid');
     final uid = _repository.localUid;
     if (uid == null) {
+      logAgoraPartner(
+        'ABORTING accept: no valid Agora uid for this partner, cannot join',
+      );
       emit(
         state
             .copyWith(isResponding: false)
@@ -163,6 +202,10 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     try {
       join = await _repository.accept(call.callId);
     } catch (e) {
+      logAgoraPartner(
+        'call:respond(accept=true) FAILED for callId=${call.callId}: '
+        '${ApiException.messageOf(e)}',
+      );
       if (state.call?.callId != call.callId) return;
       _ringTimer?.cancel();
       emit(
@@ -171,7 +214,13 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       return;
     }
     // Ended or missed while the accept was in flight.
-    if (state.call?.callId != call.callId) return;
+    if (state.call?.callId != call.callId) {
+      logAgoraPartner(
+        'accept() for callId=${call.callId} resolved but the call is no '
+        'longer current (missed/ended meanwhile) — not joining Agora',
+      );
+      return;
+    }
     _ringTimer?.cancel();
     emit(
       state.copyWith(
@@ -180,9 +229,18 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         channel: join.channel,
       ),
     );
+    logAgoraPartner(
+      'joining Agora channel="${join.channel}" uid=$uid '
+      'token=${join.token.length} chars',
+    );
     try {
       await _engine.join(token: join.token, channel: join.channel, uid: uid);
-    } catch (_) {
+      logAgoraPartner(
+        'engine.join() call returned normally for channel="${join.channel}" '
+        '(join success/failure is reported separately via engine events)',
+      );
+    } catch (e) {
+      logAgoraPartner('engine.join() THREW for channel="${join.channel}": $e');
       if (state.call?.callId != call.callId) return;
       await _endLocally(
         emit,
@@ -200,17 +258,38 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     Emitter<CallState> emit,
   ) async {
     final call = state.call;
-    if (call == null || !state.isInCall) return;
+    if (call == null || !state.isInCall) {
+      logAgoraPartner(
+        'engine event ${event.event.runtimeType} ignored — no active call '
+        '(phase=${state.phase})',
+      );
+      return;
+    }
     switch (event.event) {
       case EngineJoined():
+        logAgoraPartner(
+          'callId=${call.callId}: local device joined the channel — phase '
+          '-> active',
+        );
         emit(state.copyWith(phase: CallPhase.active));
       case EngineRemoteJoined(:final uid):
+        logAgoraPartner('callId=${call.callId}: remote user joined — uid=$uid');
         _remoteGoneTimer?.cancel();
         emit(state.copyWith(remoteUid: uid, isReconnecting: false));
         _clock ??= Stream<void>.periodic(tick)
             .listen((_) => add(const _CallTicked()));
       case EngineRemoteLeft(:final uid, :final dropped):
-        if (state.remoteUid != uid) return;
+        if (state.remoteUid != uid) {
+          logAgoraPartner(
+            'callId=${call.callId}: remote left uid=$uid but current '
+            'remoteUid is ${state.remoteUid} — ignoring stale event',
+          );
+          return;
+        }
+        logAgoraPartner(
+          'callId=${call.callId}: remote user left — uid=$uid '
+          'dropped=$dropped',
+        );
         emit(state.copyWith(remoteUid: null, isReconnecting: dropped));
         // The server normally sends call:ended; if it doesn't, hang up.
         _remoteGoneTimer?.cancel();
@@ -219,10 +298,15 @@ class CallBloc extends Bloc<CallEvent, CallState> {
           () => add(_CallRemoteGone(call.callId)),
         );
       case EngineReconnecting():
+        logAgoraPartner('callId=${call.callId}: engine is reconnecting');
         emit(state.copyWith(isReconnecting: true));
       case EngineReconnected():
+        logAgoraPartner('callId=${call.callId}: engine reconnected');
         emit(state.copyWith(isReconnecting: false));
       case EngineFailed(:final message):
+        logAgoraPartner(
+          'callId=${call.callId}: engine FAILED — $message — ending the call',
+        );
         await _endLocally(emit, call, message: message, isError: true);
     }
   }
@@ -234,6 +318,11 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     final call = state.call;
     if (call == null || call.callId != event.callId || !state.isInCall) return;
     if (state.remoteUid != null) return;
+    logAgoraPartner(
+      'callId=${event.callId}: no call:ended arrived '
+      '${remoteGoneTimeout.inSeconds}s after the remote left — ending '
+      'locally as connection lost',
+    );
     await _endLocally(
       emit,
       call,
@@ -247,6 +336,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   ) async {
     final call = state.call;
     if (call == null || !state.isInCall) return;
+    logAgoraPartner('callId=${call.callId}: partner tapped End');
     await _endLocally(
       emit,
       call,
@@ -262,24 +352,47 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     required String message,
     bool isError = false,
   }) async {
+    logAgoraPartner(
+      'callId=${call.callId}: ending locally and leaving the Agora channel '
+      '— reason: $message',
+    );
     _stopTimers();
     emit(state.cleared().withNotice(message, isError: isError));
     await _engine.leave();
     try {
       await _repository.end(call.callId);
-    } catch (_) {
+    } catch (e) {
       // Already ended on the server, or offline: the server cleans up.
+      logAgoraPartner(
+        'call:end for callId=${call.callId} failed (likely already over '
+        'on the server): $e',
+      );
     }
   }
 
   Future<void> _onEnded(_CallEnded event, Emitter<CallState> emit) async {
     final call = state.call;
-    if (call == null || call.callId != event.ended.callId) return;
+    if (call == null || call.callId != event.ended.callId) {
+      logAgoraPartner(
+        'call:ended for callId=${event.ended.callId} does not match the '
+        'current call (${call?.callId}) — ignoring',
+      );
+      return;
+    }
     if (state.phase == CallPhase.ringing) {
       // The user hung up before the partner answered.
+      logAgoraPartner(
+        'callId=${call.callId}: call:ended while still ringing — treating '
+        'as missed',
+      );
       _finishRinging(emit, AppStrings.callMissedFrom(call.callerName));
       return;
     }
+    logAgoraPartner(
+      'callId=${call.callId}: server sent call:ended — '
+      'reason=${event.ended.reason} durationSeconds='
+      '${event.ended.durationSeconds} — leaving the Agora channel',
+    );
     final message = _summary(event.ended.durationSeconds, event.ended.reason);
     _stopTimers();
     emit(state.cleared().withNotice(message));

@@ -14,7 +14,7 @@ class ApiConfig {
   /// `--dart-define=SOCKET_URL=https://example.com`.
   static const String socketUrl = String.fromEnvironment(
     'SOCKET_URL',
-    defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/api/socket.io'
+    defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/'
   );
 
   /// Agora project App ID. Not secret, and the backend doesn't serve it, so
