@@ -5,7 +5,7 @@ import { User } from "../models/User";
 import { Partner } from "../models/Partner";
 import { getRatePerMinute } from "../shared/services/callRate.service";
 import { RING_TIMEOUT_MS } from "../config/presence";
-import { endOngoingCall, postCallOutcomeMessage, scheduleDiamondLimit } from "../shared/services/call.service";
+import { endOngoingCall, postCallOutcomeMessage, registerCallJoin } from "../shared/services/call.service";
 import { notifyPartner } from "../shared/services/notification.service";
 import { isBlocked } from "../shared/services/block.service";
 import { sendPushToPartner } from "../common/utils/onesignal";
@@ -149,11 +149,6 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
         const channel = String(call._id);
         const partnerToken = generateAgoraToken(channel, uidFromId(actor.id));
-        const caller = await User.findById(call.callerId).select("diamondBalance");
-        if (caller) {
-          const ratePerMinute = await getRatePerMinute();
-          scheduleDiamondLimit(io, channel, caller.diamondBalance, ratePerMinute);
-        }
 
         io.to(room("user", String(call.callerId))).emit("call:accepted", { callId: call._id, channel });
         ack?.({ call, channel, token: partnerToken });
@@ -166,6 +161,29 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       }
     } catch (err) {
       ack?.({ error: err instanceof HttpError ? err.message : "Failed to respond to call" });
+    }
+  });
+
+  // Client sends this once its Agora SDK reports a successful channel join. Per-minute diamond
+  // billing only starts once both the user and the partner have confirmed they are connected.
+  socket.on("call:joined", async (payload: { callId?: string }, ack?: Ack) => {
+    try {
+      if (actor.role !== "user" && actor.role !== "partner") throw new HttpError(403, "Not allowed");
+
+      const { callId } = payload || {};
+      if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
+
+      const call = await CallLog.findById(callId);
+      if (!call) throw new HttpError(404, "Call not found");
+      const isCaller = actor.role === "user" && String(call.callerId) === actor.id;
+      const isPartner = actor.role === "partner" && String(call.partnerId) === actor.id;
+      if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
+      if (call.status !== "ongoing") throw new HttpError(400, "Call is not ongoing");
+
+      await registerCallJoin(io, String(call._id), actor.role);
+      ack?.({ ok: true });
+    } catch (err) {
+      ack?.({ error: err instanceof HttpError ? err.message : "Failed to register call join" });
     }
   });
 

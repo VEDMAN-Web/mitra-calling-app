@@ -70,33 +70,21 @@ router.post("/check-eligibility", requireUserAuth, asyncHandler(checkCallEligibi
  * @openapi
  * /calls/deduct:
  *   post:
- *     summary: Deduct diamonds for a chunk of call time
- *     description: Call this periodically while a call is ongoing (e.g. every 30s or every 1 min) to bill the user for that chunk. Charges a proportional amount for the given duration at the per-minute call rate - e.g. at a 50/min rate, 30 seconds costs 25 diamonds and 60 seconds costs 50. The charge is capped at the user's remaining balance, never going negative.
+ *     summary: (Disabled) No longer deducts diamonds
+ *     description: Diamonds are now deducted automatically on the backend, once per minute, as soon as both the user and the partner have joined the Agora call - there is nothing to call over REST for this anymore. This endpoint is a no-op kept only so older app builds that still call it don't error or get double-charged; it always deducts 0 and returns the current balance.
  *     tags: [Calls]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [partnerId, durationSeconds]
- *             properties:
- *               partnerId: { type: string, description: "MongoDB ObjectId of the partner being called." }
- *               durationSeconds: { type: number, example: 30, description: "Length of the call chunk to bill for, in seconds (typically 30 or 60)." }
  *     responses:
  *       200:
- *         description: Diamonds deducted
+ *         description: No-op - returns the current balance unchanged
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 diamondsCharged: { type: integer, description: "How many diamonds were actually deducted for this chunk." }
- *                 diamondBalance: { type: integer, description: "User's diamond balance after this deduction." }
- *       400:
- *         description: Valid partnerId is required, or durationSeconds must be a positive number
+ *                 diamondsCharged: { type: integer, description: "Always 0 - this endpoint is disabled." }
+ *                 diamondBalance: { type: integer, description: "User's current diamond balance, unchanged." }
  *       404:
- *         description: Partner not found, or user not found
+ *         description: User not found
  */
 router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
 

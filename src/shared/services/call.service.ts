@@ -2,28 +2,39 @@
 import { Server } from "socket.io";
 import { CallLog } from "../../models/CallLog";
 import { User } from "../../models/User";
+import { Transaction } from "../../models/Transaction";
+import { PartnerTransaction } from "../../models/PartnerTransaction";
 import { CALL_RECONNECT_GRACE_MS } from "../../config/presence";
+import { PARTNER_INR_PER_CALL_DIAMOND } from "../../config/diamondPackages";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
 import { isConnected } from "../../sockets/connections";
 import { postSystemCallMessage } from "./chat.service";
 import { CallMessageStatus } from "../../models/Message";
+import { getRatePerMinute } from "./callRate.service";
+import { nextIstDayStart } from "../../common/utils/istDay";
+import { roundInr } from "../../common/utils/giftBonus";
 
 export type CallEndReason = "hangup" | "connection_lost" | "out_of_diamonds" | "server_restart";
 
-// Node timers overflow past ~24.8 days, so longer limits are capped.
-const MAX_TIMER_MS = 2_147_483_647;
+type CallSide = "user" | "partner";
 
-const limitTimers = new Map<string, NodeJS.Timeout>();
+const BILLING_INTERVAL_MS = 60_000;
+
+// Which sides have joined the Agora channel for a given call. Billing only starts once both have.
+const rtcJoins = new Map<string, Set<CallSide>>();
+// One repeating per-minute billing timer per ongoing call.
+const billingTimers = new Map<string, NodeJS.Timeout>();
 // Key format: `${role}:${id}|${callId}`
 const reconnectTimers = new Map<string, NodeJS.Timeout>();
 
-function clearLimitTimer(callId: string): void {
-  const timer = limitTimers.get(callId);
+function clearBillingTimer(callId: string): void {
+  const timer = billingTimers.get(callId);
   if (timer) {
-    clearTimeout(timer);
-    limitTimers.delete(callId);
+    clearInterval(timer);
+    billingTimers.delete(callId);
   }
+  rtcJoins.delete(callId);
 }
 
 function clearReconnectTimers(callId: string): void {
@@ -57,7 +68,8 @@ export async function postCallOutcomeMessage(
   }
 }
 
-// Ends an ongoing call exactly once. Diamonds are never deducted here - only POST /calls/deduct bills diamonds.
+// Ends an ongoing call exactly once. Per-minute diamond billing stops here; past minutes were
+// already billed live by billCallMinute as the call went on.
 // endedAt is the moment the call really stopped (never before acceptedAt).
 export async function endOngoingCall(
   io: Server,
@@ -65,7 +77,7 @@ export async function endOngoingCall(
   reason: CallEndReason,
   endedAtRequested?: Date
 ): Promise<{ call: unknown; diamondBalance?: number } | null> {
-  clearLimitTimer(callId);
+  clearBillingTimer(callId);
   clearReconnectTimers(callId);
 
   const current = await CallLog.findOne({ _id: callId, status: "ongoing" }).select("acceptedAt");
@@ -95,14 +107,74 @@ export async function endOngoingCall(
   return { call, diamondBalance };
 }
 
-// Starts the countdown to the point where the caller runs out of diamonds.
-export function scheduleDiamondLimit(io: Server, callId: string, diamondBalance: number, ratePerMinute: number): void {
-  const maxSeconds = Math.floor(diamondBalance / ratePerMinute) * 60;
-  const timer = setTimeout(() => {
-    limitTimers.delete(callId);
-    endOngoingCall(io, callId, "out_of_diamonds").catch((err) => logError(`Calls: out-of-diamonds end failed for ${callId}`, err));
-  }, Math.min(maxSeconds * 1000, MAX_TIMER_MS));
-  limitTimers.set(callId, timer);
+// Called when a side (user or partner) confirms it has joined the Agora channel for this call.
+// Once both sides have joined, starts the per-minute billing loop.
+export async function registerCallJoin(io: Server, callId: string, side: CallSide): Promise<void> {
+  const joined = rtcJoins.get(callId) ?? new Set<CallSide>();
+  joined.add(side);
+  rtcJoins.set(callId, joined);
+
+  if (billingTimers.has(callId) || !joined.has("user") || !joined.has("partner")) return;
+
+  const timer = setInterval(() => {
+    billCallMinute(io, callId).catch((err) => logError(`Calls: billing tick failed for ${callId}`, err));
+  }, BILLING_INTERVAL_MS);
+  billingTimers.set(callId, timer);
+}
+
+// Bills one minute of an ongoing call: deducts the per-minute rate from the user and credits the
+// partner's wallet for it. Ends the call if the user can no longer afford the next minute.
+async function billCallMinute(io: Server, callId: string): Promise<void> {
+  const call = await CallLog.findOne({ _id: callId, status: "ongoing" }).select("callerId partnerId");
+  if (!call) {
+    clearBillingTimer(callId);
+    return;
+  }
+
+  const ratePerMinute = await getRatePerMinute();
+  const user = await User.findById(call.callerId);
+  if (!user) {
+    clearBillingTimer(callId);
+    return;
+  }
+
+  if (user.diamondBalance < ratePerMinute) {
+    await endOngoingCall(io, callId, "out_of_diamonds");
+    return;
+  }
+
+  user.diamondBalance -= ratePerMinute;
+  await user.save();
+  await Transaction.create({
+    userId: user._id,
+    type: "call_deduction",
+    amount: -ratePerMinute,
+    balanceAfter: user.diamondBalance,
+    meta: { partnerId: call.partnerId, callId: call._id, ratePerMinute },
+  });
+  await CallLog.updateOne({ _id: callId }, { $inc: { diamondsCharged: ratePerMinute } });
+
+  const amountInr = roundInr(ratePerMinute * PARTNER_INR_PER_CALL_DIAMOND);
+  await PartnerTransaction.create({
+    partnerId: call.partnerId,
+    type: "call_pay",
+    amountDiamonds: ratePerMinute,
+    amountInr,
+    amountPaise: Math.round(amountInr * 100),
+    availableAt: nextIstDayStart(),
+    meta: { userId: String(call.callerId), callId: String(call._id), ratePerMinute },
+  });
+
+  io.to(room("user", String(call.callerId))).emit("call:diamonds_deducted", {
+    callId: String(call._id),
+    diamondsCharged: ratePerMinute,
+    diamondBalance: user.diamondBalance,
+  });
+  io.to(room("partner", String(call.partnerId))).emit("call:earning_credited", {
+    callId: String(call._id),
+    amountDiamonds: ratePerMinute,
+    amountInr,
+  });
 }
 
 // Called when an actor's last socket closes: their ongoing calls get a reconnect grace period.

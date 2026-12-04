@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { Partner } from "../../models/Partner";
 import { User } from "../../models/User";
-import { Transaction } from "../../models/Transaction";
 import { HttpError } from "../../common/utils/HttpError";
 import { getRatePerMinute } from "../../shared/services/callRate.service";
 
@@ -23,33 +22,12 @@ export async function checkCallEligibility(req: Request, res: Response) {
   });
 }
 
+// Disabled: diamonds are now deducted automatically on the backend, once per minute, as soon as
+// both the user and the partner have joined the Agora call (see call.service.ts: registerCallJoin /
+// billCallMinute). Kept as a no-op so older clients that still call this don't get double-charged.
 export async function deductCallDiamonds(req: Request, res: Response) {
-  const { partnerId, durationSeconds } = req.body as { partnerId?: string; durationSeconds?: number };
-  if (!partnerId || !Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
-  if (typeof durationSeconds !== "number" || durationSeconds <= 0) {
-    throw new HttpError(400, "durationSeconds must be a positive number");
-  }
-
-  const partner = await Partner.findById(partnerId).select("_id");
-  if (!partner) throw new HttpError(404, "Partner not found");
-
-  const user = await User.findById(req.userId);
+  const user = await User.findById(req.userId).select("diamondBalance");
   if (!user) throw new HttpError(404, "User not found");
 
-  const ratePerMinute = await getRatePerMinute();
-  const fullCost = Math.round((ratePerMinute * durationSeconds) / 60);
-  const diamondsCharged = Math.min(fullCost, user.diamondBalance);
-
-  user.diamondBalance -= diamondsCharged;
-  await user.save();
-
-  await Transaction.create({
-    userId: user._id,
-    type: "call_deduction",
-    amount: -diamondsCharged,
-    balanceAfter: user.diamondBalance,
-    meta: { partnerId: partner._id, durationSeconds, ratePerMinute },
-  });
-
-  res.json({ diamondsCharged, diamondBalance: user.diamondBalance });
+  res.json({ diamondsCharged: 0, diamondBalance: user.diamondBalance });
 }

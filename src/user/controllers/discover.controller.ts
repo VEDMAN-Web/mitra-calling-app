@@ -35,7 +35,7 @@ export async function listDiscoverFeed(req: Request, res: Response) {
     .filter((p) => !p.isReal && (p.videos?.length || 0) > 0 && (watchedCountByPartner.get(String(p._id)) || 0) >= p.videos!.length)
     .map((p) => p._id);
 
-  const filter: Record<string, unknown> = { verificationStatus: "approved" };
+  const filter: Record<string, unknown> = { verificationStatus: "approved", isSelfRegistered: true, isReal: true };
   if (exhaustedPartnerIds.length) filter._id = { $nin: exhaustedPartnerIds };
 
   const projection = {
