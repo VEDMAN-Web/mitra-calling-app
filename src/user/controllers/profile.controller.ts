@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import { User, IUser } from "../../models/User";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedUserFileUrl, deleteUserImage } from "../../config/upload";
+import { getTokenExpiry } from "../../common/utils/jwt";
+import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 
 function toClientUser(user: IUser) {
   const fileBaseUrl = process.env.FILE_BASE_URL || "";
@@ -53,6 +55,19 @@ export async function updateMe(req: Request, res: Response) {
   }
 
   res.json({ user: toClientUser(user) });
+}
+
+export async function deleteMe(req: Request, res: Response) {
+  const user = await User.findByIdAndDelete(req.userId);
+  if (!user) throw new HttpError(404, "User not found");
+
+  if (user.imageUrl) {
+    await deleteUserImage(user.imageUrl);
+  }
+
+  await blacklistToken(req.token!, getTokenExpiry(req.token!));
+
+  res.json({ success: true });
 }
 
 export async function getUserById(req: Request, res: Response) {

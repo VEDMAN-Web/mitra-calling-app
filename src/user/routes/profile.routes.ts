@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requireAuth, requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadUserImage } from "../../config/upload";
-import { getMe, updateMe, getUserById } from "../controllers/profile.controller";
+import { getMe, updateMe, deleteMe, getUserById } from "../controllers/profile.controller";
 
 const router = Router();
 
@@ -63,6 +63,27 @@ router.get("/me", requireUserAuth, asyncHandler(getMe));
  *                 user: { $ref: '#/components/schemas/User' }
  */
 router.patch("/me", requireUserAuth, uploadUserImage.single("image"), asyncHandler(updateMe));
+
+/**
+ * @openapi
+ * /users/me:
+ *   delete:
+ *     summary: Delete my account
+ *     description: Permanently deletes the authenticated user's account and invalidates the bearer token used in this request. This cannot be undone.
+ *     tags: [Users]
+ *     responses:
+ *       200:
+ *         description: Account deleted
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *       404:
+ *         description: User not found
+ */
+router.delete("/me", requireUserAuth, asyncHandler(deleteMe));
 
 /**
  * @openapi
