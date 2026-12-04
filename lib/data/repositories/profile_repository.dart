@@ -27,8 +27,20 @@ class ProfileRepository {
       type: ProfileMenuType.safetyPrivacy,
       title: 'Safety & privacy',
     ),
+    ProfileMenuItem(
+      type: ProfileMenuType.privacyPolicy,
+      title: AppStrings.privacyPolicy,
+    ),
+    ProfileMenuItem(
+      type: ProfileMenuType.termsConditions,
+      title: 'Terms & Conditions',
+    ),
     ProfileMenuItem(type: ProfileMenuType.helpSupport, title: 'Help & support'),
     ProfileMenuItem(type: ProfileMenuType.logout, title: AppStrings.logoutMenu),
+    ProfileMenuItem(
+      type: ProfileMenuType.deleteAccount,
+      title: AppStrings.deleteAccountMenu,
+    ),
   ];
 
   /// `GET /api/users/me`. Throws `ApiException` on failure.

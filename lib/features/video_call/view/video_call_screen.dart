@@ -515,7 +515,7 @@ class _PartnerVideo extends StatelessWidget {
   }
 }
 
-/// Partner avatar, name, "Mitra video call" and the running time.
+/// Partner avatar, name, "Crush Calls video call" and the running time.
 class _CallHeader extends StatelessWidget {
   const _CallHeader({required this.profile, required this.time});
 

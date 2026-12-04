@@ -33,8 +33,8 @@ class DiamondPackageModel extends Equatable {
   /// Optional in the API; missing means `false`.
   final bool bestValue;
 
-  /// "₹100".
-  String get priceLabel => formatPrice(price);
+  /// Shown as "Free" regardless of [price].
+  String get priceLabel => 'Free';
 
   /// "₹250" or null when there is no original price to show.
   String? get originalPriceLabel =>

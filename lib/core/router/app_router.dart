@@ -12,6 +12,7 @@ import '../../features/favorites/view/favorites_screen.dart';
 import '../../features/login/view/login_screen.dart';
 import '../../features/profile_details/view/profile_details_screen.dart';
 import '../../features/splash/view/splash_screen.dart';
+import '../../features/web_view/view/web_view_screen.dart';
 
 class AppRoutes {
   AppRoutes._();
@@ -25,6 +26,7 @@ class AppRoutes {
   static const String editProfile = '/edit-profile';
   static const String favorites = '/favorites';
   static const String chatDetails = '/chat-details';
+  static const String webView = '/web-view';
 }
 
 class AppRouter {
@@ -67,6 +69,11 @@ class AppRouter {
         return _route<void>(
           settings,
           ChatDetailsScreen(chat: settings.arguments! as ChatPreview),
+        );
+      case AppRoutes.webView:
+        return _route<void>(
+          settings,
+          WebViewScreen(args: settings.arguments! as WebViewArgs),
         );
       default:
         return _route<void>(settings, const SplashScreen());

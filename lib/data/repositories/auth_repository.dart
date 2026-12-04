@@ -86,4 +86,13 @@ class AuthRepository {
     }
     await _tokenManager.clearToken();
   }
+
+  /// Permanently deletes the account: `DELETE /api/users/me` (Bearer token
+  /// attached by the Dio interceptor). On success the saved login (token,
+  /// user id, guest flag) is removed, exactly like [logout]. Any failure
+  /// throws `ApiException` and keeps the login intact.
+  Future<void> deleteAccount() async {
+    await _api.delete(ApiEndpoints.myProfile);
+    await _tokenManager.clearToken();
+  }
 }

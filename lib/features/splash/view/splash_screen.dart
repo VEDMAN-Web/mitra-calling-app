@@ -33,7 +33,7 @@ class SplashScreen extends StatelessWidget {
                   opacity: t.clamp(0.0, 1.0),
                   child: Transform.scale(scale: 0.8 + 0.2 * t, child: child),
                 ),
-                child: const MitraLogo(fontSize: 62),
+                child: const MitraLogo(fontSize: 56),
               ),
             ),
           ),

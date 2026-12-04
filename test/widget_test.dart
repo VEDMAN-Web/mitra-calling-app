@@ -626,7 +626,7 @@ void main() {
       ); // dialog + Coins tab
       expect(h.api.packageCalls, 0); // old coins API not used
       expect(find.text('8,820'), findsOneWidget);
-      expect(find.text('₹100'), findsOneWidget);
+      expect(find.text('Free'), findsNWidgets(3));
       expect(find.text('60% Off'), findsOneWidget);
 
       // Close it: the permissions sheet follows, never overlapping, and
@@ -932,12 +932,12 @@ void main() {
   });
 
   group('Agreement gate', () {
-    testWidgets('login UI: MITRA title, no tagline/icon, agreement dialog', (
-      tester,
-    ) async {
-      await _openLogin(tester);
-      expect(find.text('MITRA'), findsOneWidget);
-      expect(find.text('Mitra'), findsNothing);
+    testWidgets(
+      'login UI: CRUSH CALLS title, no tagline/icon, agreement dialog',
+      (tester) async {
+        await _openLogin(tester);
+        expect(find.text('CRUSH CALLS'), findsOneWidget);
+        expect(find.text('Mitra'), findsNothing);
       expect(find.textContaining('Meet new people'), findsNothing);
       expect(find.byIcon(Icons.bolt_rounded), findsNothing);
       // The whole logo (text + heart) is centered on the full screen.
@@ -1532,7 +1532,7 @@ void main() {
         };
         addTearDown(() => FlutterError.onError = original);
         await goToDiscover(tester, api);
-        await tester.tap(find.text('Coins'));
+        await tester.tap(find.text('Diamonds'));
         await tester.pump(const Duration(milliseconds: 50));
       }
 
@@ -1560,9 +1560,7 @@ void main() {
         expect(find.text('8,820'), findsOneWidget);
         expect(find.text('1,200'), findsOneWidget);
         expect(find.text('500'), findsOneWidget);
-        expect(find.text('₹100'), findsOneWidget);
-        expect(find.text('₹199'), findsOneWidget);
-        expect(find.text('₹49'), findsOneWidget);
+        expect(find.text('Free'), findsNWidgets(3));
         expect(find.text('₹250'), findsOneWidget);
         expect(find.text('60% Off'), findsOneWidget);
         // Worked out from originalPrice when the API sends no percent.
@@ -1659,7 +1657,10 @@ void main() {
         await openWallet(tester, api);
         await tester.pumpAndSettle();
 
-        await tapVisible(tester, find.text('₹49'));
+        await tapVisible(
+          tester,
+          find.byKey(const ValueKey('diamond-price-pk_big')),
+        );
         await tester.pumpAndSettle();
         expect(api.diamondPurchaseBodies, isEmpty, reason: 'only selects');
 
@@ -1694,7 +1695,10 @@ void main() {
         await tapVisible(tester, continueButton);
         await tester.pump(const Duration(milliseconds: 50));
         await tester.tap(continueButton, warnIfMissed: false);
-        await tester.tap(find.text('₹49'), warnIfMissed: false);
+        await tester.tap(
+          find.byKey(const ValueKey('diamond-price-pk_big')),
+          warnIfMissed: false,
+        );
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pumpAndSettle();
         expect(api.diamondPurchaseBodies, [

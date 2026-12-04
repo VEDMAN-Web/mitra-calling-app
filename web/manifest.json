@@ -1,6 +1,6 @@
 {
-    "name": "mitra_user_app",
-    "short_name": "mitra_user_app",
+    "name": "Crush Call: Real Video Calls",
+    "short_name": "Crush Calls",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

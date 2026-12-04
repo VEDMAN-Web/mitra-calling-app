@@ -20,21 +20,24 @@ class MitraLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text(name, style: AppTypography.logo.copyWith(fontSize: fontSize)),
-        SizedBox(width: fontSize * 0.06),
-        Padding(
-          padding: EdgeInsets.only(bottom: fontSize * 0.08),
-          child: Icon(
-            Icons.favorite_border_rounded,
-            size: fontSize * 0.95,
-            color: heartColor,
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(name, style: AppTypography.logo.copyWith(fontSize: fontSize)),
+          SizedBox(width: fontSize * 0.06),
+          Padding(
+            padding: EdgeInsets.only(bottom: fontSize * 0.08),
+            child: Icon(
+              Icons.favorite_border_rounded,
+              size: fontSize * 0.95,
+              color: heartColor,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -159,7 +159,7 @@ class MitraApp extends StatelessWidget {
         create: (ctx) => WalletBloc(repository: ctx.read<WalletRepository>()),
         child: MaterialApp(
           navigatorKey: appNavigatorKey,
-          title: 'Mitra',
+          title: 'Crush Call: Real Video Calls',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           initialRoute: AppRoutes.splash,

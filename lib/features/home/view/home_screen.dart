@@ -560,7 +560,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   static const _navItems = [
     NavItem('Discover', Icons.home_outlined),
     NavItem('Chats', Icons.view_agenda_rounded),
-    NavItem('Coins', Icons.diamond_rounded),
+    NavItem('Diamonds', Icons.diamond_rounded),
     NavItem('Me', Icons.person_outline_rounded),
   ];
 

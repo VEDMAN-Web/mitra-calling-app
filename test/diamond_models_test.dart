@@ -43,7 +43,7 @@ void main() {
       });
       expect(p.id, 'a1');
       expect(p.diamonds, 8820);
-      expect(p.priceLabel, '₹100');
+      expect(p.priceLabel, 'Free');
       expect(p.originalPriceLabel, '₹250');
       expect(p.discountPercent, 60);
     });
@@ -59,7 +59,7 @@ void main() {
       final q = DiamondPackageModel.fromJson({'id': 'c', 'price': 49.5});
       expect(q.discountPercent, isNull);
       expect(q.originalPriceLabel, isNull);
-      expect(q.priceLabel, '₹50');
+      expect(q.priceLabel, 'Free');
     });
 
     test('formats thousands', () {

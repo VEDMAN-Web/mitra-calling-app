@@ -6,11 +6,10 @@
     <!-- Background message notifications on time. Never requested from the
          user: granted by default below Android 13; otherwise Android may
          deliver them later. -->
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application
-        android:label="mitra_user_app"
+        android:label="Crush Call: Real Video Calls"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

@@ -4,8 +4,11 @@ enum ProfileMenuType {
   editProfile,
   coinsPayments,
   safetyPrivacy,
+  privacyPolicy,
+  termsConditions,
   helpSupport,
   logout,
+  deleteAccount,
 }
 
 class ProfileMenuItem extends Equatable {

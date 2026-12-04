@@ -8,7 +8,7 @@ import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/mitra_logo.dart';
 
 /// The Login screen's look for the email login steps: the full-screen photo
-/// with the dark purple overlay, the MITRA logo above, and a deep-purple
+/// with the dark purple overlay, the CRUSH CALLS logo above, and a deep-purple
 /// panel with rounded top corners holding [child]. The panel scrolls when
 /// the keyboard or a small screen leaves little room.
 class AuthPanelScaffold extends StatelessWidget {

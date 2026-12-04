@@ -1,8 +1,8 @@
 class AppStrings {
   AppStrings._();
 
-  static const String appName = 'mitra';
-  static const String loginAppName = 'MITRA';
+  static const String appName = 'Crush Calls';
+  static const String loginAppName = 'CRUSH CALLS';
   static const String quickLogin = 'Quick Login';
   static const String termsCheckbox = 'I agree to the Terms & Conditions';
   static const String agreeTitle =
@@ -22,7 +22,7 @@ class AppStrings {
   static const String incomingCall = 'Incoming call';
   static const String callAccept = 'Accept';
   static const String callDecline = 'Decline';
-  static const String videoCallLabel = 'Mitra video call';
+  static const String videoCallLabel = 'Crush Calls video call';
   static const String videoCallConnecting = 'Connecting…';
   static const String videoCallVideoUnavailable =
       "Partner's video is unavailable";
@@ -67,7 +67,8 @@ class AppStrings {
   static const String eligibilitySpend = 'Spend Diamonds & Continue';
   static const String eligibilitySpendHint = 'Resume your call using diamonds.';
   static const String eligibilityAd = 'Watch Reward Ad';
-  static const String eligibilityAdHint = 'Watch an ad & get 1 extra min of call.';
+  static const String eligibilityAdHint =
+      'Watch an ad & get 1 extra min of call.';
 
   // "The Host is Busy" dialog (the partner has no video to play).
   static const String hostBusyTitle = 'The Host is Busy';
@@ -136,6 +137,17 @@ class AppStrings {
       'continue.';
   static const String logoutCancel = 'Cancel';
   static const String logoutConfirm = 'Logout';
+
+  // Delete account (Profile menu).
+  static const String deleteAccountMenu = 'Delete account';
+  static const String deleteAccountTitle = 'Delete account?';
+  static const String deleteAccountMessage =
+      'This will permanently delete your account and all its data. This '
+      'action cannot be undone.';
+  static const String deleteAccountCancel = 'Cancel';
+  static const String deleteAccountConfirm = 'Delete';
+  static const String deleteAccountFailed =
+      'Could not delete your account. Please try again.';
 
   // Exit App dialog (back pressed on Home).
   static const String exitAppMessage = 'Are you sure you want to exit the app?';
@@ -229,5 +241,5 @@ class AppStrings {
   static const String partnerDetailsLoadFailed = "Couldn't load this profile";
   static const String viewFavorites = 'View all';
   static const String profileFootnote =
-      'Mitra © UI concept • Interactions are simulations';
+      'Crush Calls © UI concept • Interactions are simulations';
 }

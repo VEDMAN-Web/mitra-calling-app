@@ -142,7 +142,7 @@ class _ProfileDetailsViewState extends State<_ProfileDetailsView> {
   }
 }
 
-/// The app's purple top bar: Mitra logo and the balance chip.
+/// The app's purple top bar: Crush Calls logo and the balance chip.
 class _AppHeader extends StatelessWidget {
   const _AppHeader();
 

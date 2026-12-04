@@ -6,6 +6,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/constants/app_urls.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/coin_icon.dart';
@@ -16,9 +17,11 @@ import '../../../core/widgets/screen_header.dart';
 import '../../../core/widgets/shimmer.dart';
 import '../../../data/models/guest_user_model.dart';
 import '../../../data/models/profile_menu_item.dart';
+import '../../delete_account/view/delete_account_dialog.dart';
 import '../../discover/bloc/discover_bloc.dart';
 import '../../home/bloc/home_bloc.dart';
 import '../../logout/view/logout_dialog.dart';
+import '../../web_view/view/web_view_screen.dart';
 import '../bloc/profile_bloc.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -41,6 +44,13 @@ class ProfileScreen extends StatelessWidget {
       icon: Icons.check_circle_rounded,
       iconColor: AppColors.onlineText,
       iconBackground: const Color(0xFFE3F7EB),
+    );
+  }
+
+  void _openWebView(BuildContext context, String title, String url) {
+    Navigator.of(context).pushNamed(
+      AppRoutes.webView,
+      arguments: WebViewArgs(title: title, url: url),
     );
   }
 
@@ -108,6 +118,30 @@ class ProfileScreen extends StatelessWidget {
                               _openEdit(context);
                             } else if (item.type == ProfileMenuType.logout) {
                               showLogoutDialog(context);
+                            } else if (item.type ==
+                                ProfileMenuType.deleteAccount) {
+                              showDeleteAccountDialog(context);
+                            } else if (item.type ==
+                                ProfileMenuType.privacyPolicy) {
+                              _openWebView(
+                                context,
+                                item.title,
+                                AppUrls.privacyPolicy,
+                              );
+                            } else if (item.type ==
+                                ProfileMenuType.termsConditions) {
+                              _openWebView(
+                                context,
+                                item.title,
+                                AppUrls.termsConditions,
+                              );
+                            } else if (item.type ==
+                                ProfileMenuType.helpSupport) {
+                              _openWebView(
+                                context,
+                                item.title,
+                                AppUrls.helpSupport,
+                              );
                             }
                           },
                         ),
@@ -558,8 +592,11 @@ class _MenuTile extends StatelessWidget {
     ProfileMenuType.editProfile => '👤',
     ProfileMenuType.coinsPayments => '💎',
     ProfileMenuType.safetyPrivacy => '🛡️',
+    ProfileMenuType.privacyPolicy => '🔒',
+    ProfileMenuType.termsConditions => '📄',
     ProfileMenuType.helpSupport => '💬',
     ProfileMenuType.logout => '🚪',
+    ProfileMenuType.deleteAccount => '🗑️',
   };
 
   @override
