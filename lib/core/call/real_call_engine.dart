@@ -85,6 +85,10 @@ class AgoraRealCallEngine implements RealCallEngine {
     required int uid,
   }) async {
     if (AgoraConfig.appId.isEmpty) {
+      ChatLog.log(
+        ChatLog.agora,
+        'ABORT: Agora App ID is empty, cannot join channel=$channel',
+      );
       throw StateError('Video calling is not configured (Agora App ID).');
     }
     await leave();
@@ -92,6 +96,11 @@ class AgoraRealCallEngine implements RealCallEngine {
     ChatLog.log(
       'CALL_AGORA',
       'init appId=configured channel=$channel uid=$uid token=present',
+    );
+    ChatLog.log(
+      ChatLog.agora,
+      'engine initialization starting: channel=$channel uid=$uid '
+      'tokenLength=${token.length}',
     );
     final engine = createAgoraRtcEngine();
     _engine = engine;
@@ -101,46 +110,99 @@ class AgoraRealCallEngine implements RealCallEngine {
         channelProfile: ChannelProfileType.channelProfileCommunication,
       ),
     );
+    ChatLog.log(ChatLog.agora, 'engine initialized (createAgoraRtcEngine + initialize done)');
     engine.registerEventHandler(
       RtcEngineEventHandler(
         onJoinChannelSuccess: (connection, elapsed) {
           ChatLog.log('CALL_AGORA', 'joined channel ${connection.channelId}');
+          ChatLog.log(
+            ChatLog.agora,
+            'onJoinChannelSuccess: channel=${connection.channelId} '
+            'localUid=${connection.localUid} elapsedMs=$elapsed',
+          );
           _events.add(const RealCallJoined());
         },
         onUserJoined: (connection, remoteUid, elapsed) {
           ChatLog.log('CALL_AGORA', 'remote joined uid=$remoteUid');
+          ChatLog.log(
+            ChatLog.agora,
+            'onUserJoined: remoteUid=$remoteUid channel=${connection.channelId} '
+            'elapsedMs=$elapsed',
+          );
           _events.add(RealCallRemoteJoined(remoteUid));
         },
         onUserOffline: (connection, remoteUid, reason) {
           ChatLog.log('CALL_AGORA', 'remote left uid=$remoteUid ($reason)');
+          ChatLog.log(
+            ChatLog.agora,
+            'onUserOffline: remoteUid=$remoteUid reason=$reason '
+            'channel=${connection.channelId}',
+          );
           _events.add(RealCallRemoteLeft(remoteUid));
         },
         onError: (err, msg) {
           ChatLog.log(ChatLog.error, 'agora error $err: $msg');
+          ChatLog.log(ChatLog.agora, 'onError: code=$err message=$msg');
         },
         onConnectionStateChanged: (connection, state, reason) {
           ChatLog.log('CALL_AGORA', 'connection $state ($reason)');
+          ChatLog.log(
+            ChatLog.agora,
+            'onConnectionStateChanged: state=$state reason=$reason '
+            'channel=${connection.channelId}',
+          );
           if (state == ConnectionStateType.connectionStateFailed) {
             _events.add(RealCallEngineFailed('Connection failed ($reason)'));
           }
+        },
+        onLeaveChannel: (connection, stats) {
+          ChatLog.log(
+            ChatLog.agora,
+            'onLeaveChannel: channel=${connection.channelId} '
+            'durationSeconds=${stats.duration}',
+          );
+        },
+        onTokenPrivilegeWillExpire: (connection, expiringToken) {
+          ChatLog.log(
+            ChatLog.agora,
+            'onTokenPrivilegeWillExpire: channel=${connection.channelId}',
+          );
         },
       ),
     );
     await engine.enableVideo();
     await engine.startPreview();
-    await engine.joinChannel(
-      token: token,
-      channelId: channel,
-      uid: uid,
-      options: const ChannelMediaOptions(
-        clientRoleType: ClientRoleType.clientRoleBroadcaster,
-        channelProfile: ChannelProfileType.channelProfileCommunication,
-        publishCameraTrack: true,
-        publishMicrophoneTrack: true,
-        autoSubscribeAudio: true,
-        autoSubscribeVideo: true,
-      ),
+    ChatLog.log(
+      ChatLog.agora,
+      'join channel request -> channel=$channel uid=$uid '
+      'role=broadcaster profile=communication',
     );
+    try {
+      await engine.joinChannel(
+        token: token,
+        channelId: channel,
+        uid: uid,
+        options: const ChannelMediaOptions(
+          clientRoleType: ClientRoleType.clientRoleBroadcaster,
+          channelProfile: ChannelProfileType.channelProfileCommunication,
+          publishCameraTrack: true,
+          publishMicrophoneTrack: true,
+          autoSubscribeAudio: true,
+          autoSubscribeVideo: true,
+        ),
+      );
+      ChatLog.log(
+        ChatLog.agora,
+        'join channel request sent (joinChannel() returned) channel=$channel',
+      );
+    } catch (e, stack) {
+      ChatLog.log(
+        ChatLog.agora,
+        'join channel request FAILED channel=$channel uid=$uid error=$e',
+      );
+      ChatLog.failure('agora joinChannel failed', e, stack);
+      rethrow;
+    }
   }
 
   @override

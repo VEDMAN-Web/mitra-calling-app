@@ -95,13 +95,25 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _cancelSilently = false;
     _callId = null;
     ChatLog.log('CALL_REAL', 'start: partnerId=${profile.id}');
+    ChatLog.log(
+      ChatLog.agora,
+      'call initiation -> partnerId=${profile.id} partnerName=${profile.name}',
+    );
     emit(RealCallState(status: RealCallStatus.starting, profile: profile));
 
     if (!await _ensureMediaPermissions()) {
+      ChatLog.log(
+        ChatLog.agora,
+        'call aborted: camera/microphone permission not granted',
+      );
       _finish(emit, AppStrings.realCallPermissionNeeded);
       return;
     }
     _repository.ensureConnected();
+    ChatLog.log(
+      ChatLog.agora,
+      'requesting call:start ack for partnerId=${profile.id}',
+    );
     try {
       final ack = await _repository.startCall(profile.id);
       _callId = ack.callId;
@@ -111,8 +123,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         'CALL_REAL',
         'call:start ok callId=${ack.callId} channel=${ack.channel}',
       );
+      ChatLog.log(
+        ChatLog.agora,
+        'call:start ack -> callId=${ack.callId} channel=${ack.channel} '
+        'tokenReceived=${ack.token.isNotEmpty} tokenLength=${ack.token.length}',
+      );
     } catch (e, stack) {
       ChatLog.failure('call:start failed', e, stack);
+      ChatLog.log(ChatLog.agora, 'call:start FAILED: $e');
       _finish(emit, e is ApiException ? e.message : AppStrings.realCallFailed);
       return;
     }
@@ -159,28 +177,46 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         if (state.status != RealCallStatus.ringing) return;
         _noAnswerTimer?.cancel();
         emit(state.copyWith(status: RealCallStatus.connecting));
+        final channel = '${e.event.data['channel'] ?? ''}';
+        final joinChannel = channel.isEmpty ? _channel : channel;
+        final uid = agoraUidFromId(_repository.userId ?? '');
+        ChatLog.log(
+          ChatLog.agora,
+          'call:accepted -> joining channel=$joinChannel uid=$uid '
+          'callId=$id',
+        );
         try {
-          final channel = '${e.event.data['channel'] ?? ''}';
-          await _engine.join(
-            channel: channel.isEmpty ? _channel : channel,
-            token: _token,
-            uid: agoraUidFromId(_repository.userId ?? ''),
+          await _engine.join(channel: joinChannel, token: _token, uid: uid);
+          ChatLog.log(
+            ChatLog.agora,
+            'engine.join() returned normally for channel=$joinChannel',
           );
         } catch (err, stack) {
           ChatLog.failure('joining the Agora channel failed', err, stack);
+          ChatLog.log(
+            ChatLog.agora,
+            'JOIN FAILED channel=$joinChannel uid=$uid error=$err',
+          );
           await _endOnServer(id);
           _finish(emit, AppStrings.realCallFailed);
         }
       case 'call:declined':
+        ChatLog.log(ChatLog.agora, 'call:declined callId=$id');
         _finish(emit, AppStrings.realCallDeclined);
       case 'call:missed':
+        ChatLog.log(ChatLog.agora, 'call:missed callId=$id');
         _finish(emit, AppStrings.realCallNoAnswer);
       case 'call:ended':
         final seconds = e.event.data['durationSeconds'];
+        final reason = '${e.event.data['reason'] ?? ''}';
+        ChatLog.log(
+          ChatLog.agora,
+          'call:ended callId=$id reason=$reason durationSeconds=$seconds',
+        );
         _finish(
           emit,
           _endedMessage(
-            '${e.event.data['reason'] ?? ''}',
+            reason,
             seconds is num ? seconds.toInt() : state.seconds,
           ),
         );
@@ -191,6 +227,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     if (!state.isCallActive) return;
     switch (e.event) {
       case RealCallJoined():
+        ChatLog.log(ChatLog.agora, 'engine event: local user joined channel');
         if (state.status != RealCallStatus.connecting) return;
         emit(state.copyWith(status: RealCallStatus.active));
         _ticker?.cancel();
@@ -204,11 +241,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           if (!isClosed) add(const RealCallEndPressed());
         });
       case RealCallRemoteJoined(:final uid):
+        ChatLog.log(ChatLog.agora, 'engine event: remote partner joined uid=$uid');
         emit(state.copyWith(remoteUid: uid));
-      case RealCallRemoteLeft():
+      case RealCallRemoteLeft(:final uid):
+        ChatLog.log(ChatLog.agora, 'engine event: remote partner left uid=$uid');
         // The server ends the call (call:ended); just drop the video.
         emit(state.copyWith(clearRemote: true));
-      case RealCallEngineFailed():
+      case RealCallEngineFailed(:final message):
+        ChatLog.log(ChatLog.agora, 'engine event: FAILED - $message');
         final id = _callId;
         if (id != null) unawaited(_endOnServer(id));
         _finish(emit, AppStrings.realCallFailed);
@@ -304,6 +344,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _callId = null;
     unawaited(_engine.leave());
     ChatLog.log('CALL_REAL', 'finished: ${silent ? 'fallback (no answer)' : message}');
+    ChatLog.log(
+      ChatLog.agora,
+      'call finished: ${silent ? 'fallback (no answer)' : message}',
+    );
     emit(
       silent
           ? const RealCallState()

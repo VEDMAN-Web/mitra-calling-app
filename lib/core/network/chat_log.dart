@@ -12,6 +12,10 @@ class ChatLog {
   static const receive = 'CHAT_RECEIVE_MESSAGE';
   static const error = 'CHAT_ERROR';
 
+  /// Real (Agora) video-call debug logs: searchable with this one prefix
+  /// end to end (call:start -> token -> engine join -> remote join/leave).
+  static const agora = 'AGORA_USER';
+
   static void log(String tag, String message) {
     if (kDebugMode) debugPrint('[$tag] $message');
   }
