@@ -94,60 +94,9 @@ class _FakeRepo extends Fake implements DiscoverRepository {
 }
 
 const _a = ProfileModel(id: 'a', name: 'Aanya');
-const _vipA = ProfileModel(id: 'a', name: 'Aanya', isVip: true);
 const _b = ProfileModel(id: 'b', name: 'Bela');
 
 void main() {
-  group('VIP partners need the confirmed VIP access', () {
-    Future<DiscoverVideoCallBloc> bloc(
-      _FakeRepo repo, {
-      required bool Function()? unlocked,
-    }) async {
-      SharedPreferences.setMockInitialValues({'free_call_used': true});
-      return DiscoverVideoCallBloc(
-        repository: repo,
-        freeCall: FreeCallRepository(
-          prefs: await SharedPreferences.getInstance(),
-        ),
-        isVipUnlocked: unlocked,
-      );
-    }
-
-    test('locked or still verifying: a VIP partner cannot be called', () async {
-      final repo = _FakeRepo();
-      final b = await bloc(repo, unlocked: () => false);
-      b.add(const DiscoverVideoCallRequested(_vipA));
-      await Future<void>.delayed(Duration.zero);
-      expect(repo.videoRequests, isEmpty, reason: 'no API call, no call');
-      expect(b.state.vipLockedNotice, 1);
-      expect(b.state.isCallActive, isFalse);
-      expect(b.state.accessNotice, 0);
-      await b.close();
-    });
-
-    test('unlocked: the VIP partner is called as before', () async {
-      final repo = _FakeRepo();
-      final b = await bloc(repo, unlocked: () => true);
-      b.add(const DiscoverVideoCallRequested(_vipA));
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
-      expect(repo.videoRequests, ['a']);
-      expect(b.state.vipLockedNotice, 0);
-      await b.close();
-    });
-
-    test('an Exclusive partner is never held back by the VIP lock', () async {
-      final repo = _FakeRepo();
-      final b = await bloc(repo, unlocked: () => false);
-      b.add(const DiscoverVideoCallRequested(_a));
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
-      expect(repo.videoRequests, ['a']);
-      expect(b.state.vipLockedNotice, 0);
-      await b.close();
-    });
-  });
-
   late _FakeRepo repo;
 
   Future<FreeCallRepository> makeFreeCall([Map<String, Object>? values]) async {

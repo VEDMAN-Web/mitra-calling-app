@@ -129,7 +129,7 @@ void main() {
     }
 
     for (final index in [8, 15]) {
-      testWidgets('index $index shows the selfie photo only', (tester) async {
+      testWidgets('index $index shows the avatar photo only', (tester) async {
         await pumpCard(tester, index);
         expect(
           find.byKey(const ValueKey('card-video-6b051720a391c23dc96bfa26')),
@@ -141,7 +141,7 @@ void main() {
           isA<NetworkImage>().having(
             (n) => n.url,
             'url',
-            'https://example.com/selfie.jpg',
+            ApiConfig.resolveUrl('/uploads/partners/dummy-girl-17.jpg'),
           ),
         );
       });

@@ -35,11 +35,11 @@ class DiscoverRepository {
   /// not replayed, so lists should be read again.
   Stream<void> get reconnected => _socket?.reconnected ?? const Stream.empty();
 
-  /// `GET /api/discover?limit=&isVip=`. [isVip] picks the VIP or the
-  /// Exclusive list. The response has no page or cursor: the server decides
-  /// what each call returns. [page] is only sent when a caller passes it.
-  /// Throws `ApiException` on failure. The Bearer token is attached by the
-  /// Dio interceptor.
+  /// `GET /api/discover?limit=&isVip=`. [isVip] excludes VIP-flagged
+  /// profiles from the Exclusive list. The response has no page or cursor:
+  /// the server decides what each call returns. [page] is only sent when a
+  /// caller passes it. Throws `ApiException` on failure. The Bearer token is
+  /// attached by the Dio interceptor.
   Future<DiscoverResponse> getProfiles({
     int? page,
     int limit = 10,

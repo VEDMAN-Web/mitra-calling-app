@@ -18,6 +18,8 @@ class ProfileModel extends Equatable {
     this.languages = const [],
     this.isOnline = false,
     this.isVip = false,
+    this.isReal = false,
+    this.isOnCall = false,
     this.isFavorited = false,
     this.callMinutes,
     this.callDiamonds,
@@ -43,6 +45,12 @@ class ProfileModel extends Equatable {
   final List<String> languages;
   final bool isOnline;
   final bool isVip;
+
+  /// Whether this partner supports real (Agora) calls.
+  final bool isReal;
+
+  /// Whether this partner is on a call with someone else right now.
+  final bool isOnCall;
   final bool isFavorited;
 
   /// Optional call pricing ("[callMinutes] minutes for [callDiamonds]
@@ -70,6 +78,8 @@ class ProfileModel extends Equatable {
           : const [],
       isOnline: json['isOnline'] == true,
       isVip: json['isVip'] == true,
+      isReal: json['isReal'] == true,
+      isOnCall: json['isOnCall'] == true,
       isFavorited: json['isFavorited'] == true,
       callMinutes: parseInt(json['callMinutes']),
       callDiamonds: parseInt(json['callDiamonds']),
@@ -89,6 +99,8 @@ class ProfileModel extends Equatable {
     'languages': languages,
     'isOnline': isOnline,
     'isVip': isVip,
+    'isReal': isReal,
+    'isOnCall': isOnCall,
     'isFavorited': isFavorited,
     if (callMinutes != null) 'callMinutes': callMinutes,
     if (callDiamonds != null) 'callDiamonds': callDiamonds,
@@ -125,6 +137,11 @@ class ProfileModel extends Equatable {
     return null;
   }
 
+  /// [avatarUrl] resolved against the API base URL, or null when it is
+  /// missing (the caller's placeholder shows instead).
+  String? get avatarImageUrl =>
+      avatarUrl.trim().isEmpty ? null : ApiConfig.resolveUrl(avatarUrl);
+
   /// [previewUrl] as a URL a video player can stream (Drive links are
   /// converted), or null when there is no usable video.
   String? get videoUrl => playableVideoUrl(previewUrl);
@@ -152,6 +169,8 @@ class ProfileModel extends Equatable {
     languages: languages,
     isOnline: isOnline ?? this.isOnline,
     isVip: isVip,
+    isReal: isReal,
+    isOnCall: isOnCall,
     isFavorited: isFavorited ?? this.isFavorited,
     callMinutes: callMinutes,
     callDiamonds: callDiamonds,
@@ -171,6 +190,8 @@ class ProfileModel extends Equatable {
     languages,
     isOnline,
     isVip,
+    isReal,
+    isOnCall,
     isFavorited,
     callMinutes,
     callDiamonds,

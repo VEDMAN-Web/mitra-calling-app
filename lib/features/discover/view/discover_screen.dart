@@ -11,7 +11,6 @@ import '../../../core/widgets/mitra_logo.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer.dart';
 import '../../home/bloc/home_bloc.dart';
-import '../../profile/bloc/profile_bloc.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/discover_bloc.dart';
@@ -27,22 +26,26 @@ class DiscoverScreen extends StatefulWidget {
   State<DiscoverScreen> createState() => _DiscoverScreenState();
 }
 
-class _DiscoverScreenState extends State<DiscoverScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+class _DiscoverScreenState extends State<DiscoverScreen> {
   final _ScrollTick _scrollTick = _ScrollTick();
 
-  /// Card videos per tab. They live as long as this screen, so scrolling or
-  /// switching tabs never reloads them; only pull-to-refresh does.
-  final DiscoverVideoCache _exclusiveVideos = DiscoverVideoCache();
-  final DiscoverVideoCache _vipVideos = DiscoverVideoCache();
+  /// Card videos. They live as long as this screen, so scrolling never
+  /// reloads them; only pull-to-refresh does.
+  final DiscoverVideoCache _videos = DiscoverVideoCache();
+
+  @override
+  void initState() {
+    super.initState();
+    final bloc = context.read<DiscoverBloc>();
+    if (bloc.state.status == DiscoverStatus.initial) {
+      bloc.add(const DiscoverLoaded());
+    }
+  }
 
   @override
   void dispose() {
-    _tabs.dispose();
     _scrollTick.dispose();
-    _exclusiveVideos.dispose();
-    _vipVideos.dispose();
+    _videos.dispose();
     super.dispose();
   }
 
@@ -58,7 +61,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       child: Column(
         children: [
           const _DiscoverHeader(),
-          _DiscoverTabs(controller: _tabs),
           Expanded(
             child: NotificationListener<ScrollNotification>(
               onNotification: (_) {
@@ -67,12 +69,21 @@ class _DiscoverScreenState extends State<DiscoverScreen>
               },
               child: DiscoverScrollTick(
                 notifier: _scrollTick,
-                child: TabBarView(
-                  controller: _tabs,
-                  children: [
-                    _ProfilesTab(vip: false, videos: _exclusiveVideos),
-                    _ProfilesTab(vip: true, videos: _vipVideos),
-                  ],
+                child: BlocListener<DiscoverBloc, DiscoverState>(
+                  // A new list arrived (pull-to-refresh, or a first load /
+                  // retry): its videos load fresh. Loading more keeps the
+                  // cached ones.
+                  listenWhen: (a, b) =>
+                      b.status == DiscoverStatus.success &&
+                      (a.status != DiscoverStatus.success ||
+                          (a.isRefreshing &&
+                              !b.isRefreshing &&
+                              b.errorMessage == null)),
+                  listener: (_, _) => _videos.clear(),
+                  child: DiscoverVideoScope(
+                    cache: _videos,
+                    child: const _TabBody(),
+                  ),
                 ),
               ),
             ),
@@ -87,225 +98,13 @@ class _ScrollTick extends ChangeNotifier {
   void ping() => notifyListeners();
 }
 
-/// Pill tab switcher; the highlight slides and changes color to gold on VIP.
-class _DiscoverTabs extends StatelessWidget {
-  const _DiscoverTabs({required this.controller});
-
-  final TabController controller;
-
-  static const double _height = 44;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: AppColors.background,
-      padding: const EdgeInsets.fromLTRB(
-        AppDimensions.lg,
-        AppDimensions.md,
-        AppDimensions.lg,
-        0,
-      ),
-      child: AnimatedBuilder(
-        animation: controller.animation!,
-        builder: (context, _) {
-          final t = controller.animation!.value.clamp(0.0, 1.0);
-          return Container(
-            height: _height,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Color.lerp(AppColors.pinkTint, AppColors.vipTint, t),
-              borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-              border: Border.all(
-                color: Color.lerp(AppColors.border, AppColors.goldLight, t)!,
-              ),
-            ),
-            child: Stack(
-              children: [
-                Align(
-                  alignment: Alignment(-1 + 2 * t, 0),
-                  child: FractionallySizedBox(
-                    widthFactor: 0.5,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Color.lerp(
-                              const Color(0xFFFF63AD),
-                              AppColors.goldLight,
-                              t,
-                            )!,
-                            Color.lerp(AppColors.pinkDeep, AppColors.gold, t)!,
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(
-                          AppDimensions.radiusPill,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Color.lerp(
-                              AppColors.pinkDeep,
-                              AppColors.gold,
-                              t,
-                            )!.withValues(alpha: 0.3),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    _TabLabel(
-                      key: const ValueKey('tab-exclusive'),
-                      label: AppStrings.tabExclusive,
-                      icon: Icons.auto_awesome_rounded,
-                      selected: t < 0.5,
-                      selectedColor: Colors.white,
-                      onTap: () => controller.animateTo(0),
-                    ),
-                    _TabLabel(
-                      key: const ValueKey('tab-vip'),
-                      label: AppStrings.tabVip,
-                      icon: Icons.workspace_premium_rounded,
-                      selected: t >= 0.5,
-                      selectedColor: AppColors.vipDark,
-                      onTap: () => controller.animateTo(1),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _TabLabel extends StatelessWidget {
-  const _TabLabel({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.selectedColor,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final Color selectedColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? selectedColor : AppColors.textPrimary;
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Center(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 16, color: color),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: AppTypography.bodyBold.copyWith(
-                    fontSize: 14,
-                    color: color,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One Discover tab. Both tabs use the Discover API; Exclusive reads
-/// [DiscoverBloc] (`isVip=false`), VIP reads [VipDiscoverBloc]
-/// (`isVip=true`). The VIP list loads the first time its tab is opened and
-/// both keep their data while switching tabs.
-class _ProfilesTab extends StatefulWidget {
-  const _ProfilesTab({required this.vip, required this.videos});
-
-  final bool vip;
-  final DiscoverVideoCache videos;
-
-  @override
-  State<_ProfilesTab> createState() => _ProfilesTabState();
-}
-
-class _ProfilesTabState extends State<_ProfilesTab> {
-  late final DiscoverBloc _bloc = widget.vip
-      ? context.read<VipDiscoverBloc>()
-      : context.read<DiscoverBloc>();
-
-  @override
-  void initState() {
-    super.initState();
-    if (_bloc.state.status == DiscoverStatus.initial) {
-      _bloc.add(const DiscoverLoaded());
-    }
-    // The VIP lock comes from /users/me: if that failed earlier, ask again
-    // (once, when this tab opens) instead of leaving the cards locked.
-    if (widget.vip) {
-      final profile = context.read<ProfileBloc>();
-      if (profile.state.status == ProfileStatus.failure) {
-        profile.add(const ProfileLoaded(silent: true));
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Everything below reads "the" DiscoverBloc: this tab's own list.
-    return BlocProvider<DiscoverBloc>.value(
-      value: _bloc,
-      child: BlocListener<DiscoverBloc, DiscoverState>(
-        // A new list arrived (pull-to-refresh, or a first load / retry):
-        // its videos load fresh. Loading more keeps the cached ones.
-        listenWhen: (a, b) =>
-            b.status == DiscoverStatus.success &&
-            (a.status != DiscoverStatus.success ||
-                (a.isRefreshing && !b.isRefreshing && b.errorMessage == null)),
-        listener: (_, _) => widget.videos.clear(),
-        child: DiscoverVideoScope(
-          cache: widget.videos,
-          child: _TabBody(vip: widget.vip),
-        ),
-      ),
-    );
-  }
-}
-
 class _TabBody extends StatelessWidget {
-  const _TabBody({required this.vip});
-
-  final bool vip;
+  const _TabBody();
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: vip
-          ? const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [AppColors.vipTint, AppColors.background],
-              ),
-            )
-          : const BoxDecoration(color: AppColors.background),
+      decoration: const BoxDecoration(color: AppColors.background),
       child: BlocListener<DiscoverBloc, DiscoverState>(
         listenWhen: (a, b) => a.toast != b.toast && b.toast != null,
         listener: (context, state) => showFavoriteToast(context, state.toast!),
@@ -324,7 +123,7 @@ class _TabBody extends StatelessWidget {
               ),
             ),
           builder: (context, state) {
-            if (state.isLoading) return _DiscoverShimmerGrid(vip: vip);
+            if (state.isLoading) return const _DiscoverShimmerGrid();
             if (state.status == DiscoverStatus.failure) {
               return _ErrorView(
                 message: state.errorMessage ?? 'Something went wrong.',
@@ -333,7 +132,7 @@ class _TabBody extends StatelessWidget {
               );
             }
             return RefreshIndicator(
-              color: vip ? AppColors.goldDeep : AppColors.pinkDeep,
+              color: AppColors.pinkDeep,
               onRefresh: () {
                 final bloc = context.read<DiscoverBloc>();
                 bloc.add(const DiscoverRefreshed());
@@ -341,7 +140,7 @@ class _TabBody extends StatelessWidget {
               },
               child: state.isEmpty
                   ? const _EmptyView()
-                  : _ProfileGrid(state: state, vip: vip),
+                  : _ProfileGrid(state: state),
             );
           },
         ),
@@ -396,10 +195,9 @@ class _DiscoverHeader extends StatelessWidget {
 
 /// The profile grid with infinite scrolling.
 class _ProfileGrid extends StatefulWidget {
-  const _ProfileGrid({required this.state, required this.vip});
+  const _ProfileGrid({required this.state});
 
   final DiscoverState state;
-  final bool vip;
 
   @override
   State<_ProfileGrid> createState() => _ProfileGridState();
@@ -459,12 +257,6 @@ class _ProfileGridState extends State<_ProfileGrid> {
     for (var i = 0; i < state.profiles.length; i++) {
       firstIndex.putIfAbsent(state.profiles[i].id, () => i);
     }
-    // VIP cards stay closed until /users/me says `isVipUnlock: true`: a
-    // spinner while it is being checked, the lock when it is false or the
-    // request failed (no access without the answer).
-    final access = widget.vip
-        ? context.select<ProfileBloc, VipAccess>((b) => b.state.vipAccess)
-        : VipAccess.unlocked;
     // Pulling past the end (no scroll movement) also asks for more, e.g.
     // after a batch that held only profiles already shown.
     return NotificationListener<OverscrollNotification>(
@@ -474,7 +266,7 @@ class _ProfileGridState extends State<_ProfileGrid> {
       },
       child: CustomScrollView(
         // Keeps the scroll position when switching tabs and back.
-        key: PageStorageKey(widget.vip ? 'discover-vip' : 'discover-exclusive'),
+        key: const PageStorageKey('discover-exclusive'),
         controller: _controller,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -493,10 +285,7 @@ class _ProfileGridState extends State<_ProfileGrid> {
                   child: DiscoverProfileCard(
                     profile: profile,
                     index: i,
-                    vip: widget.vip,
                     hero: firstIndex[profile.id] == i,
-                    locked: widget.vip && access != VipAccess.unlocked,
-                    verifying: access == VipAccess.verifying,
                   ),
                 );
               }, childCount: state.profiles.length),
@@ -515,7 +304,7 @@ class _ProfileGridState extends State<_ProfileGrid> {
                 key: const ValueKey('discover-more-shimmer'),
                 gridDelegate: discoverGridDelegate,
                 delegate: SliverChildBuilderDelegate(
-                  (_, _) => Shimmer(child: _ShimmerCard(vip: widget.vip)),
+                  (_, _) => Shimmer(child: const _ShimmerCard()),
                   childCount: 2,
                 ),
               ),
@@ -559,9 +348,7 @@ class _GridFooter extends StatelessWidget {
 
 /// Skeleton of the grid, same layout and card shape as [_ProfileCard].
 class _DiscoverShimmerGrid extends StatelessWidget {
-  const _DiscoverShimmerGrid({this.vip = false});
-
-  final bool vip;
+  const _DiscoverShimmerGrid();
 
   @override
   Widget build(BuildContext context) {
@@ -572,16 +359,14 @@ class _DiscoverShimmerGrid extends StatelessWidget {
         padding: const EdgeInsets.all(AppDimensions.lg),
         gridDelegate: discoverGridDelegate,
         itemCount: 8,
-        itemBuilder: (_, _) => _ShimmerCard(vip: vip),
+        itemBuilder: (_, _) => const _ShimmerCard(),
       ),
     );
   }
 }
 
 class _ShimmerCard extends StatelessWidget {
-  const _ShimmerCard({this.vip = false});
-
-  final bool vip;
+  const _ShimmerCard();
 
   @override
   Widget build(BuildContext context) {
@@ -589,7 +374,6 @@ class _ShimmerCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
-        border: vip ? Border.all(color: AppColors.goldLight) : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: const ShimmerBox(radius: 0, width: double.infinity),

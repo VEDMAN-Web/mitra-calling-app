@@ -17,17 +17,19 @@ part 'discover_video_call_state.dart';
 ///   (`GET /api/discover/{partnerId}/videos`, never cached); no playable
 ///   video (or a failed request) shows "The Host is Busy" dialog instead;
 /// - the first one after install is free (saved on the device);
-/// - after that every tap shows the "Diamonds Ran Out" dialog, and
-///   "Watch Ad" (no real ad yet, treated as watched) connects the call with
-///   the partner that was tapped;
+/// - after that every tap asks `check-eligibility` and shows the "Diamonds
+///   Ran Out" dialog with "Spend Diamonds" (enough diamonds) or "Buy
+///   Diamonds" (not enough), plus "Watch Ad" (no real ad yet, treated as
+///   watched); either one connects the call with the partner that was
+///   tapped;
 /// - the call screen loads that partner's video itself
 ///   (`GET /api/discover/{partnerId}/videos`, one screen per partner), ends
 ///   after [callDuration] or on End, and the outcome goes to the call-log
 ///   API like an incoming call's.
 ///
-/// When the API answers `flag: "real"` (a VIP partner who is online and
-/// free) the state's `realCall` is set instead and the real-call bloc takes
-/// over (no free-call / diamonds dialogs: the server bills real calls).
+/// When the API answers `flag: "real"` (a partner who is online and free)
+/// the state's `realCall` is set instead and the real-call bloc takes over
+/// (no free-call / diamonds dialogs: the server bills real calls).
 ///
 /// The automatic incoming calls have their own bloc and are not affected.
 class DiscoverVideoCallBloc
@@ -37,9 +39,7 @@ class DiscoverVideoCallBloc
     required FreeCallRepository freeCall,
     this.callDuration = const Duration(seconds: 30),
     bool Function()? isOtherCallActive,
-    bool Function()? isVipUnlocked,
   }) : _isOtherCallActive = isOtherCallActive,
-       _isVipUnlocked = isVipUnlocked,
        _repository = repository,
        _freeCall = freeCall,
        super(const DiscoverVideoCallState()) {
@@ -80,11 +80,6 @@ class DiscoverVideoCallBloc
   /// dialog: a tap meanwhile starts nothing.
   final bool Function()? _isOtherCallActive;
 
-  /// Whether `/users/me` confirmed VIP access. Null (tests): no check.
-  final bool Function()? _isVipUnlocked;
-
-  int _vipLockedNoticeId = 0;
-
   int _accessNoticeId = 0;
   int _busyNoticeId = 0;
   int _discoverRefreshNoticeId = 0;
@@ -117,12 +112,6 @@ class DiscoverVideoCallBloc
       return;
     }
     final profile = event.profile;
-    // A VIP partner cannot be called (from any screen) until the latest
-    // /users/me answer says VIP is unlocked.
-    if (profile.isVip && !(_isVipUnlocked?.call() ?? true)) {
-      emit(state._copy(vipLockedNotice: ++_vipLockedNoticeId));
-      return;
-    }
     // Set before the request, so taps arriving meanwhile see it.
     emit(state._copy(checkingProfile: profile));
     PartnerVideosResponse? videos;
@@ -145,14 +134,13 @@ class DiscoverVideoCallBloc
       return;
     }
     if (videos == null || !_hasPlayableVideo(videos, profile.id)) {
-      // "The Host is Busy". An Exclusive partner is then hidden with a
-      // fresh Discover list; a VIP partner stays visible (never hidden for
-      // being busy).
+      // "The Host is Busy": the partner is then hidden with a fresh
+      // Discover list.
       emit(
         state._copy(
           clearChecking: true,
           busyNotice: ++_busyNoticeId,
-          discoverRefreshNotice: _refreshNoticeFor(profile),
+          discoverRefreshNotice: _refreshNotice(),
         ),
       );
       return;
@@ -164,21 +152,31 @@ class DiscoverVideoCallBloc
       _start(profile, videos, emit, isFreeCall: true);
       return;
     }
+    // The free call is used: ask `check-eligibility` so the dialog offers
+    // "Spend Diamonds" when there are enough, "Buy Diamonds" otherwise.
+    bool hasEnough;
+    try {
+      final result = await _repository.checkCallEligibility(profile.id);
+      hasEnough = result.hasEnoughDiamonds;
+    } catch (e) {
+      debugPrint('[CALL CHECK] eligibility partner=${profile.id} failed: $e');
+      hasEnough = false;
+    }
+    if (emit.isDone || state.checkingProfile?.id != profile.id) return;
     emit(
       state._copy(
         clearChecking: true,
         pendingProfile: profile,
         videos: videos,
+        hasEnoughDiamonds: hasEnough,
         accessNotice: ++_accessNoticeId,
       ),
     );
   }
 
-  /// A VIP partner stays visible in Discover when "The Host is Busy" (never
-  /// hidden for being busy); only an Exclusive partner is hidden, with a
+  /// A partner is hidden from Discover when "The Host is Busy", with a
   /// fresh Discover list.
-  int? _refreshNoticeFor(ProfileModel profile) =>
-      profile.isVip ? null : ++_discoverRefreshNoticeId;
+  int _refreshNotice() => ++_discoverRefreshNoticeId;
 
   /// A video URL the player can stream, sent for this very partner (the
   /// same checks the call screen applies before playing).
@@ -269,7 +267,7 @@ class DiscoverVideoCallBloc
           clearVideos: true,
           isFreeCall: false,
           busyNotice: ++_busyNoticeId,
-          discoverRefreshNotice: _refreshNoticeFor(profile),
+          discoverRefreshNotice: _refreshNotice(),
         ),
       );
       return;
@@ -333,14 +331,13 @@ class DiscoverVideoCallBloc
   }
 
   /// [profile]'s real (Agora) call went unanswered for 10 s: the videos API
-  /// is asked again, this time with the fallback endpoint (ignores VIP /
-  /// online / real-call logic, always the partner's next unwatched video).
-  /// A playable video plays (the call's `index` decides its duration, same
-  /// as any other video call); none means "The Host is Busy" (a VIP partner
-  /// stays visible; Condition from Section 5). Either way the pending real
-  /// call is then cancelled quietly: no "call ended" message, no Continue
-  /// Call dialog for it (the real call screen stays up until this resolves,
-  /// so nothing about it changes meanwhile).
+  /// is asked again, this time with the fallback endpoint (ignores online /
+  /// real-call logic, always the partner's next unwatched video). A
+  /// playable video plays (the call's `index` decides its duration, same
+  /// as any other video call); none means "The Host is Busy". Either way
+  /// the pending real call is then cancelled quietly: no "call ended"
+  /// message, no Continue Call dialog for it (the real call screen stays up
+  /// until this resolves, so nothing about it changes meanwhile).
   Future<void> _onFallbackRequested(
     DiscoverVideoCallFallbackRequested event,
     Emitter<DiscoverVideoCallState> emit,
@@ -361,7 +358,7 @@ class DiscoverVideoCallBloc
         state._copy(
           clearRealCall: true,
           busyNotice: ++_busyNoticeId,
-          discoverRefreshNotice: _refreshNoticeFor(profile),
+          discoverRefreshNotice: _refreshNotice(),
           cancelRealCallNotice: ++_cancelRealCallNoticeId,
         ),
       );
@@ -399,7 +396,7 @@ class DiscoverVideoCallBloc
       emit(
         state._copy(
           busyNotice: ++_busyNoticeId,
-          discoverRefreshNotice: _refreshNoticeFor(profile),
+          discoverRefreshNotice: _refreshNotice(),
         ),
       );
       return;

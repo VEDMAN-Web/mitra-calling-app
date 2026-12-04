@@ -69,7 +69,7 @@ class DiscoverCardMedia extends StatelessWidget {
   }
 }
 
-/// Selfie photo with a shimmer while it loads. It is also the Hero image
+/// Avatar photo with a shimmer while it loads. It is also the Hero image
 /// shared with the Profile Details screen.
 class _Photo extends StatelessWidget {
   const _Photo({required this.profile, required this.hero});
@@ -83,7 +83,7 @@ class _Photo extends StatelessWidget {
     // Cards are half the screen wide; decode at that size, not full size.
     final cacheWidth = (mq.size.width / 2 * mq.devicePixelRatio).round();
     final image = NetworkImageFallback(
-      url: profile.selfieUrl,
+      url: profile.avatarImageUrl,
       cacheWidth: cacheWidth,
       placeholder: const Shimmer(
         child: ShimmerBox(radius: 0, width: double.infinity),

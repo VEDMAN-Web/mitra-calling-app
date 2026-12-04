@@ -19,11 +19,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         ProfileState(
           menuItems: state.menuItems,
           status: ProfileStatus.success,
-          // An edit's response must not lock VIP again (only /users/me
-          // says so): an unlock already known stays.
-          user: event.user.withVipUnlock(
-            event.user.isVipUnlock || (state.user?.isVipUnlock ?? false),
-          ),
+          user: event.user,
           totalFavorites: state.totalFavorites,
         ),
       ),

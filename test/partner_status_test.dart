@@ -179,7 +179,7 @@ void main() {
     });
   });
 
-  group('Discover lists (Exclusive and VIP)', () {
+  group('Discover list', () {
     late StreamController<PartnerStatusChange> status;
     late StreamController<void> reconnects;
     late _Repo repo;
@@ -195,18 +195,12 @@ void main() {
       await reconnects.close();
     });
 
-    Future<DiscoverBloc> loaded({bool vip = false}) async {
-      final bloc = vip
-          ? VipDiscoverBloc(
-              repository: repo,
-              statusChanges: repo.partnerStatusChanges,
-              reconnected: repo.reconnected,
-            )
-          : DiscoverBloc(
-              repository: repo,
-              statusChanges: repo.partnerStatusChanges,
-              reconnected: repo.reconnected,
-            );
+    Future<DiscoverBloc> loaded() async {
+      final bloc = DiscoverBloc(
+        repository: repo,
+        statusChanges: repo.partnerStatusChanges,
+        reconnected: repo.reconnected,
+      );
       bloc.add(const DiscoverLoaded());
       await _settle();
       return bloc;
@@ -238,14 +232,6 @@ void main() {
       await _settle();
       expect(states, isEmpty);
       await sub.cancel();
-      await bloc.close();
-    });
-
-    test('VIP list updates the same way', () async {
-      final bloc = await loaded(vip: true);
-      status.add(_change('a', true));
-      await _settle();
-      expect(bloc.state.profiles.first.isOnline, isTrue);
       await bloc.close();
     });
 

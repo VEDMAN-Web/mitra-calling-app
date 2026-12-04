@@ -30,7 +30,6 @@ class AppColors {
   static const Color goldDeep = Color(0xFFB7791F);
   static const Color vipDark = Color(0xFF1B1030);
   static const Color vipDarkSoft = Color(0xFF2E1D4D);
-  static const Color vipTint = Color(0xFFFFF8E6);
   static const Color shimmerBase = Color(0xFFEFE6F5);
   static const Color shimmerHighlight = Color(0xFFFFFFFF);
   static const Color online = Color(0xFF2ECC71);

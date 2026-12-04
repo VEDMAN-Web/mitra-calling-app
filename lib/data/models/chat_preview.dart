@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/network/api_config.dart';
 import '../../core/network/api_exception.dart';
 
 class ChatPreview extends Equatable {
@@ -18,7 +19,8 @@ class ChatPreview extends Equatable {
   final String message;
   final String time;
 
-  /// Avatar image URL (or an asset path).
+  /// Avatar image URL (resolved against the API base URL), or an asset
+  /// path.
   final String avatar;
 
   /// The other person's id.
@@ -34,11 +36,12 @@ class ChatPreview extends Equatable {
     final o = other is Map ? other : const {};
     final l = last is Map ? last : const {};
     final unread = json['unreadCount'];
+    final rawAvatar = '${o['avatarUrl'] ?? ''}'.trim();
     return ChatPreview(
       id: '${json['id'] ?? json['_id'] ?? ''}',
       partnerId: '${o['id'] ?? o['_id'] ?? ''}',
       name: '${o['name'] ?? ''}'.trim(),
-      avatar: '${o['avatarUrl'] ?? ''}',
+      avatar: rawAvatar.isEmpty ? '' : ApiConfig.resolveUrl(rawAvatar),
       message: '${l['text'] ?? ''}',
       time: formatTime(
         DateTime.tryParse('${l['createdAt'] ?? ''}')?.toLocal(),

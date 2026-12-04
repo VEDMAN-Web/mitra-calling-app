@@ -13,7 +13,6 @@ class DiscoverVideoCallState extends Equatable {
     this.discoverRefreshNotice = 0,
     this.isFreeCall = false,
     this.realCall,
-    this.vipLockedNotice = 0,
     this.continuePrompt,
     this.continueNotice = 0,
     this.cancelRealCallNotice = 0,
@@ -53,9 +52,6 @@ class DiscoverVideoCallState extends Equatable {
 
   /// New each time the "Diamonds Ran Out" dialog should open.
   final int accessNotice;
-
-  /// New each time a VIP partner was tapped while VIP is locked.
-  final int vipLockedNotice;
 
   /// The partner waiting for the Continue Call dialog's answer, after a
   /// video or real call ended before its last index; null when none.
@@ -106,7 +102,6 @@ class DiscoverVideoCallState extends Equatable {
     bool? isFreeCall,
     ProfileModel? realCall,
     bool clearRealCall = false,
-    int? vipLockedNotice,
     ProfileModel? continuePrompt,
     bool clearContinuePrompt = false,
     int? continueNotice,
@@ -126,7 +121,6 @@ class DiscoverVideoCallState extends Equatable {
     discoverRefreshNotice: discoverRefreshNotice ?? this.discoverRefreshNotice,
     isFreeCall: isFreeCall ?? this.isFreeCall,
     realCall: clearRealCall ? null : realCall ?? this.realCall,
-    vipLockedNotice: vipLockedNotice ?? this.vipLockedNotice,
     continuePrompt: clearContinuePrompt
         ? null
         : continuePrompt ?? this.continuePrompt,
@@ -148,7 +142,6 @@ class DiscoverVideoCallState extends Equatable {
     discoverRefreshNotice,
     isFreeCall,
     realCall,
-    vipLockedNotice,
     continuePrompt,
     continueNotice,
     cancelRealCallNotice,

@@ -13,12 +13,10 @@ import '../../../data/repositories/discover_repository.dart';
 part 'discover_event.dart';
 part 'discover_state.dart';
 
-/// One Discover list. The Exclusive tab uses `isVip: false`, the VIP tab a
-/// separate [VipDiscoverBloc], so the two lists never mix.
+/// The Exclusive Discover list.
 class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
   DiscoverBloc({
     required DiscoverRepository repository,
-    this.isVip = false,
     Stream<PartnerStatusChange>? statusChanges,
     Stream<void>? reconnected,
   }) : _repository = repository,
@@ -75,9 +73,6 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
   }
 
   static const int pageSize = 10;
-
-  /// Sent as `isVip` on every request.
-  final bool isVip;
 
   final DiscoverRepository _repository;
 
@@ -288,19 +283,9 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
   );
 
   Future<DiscoverResponse> _fetch() =>
-      _repository.getProfiles(limit: pageSize, isVip: isVip);
+      _repository.getProfiles(limit: pageSize, isVip: false);
 
   static String _message(Object error) => error is ApiException
       ? error.message
       : 'Something went wrong. Please try again.';
-}
-
-/// The VIP tab's list (`isVip: true`). Its own type so both blocs can be
-/// provided side by side.
-class VipDiscoverBloc extends DiscoverBloc {
-  VipDiscoverBloc({
-    required super.repository,
-    super.statusChanges,
-    super.reconnected,
-  }) : super(isVip: true);
 }

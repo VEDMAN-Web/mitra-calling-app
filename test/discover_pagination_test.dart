@@ -130,20 +130,4 @@ void main() {
       await bloc.close();
     },
   );
-
-  test('VIP bloc sends isVip=true, Exclusive isVip=false', () async {
-    final repo = _Repo()
-      ..batches.addAll([_ids('a', 0, 1), _ids('v', 0, 1)])
-      ..hasMore.addAll([false, false]);
-    final exclusive = DiscoverBloc(repository: repo)
-      ..add(const DiscoverLoaded());
-    await _settle(exclusive);
-    final vip = VipDiscoverBloc(repository: repo)..add(const DiscoverLoaded());
-    await _settle(vip);
-    expect(repo.calls.map((c) => c['isVip']), [false, true]);
-    expect(exclusive.state.profiles.single.id, 'a0');
-    expect(vip.state.profiles.single.id, 'v0');
-    await exclusive.close();
-    await vip.close();
-  });
 }

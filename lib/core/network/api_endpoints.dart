@@ -62,7 +62,7 @@ class ApiEndpoints {
   static String partnerVideoWatched(String partnerId) =>
       '${partnerVideos(partnerId)}/watched';
 
-  /// GET: the partner's next unwatched video, ignoring VIP/online/real-call
+  /// GET: the partner's next unwatched video, ignoring online/real-call
   /// logic. Used when a real (Agora) call to this partner went unanswered,
   /// to fall back to a video instead.
   static String partnerVideosFallback(String partnerId) =>

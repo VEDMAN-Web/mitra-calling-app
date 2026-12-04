@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_dimensions.dart';
 
-/// Same grid for Exclusive and VIP so cards keep one size everywhere.
+/// Same grid everywhere so cards keep one size.
 const discoverGridDelegate = SliverGridDelegateWithFixedCrossAxisCount(
   crossAxisCount: 2,
   mainAxisSpacing: AppDimensions.md,

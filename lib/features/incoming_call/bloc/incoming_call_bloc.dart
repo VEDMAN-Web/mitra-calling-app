@@ -412,11 +412,26 @@ class IncomingCallBloc extends Bloc<IncomingCallEvent, IncomingCallState> {
       // ignored (until this whole try block returns).
       final freeCall = _freeCall;
       if (freeCall != null && freeCall.isFreeCallUsed) {
-        // The caller waits for the dialog's answer (reward ad or not).
+        // Ask `check-eligibility` so the dialog offers "Spend Diamonds"
+        // when there are enough, "Buy Diamonds" otherwise.
+        bool hasEnough;
+        try {
+          final result = await _repository.checkCallEligibility(profile.id);
+          hasEnough = result.hasEnoughDiamonds;
+        } catch (e) {
+          debugPrint(
+            '[CALL CHECK] eligibility partner=${profile.id} failed: $e',
+          );
+          hasEnough = false;
+        }
+        if (emit.isDone || token != _acceptToken) return;
+        if (state.call?.id != profile.id) return;
+        // The caller waits for the dialog's answer (spend, buy, or ad).
         emit(
           IncomingCallState(
             pendingCall: profile,
             videos: videos,
+            hasEnoughDiamonds: hasEnough,
             freeCallNotice: ++_freeCallNoticeId,
           ),
         );

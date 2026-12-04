@@ -75,7 +75,6 @@ class _Api extends Fake implements ApiService {
               'name': 'User probe',
               'email': body['email'],
               'isGuest': false,
-              'isVipUnlock': true,
               'favorites': <String>[],
             },
             'isNewUser': isNewUser,
@@ -128,7 +127,6 @@ void main() {
         expect(api.posts.last.$1, '/api/auth/email/otp/verify');
         expect(api.posts.last.$2, {'email': 'a@b.co', 'otp': '123456'});
         expect(login.isNewUser, isTrue);
-        expect(login.user.isVipUnlock, isTrue);
         expect(tokens.token, 'jwt-email');
         expect(tokens.userId, 'u-email');
         expect(tokens.isGuest, isFalse);

@@ -34,7 +34,7 @@ class RealCallState extends Equatable {
   final int endNotice;
   final String? endMessage;
 
-  /// New each time a VIP real call goes unanswered for 10 s: the connecting
+  /// New each time a real call goes unanswered for 10 s: the connecting
   /// screen stays up while the video API is asked for a fallback video.
   final int noAnswerNotice;
 

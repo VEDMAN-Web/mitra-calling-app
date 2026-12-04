@@ -19,8 +19,6 @@ class AppStrings {
   static const String notNow = 'Not now';
 
   static const String sayHello = 'Say hello';
-  static const String tabExclusive = 'Exclusive';
-  static const String tabVip = 'VIP';
   static const String incomingCall = 'Incoming call';
   static const String callAccept = 'Accept';
   static const String callDecline = 'Decline';
@@ -36,15 +34,6 @@ class AppStrings {
   static const String callEnd = 'End';
   static const String callMicUnavailable = "Couldn't turn on the microphone";
   static const String buyDiamondsTitle = 'Buy Diamonds';
-  static const String vipAccessTitle = 'Get VIP Access';
-  static const String vipAccessSubtitle =
-      "You've completed all the requirements and now have VIP access.";
-  static const String vipAccessStockTitle = 'Diamond Stock Purchased';
-  static const String vipAccessStockText = "You've bought 75K stock.";
-  static const String vipAccessDaysTitle = 'Used App for 4 Days Straight';
-  static const String vipAccessDaysText =
-      "You've used the app for 4 consecutive days.";
-  static const String vipAccessButton = 'Access VIP Now';
   static const String buyDiamondsSubtitle =
       'Get diamonds to make video calls, chat and unlock premium features.';
   static const String buyDiamondsUnit = 'Diamonds';
@@ -92,8 +81,6 @@ class AppStrings {
   static const String hostBusyOther = 'Choose another Host';
   static const String hostBusyOtherHint =
       'Explore other hosts who are available now.';
-  static const String vipBadge = 'VIP';
-  static const String vipLocked = 'VIP access is locked';
   static String favoriteAdded(String name) => 'Added $name to favorites';
   static String favoriteRemoved(String name) => 'Removed $name from favorites';
   static const String noProfiles = 'No profiles yet';
