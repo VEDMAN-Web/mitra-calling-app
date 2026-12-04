@@ -92,7 +92,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
       const caller = await User.findById(actor.id);
       if (!caller) throw new HttpError(404, "User not found");
-      const ratePerMinute = await getRatePerMinute(partner.isVip);
+      const ratePerMinute = await getRatePerMinute();
       if (caller.diamondBalance < ratePerMinute) {
         throw new HttpError(402, "Insufficient diamond balance to start a call");
       }
@@ -114,6 +114,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         channel,
         caller: { id: caller._id, name: caller.name, avatarUrl: caller.avatarUrl },
       });
+      console.log(`Calls: user ${caller._id} started call ${call._id} to partner ${partner._id}`);
       void sendPushToPartner(String(partner._id), {
         title: "Incoming call",
         body: `${caller.name} is calling`,
@@ -150,8 +151,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         const partnerToken = generateAgoraToken(channel, uidFromId(actor.id));
         const caller = await User.findById(call.callerId).select("diamondBalance");
         if (caller) {
-          const partner = await Partner.findById(call.partnerId).select("isVip");
-          const ratePerMinute = await getRatePerMinute(partner?.isVip ?? false);
+          const ratePerMinute = await getRatePerMinute();
           scheduleDiamondLimit(io, channel, caller.diamondBalance, ratePerMinute);
         }
 

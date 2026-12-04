@@ -68,11 +68,10 @@ async function main(): Promise<void> {
     process.env.GOOGLE_PARTNER_CLIENT_IDS = "test-android-client, test-web-client";
 
     let first: { token: string; partner: any; isNewPartner: boolean } | undefined;
-    await check("first login creates a VIP partner with the Google email and isNewPartner true", async () => {
+    await check("first login creates a partner with the Google email and isNewPartner true", async () => {
       first = await login("valid");
       createdIds.push(String(first.partner._id));
       assert.strictEqual(first.isNewPartner, true);
-      assert.strictEqual(first.partner.isVip, true);
       assert.strictEqual(first.partner.email, email);
       assert.strictEqual(typeof first.token, "string");
     });

@@ -44,7 +44,7 @@ export async function listPendingPartners(_req: Request, res: Response) {
 export async function listPartners(req: Request, res: Response) {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Number(req.query.limit) || 20);
-  const { search, verificationStatus, isOnline, isVip } = req.query as Record<string, string | undefined>;
+  const { search, verificationStatus, isOnline } = req.query as Record<string, string | undefined>;
 
   const filter: Record<string, unknown> = {};
   if (search) {
@@ -54,8 +54,6 @@ export async function listPartners(req: Request, res: Response) {
   if (verificationStatus) filter.verificationStatus = verificationStatus;
   if (isOnline === "true") filter.isOnline = true;
   else if (isOnline === "false") filter.isOnline = false;
-  if (isVip === "true") filter.isVip = true;
-  else if (isVip === "false") filter.isVip = false;
 
   const [partners, total] = await Promise.all([
     Partner.find(filter)
@@ -79,14 +77,13 @@ export async function getPartner(req: Request, res: Response) {
 }
 
 export async function createPartner(req: Request, res: Response) {
-  const { name, phone, email, age, languages, bio, isVip } = req.body as {
+  const { name, phone, email, age, languages, bio } = req.body as {
     name?: string;
     phone?: string;
     email?: string;
     age?: string | number;
     languages?: string[];
     bio?: string;
-    isVip?: string | boolean;
   };
   if (!name) throw new HttpError(400, "name is required");
 
@@ -105,7 +102,6 @@ export async function createPartner(req: Request, res: Response) {
       bio,
       avatarUrl,
       assets,
-      isVip: isVip === true || isVip === "true",
     });
   } catch (err) {
     if ((err as { code?: number }).code === 11000) {
@@ -133,17 +129,16 @@ export async function updatePartner(req: Request, res: Response) {
   const id = String(req.params.id);
   if (!Types.ObjectId.isValid(id)) throw new HttpError(400, "Invalid partner id");
 
-  const existing = await Partner.findById(id).select("avatarUrl assets previewUrl videos");
+  const existing = await Partner.findById(id).select("avatarUrl assets previewUrl videos isReal");
   if (!existing) throw new HttpError(404, "Partner not found");
 
-  const { name, phone, email, age, languages, bio, isVip, isOnline } = req.body as {
+  const { name, phone, email, age, languages, bio, isOnline } = req.body as {
     name?: string;
     phone?: string;
     email?: string;
     age?: string | number;
     languages?: string[];
     bio?: string;
-    isVip?: string | boolean;
     isOnline?: string | boolean;
   };
 
@@ -153,6 +148,9 @@ export async function updatePartner(req: Request, res: Response) {
   const previewUrl = previewVideoFile ? await uploadToDriveAndCleanup(previewVideoFile, id) : undefined;
   const videos = videoFiles?.length ? await Promise.all(videoFiles.map((f) => uploadToDriveAndCleanup(f, id))) : undefined;
   const normalizedEmail = email ? email.toLowerCase() : undefined;
+  // Non-real partners always stay isOnline=true, regardless of what's sent.
+  const resolvedIsOnline =
+    isOnline !== undefined ? (existing.isReal ? isOnline === true || isOnline === "true" : true) : undefined;
 
   let partner;
   try {
@@ -170,8 +168,7 @@ export async function updatePartner(req: Request, res: Response) {
           ...(assets !== undefined && { assets }),
           ...(previewUrl !== undefined && { previewUrl }),
           ...(videos !== undefined && { videos }),
-          ...(isVip !== undefined && { isVip: isVip === true || isVip === "true" }),
-          ...(isOnline !== undefined && { isOnline: isOnline === true || isOnline === "true" }),
+          ...(resolvedIsOnline !== undefined && { isOnline: resolvedIsOnline }),
         },
       },
       { new: true }
@@ -213,6 +210,7 @@ export async function approvePartner(req: Request, res: Response) {
 
   partner.verificationStatus = "approved";
   partner.rejectionReason = undefined;
+  if (partner.isSelfRegistered) partner.isReal = true;
   await partner.save();
   await notifyPartner(
     String(partner._id),

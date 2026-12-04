@@ -51,10 +51,6 @@ router.use(requireAdmin);
  *         name: isOnline
  *         schema: { type: boolean }
  *         description: Filters to partners currently online (true) or offline (false).
- *       - in: query
- *         name: isVip
- *         schema: { type: boolean }
- *         description: Filters to VIP partners (true) or non-VIP partners (false).
  *     responses:
  *       200:
  *         description: Paginated list of partners
@@ -118,7 +114,6 @@ router.get("/partners/:id", asyncHandler(getPartner));
  *               age: { type: number, description: "Partner's age." }
  *               languages: { type: array, items: { type: string }, description: "Languages the partner speaks." }
  *               bio: { type: string, description: "Short bio shown on the partner's profile." }
- *               isVip: { type: boolean, description: "Marks the partner as a VIP partner." }
  *               avatar: { type: string, format: binary, description: "Profile photo" }
  *               assets: { type: array, items: { type: string, format: binary }, description: "Gallery images, up to 5" }
  *               previewVideo: { type: string, format: binary, description: "Short preview clip, stored in Google Drive" }
@@ -158,7 +153,6 @@ router.post("/partners", partnerMediaFields, asyncHandler(createPartner));
  *               age: { type: number, description: "Partner's age." }
  *               languages: { type: array, items: { type: string }, description: "Languages the partner speaks; replaces the existing list." }
  *               bio: { type: string, description: "Short bio shown on the partner's profile." }
- *               isVip: { type: boolean, description: "Marks the partner as a VIP partner." }
  *               isOnline: { type: boolean, description: "Admin override of the partner's online/offline status." }
  *               avatar: { type: string, format: binary, description: "Profile photo - replaces the existing one" }
  *               assets: { type: array, items: { type: string, format: binary }, description: "Gallery images, up to 5 - replaces the existing set" }
@@ -200,7 +194,7 @@ router.delete("/partners/:id", asyncHandler(deletePartner));
  * /admin/partners/{id}/approve:
  *   post:
  *     summary: Approve a partner's verification
- *     description: Sets the partner's verificationStatus to approved, making them eligible to appear in the Discover feed and go online.
+ *     description: Sets the partner's verificationStatus to approved, making them eligible to appear in the Discover feed and go online. Also sets isReal to true if the partner signed herself up via the partner app (partners the admin added directly stay isReal=false).
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path

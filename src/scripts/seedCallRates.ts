@@ -11,7 +11,7 @@ async function main() {
 
   await CallRate.updateOne(
     {},
-    { $setOnInsert: { vipRatePerMinute: DIAMONDS_PER_MINUTE_CALL, normalRatePerMinute: DIAMONDS_PER_MINUTE_CALL } },
+    { $setOnInsert: { ratePerMinute: DIAMONDS_PER_MINUTE_CALL } },
     { upsert: true }
   );
   console.log("ok: call rates");

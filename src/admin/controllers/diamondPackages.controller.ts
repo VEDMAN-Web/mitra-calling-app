@@ -19,13 +19,12 @@ export async function getDiamondPackage(req: Request, res: Response) {
 }
 
 export async function createDiamondPackage(req: Request, res: Response) {
-  const { id, diamonds, label, priceInr, bestValue, vipUnlock } = req.body as {
+  const { id, diamonds, label, priceInr, bestValue } = req.body as {
     id?: string;
     diamonds?: number | string;
     label?: string;
     priceInr?: number | string;
     bestValue?: boolean;
-    vipUnlock?: boolean;
   };
   if (!id || !label || diamonds === undefined || priceInr === undefined) {
     throw new HttpError(400, "id, diamonds, label and priceInr are required");
@@ -39,7 +38,6 @@ export async function createDiamondPackage(req: Request, res: Response) {
       diamonds: Number(diamonds),
       priceInr: Number(priceInr),
       ...(bestValue !== undefined && { bestValue: !!bestValue }),
-      ...(vipUnlock !== undefined && { vipUnlock: !!vipUnlock }),
     });
   } catch (err) {
     if ((err as { code?: number }).code === 11000) {
@@ -55,13 +53,12 @@ export async function updateDiamondPackage(req: Request, res: Response) {
   const idParam = String(req.params.id);
   if (!Types.ObjectId.isValid(idParam)) throw new HttpError(400, "Invalid package id");
 
-  const { id, diamonds, label, priceInr, bestValue, vipUnlock } = req.body as {
+  const { id, diamonds, label, priceInr, bestValue } = req.body as {
     id?: string;
     diamonds?: number | string;
     label?: string;
     priceInr?: number | string;
     bestValue?: boolean;
-    vipUnlock?: boolean;
   };
 
   let pack;
@@ -75,7 +72,6 @@ export async function updateDiamondPackage(req: Request, res: Response) {
           ...(diamonds !== undefined && { diamonds: Number(diamonds) }),
           ...(priceInr !== undefined && { priceInr: Number(priceInr) }),
           ...(bestValue !== undefined && { bestValue: !!bestValue }),
-          ...(vipUnlock !== undefined && { vipUnlock: !!vipUnlock }),
         },
       },
       { new: true }

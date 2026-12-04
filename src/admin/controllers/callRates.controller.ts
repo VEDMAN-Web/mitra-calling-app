@@ -8,30 +8,18 @@ export async function getRates(_req: Request, res: Response) {
 }
 
 export async function updateRates(req: Request, res: Response) {
-  const { vipRatePerMinute, normalRatePerMinute } = req.body as {
-    vipRatePerMinute?: number;
-    normalRatePerMinute?: number;
-  };
+  const { ratePerMinute } = req.body as { ratePerMinute?: number };
 
-  if (vipRatePerMinute === undefined && normalRatePerMinute === undefined) {
-    throw new HttpError(400, "vipRatePerMinute or normalRatePerMinute is required");
+  if (ratePerMinute === undefined) {
+    throw new HttpError(400, "ratePerMinute is required");
   }
-  if (vipRatePerMinute !== undefined && (typeof vipRatePerMinute !== "number" || vipRatePerMinute < 0)) {
-    throw new HttpError(400, "vipRatePerMinute must be a non-negative number");
-  }
-  if (normalRatePerMinute !== undefined && (typeof normalRatePerMinute !== "number" || normalRatePerMinute < 0)) {
-    throw new HttpError(400, "normalRatePerMinute must be a non-negative number");
+  if (typeof ratePerMinute !== "number" || ratePerMinute < 0) {
+    throw new HttpError(400, "ratePerMinute must be a non-negative number");
   }
 
-  const current = await getCallRates();
   const rate = await CallRate.findOneAndUpdate(
     {},
-    {
-      $set: {
-        vipRatePerMinute: vipRatePerMinute ?? current.vipRatePerMinute,
-        normalRatePerMinute: normalRatePerMinute ?? current.normalRatePerMinute,
-      },
-    },
+    { $set: { ratePerMinute } },
     { new: true, upsert: true }
   );
 

@@ -6,8 +6,6 @@ export interface IDiamondPackage extends Document {
   label: string;
   priceInr: number;
   bestValue?: boolean;
-  // Purchasing this package unlocks VIP for the user (User.isVipUnlock), permanently.
-  vipUnlock?: boolean;
   createdAt: Date;
 }
 
@@ -18,7 +16,6 @@ const diamondPackageSchema = new Schema<IDiamondPackage>(
     label: { type: String, required: true },
     priceInr: { type: Number, required: true },
     bestValue: { type: Boolean },
-    vipUnlock: { type: Boolean },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );

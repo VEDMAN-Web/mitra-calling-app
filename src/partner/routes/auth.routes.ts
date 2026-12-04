@@ -165,7 +165,7 @@ router.post("/email/otp/verify", asyncHandler(verifyEmailOtp));
  * /partners/auth/google:
  *   post:
  *     summary: Continue with Google (partner login)
- *     description: Verifies a Google ID token from the Partner app. A new partner is created as VIP. An existing partner is matched by googleId, then by email (the googleId is saved). Returns the same shape as the email OTP login. Returns 503 when GOOGLE_PARTNER_CLIENT_IDS is not set.
+ *     description: Verifies a Google ID token from the Partner app. A new partner is created if none exists yet. An existing partner is matched by googleId, then by email (the googleId is saved). Returns the same shape as the email OTP login. Returns 503 when GOOGLE_PARTNER_CLIENT_IDS is not set.
  *     tags: [Partner Auth]
  *     security: []
  *     requestBody:

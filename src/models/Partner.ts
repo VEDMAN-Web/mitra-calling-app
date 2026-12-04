@@ -19,7 +19,11 @@ export interface IPartner extends Document {
   previewUrl?: string;
   videos?: string[];
   isOnline: boolean;
-  isVip: boolean;
+  // True once an admin approves a partner who signed herself up via the partner app.
+  // Partners the admin added directly stay false forever.
+  isReal: boolean;
+  // Set at creation: true for partner-app signups (phone/email OTP, Google), false for admin-created partners.
+  isSelfRegistered: boolean;
   verificationStatus: VerificationStatus;
   idDocument?: {
     type: IdDocumentType;
@@ -59,7 +63,8 @@ const partnerSchema = new Schema<IPartner>(
       },
     },
     isOnline: { type: Boolean, required: true, default: false },
-    isVip: { type: Boolean, required: true, default: false },
+    isReal: { type: Boolean, required: true, default: false },
+    isSelfRegistered: { type: Boolean, required: true, default: false },
     verificationStatus: {
       type: String,
       enum: ["not_submitted", "in_review", "approved", "rejected"],
@@ -96,6 +101,12 @@ export async function generateUniquePartnerCode(): Promise<string> {
 partnerSchema.pre("save", async function () {
   if (!this.isNew || this.partnerCode) return;
   this.partnerCode = await generateUniquePartnerCode();
+});
+
+// Non-real partners (admin-added, never approved as a self-registered signup) have no real
+// presence to track, so they always display as online.
+partnerSchema.pre("save", function () {
+  if (!this.isReal) this.isOnline = true;
 });
 
 export const Partner = model<IPartner>("Partner", partnerSchema);

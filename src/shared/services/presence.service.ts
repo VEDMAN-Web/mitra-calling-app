@@ -45,8 +45,9 @@ export async function goOnline(partnerId: string): Promise<void> {
 
 export async function goOffline(partnerId: string, at: Date = new Date()): Promise<void> {
   clearOfflineTimer(partnerId);
+  // Non-real partners always stay isOnline=true, so this is a no-op for them (filter won't match).
   const previous = await Partner.findOneAndUpdate(
-    { _id: partnerId },
+    { _id: partnerId, isReal: true },
     { $set: { isOnline: false }, $unset: { onlineSince: 1 } },
     { new: false }
   ).select("onlineSince isOnline");

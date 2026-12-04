@@ -231,20 +231,19 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 
 ### Changed responses on existing endpoints (not new routes, but worth knowing)
 
-- **`GET /discover/{partnerId}/videos`** — now returns `flag: "real" | "video"`. `"real"` means the partner is VIP, online and not already on a call — the app should start a real Agora video call (`video` is `null`) instead of playing anything. `"video"` (every other case) behaves as before: next unwatched Google Drive video URL, or `null` once exhausted.
+- **`GET /discover/{partnerId}/videos`** — now returns `flag: "real" | "video"`. `"real"` means the partner is online and not already on a call — the app should start a real Agora video call (`video` is `null`) instead of playing anything. `"video"` (every other case) behaves as before: next unwatched Google Drive video URL, or `null` once exhausted.
   ```json
   { "_id": "...", "flag": "real", "video": null }
   { "_id": "...", "flag": "video", "video": { "url": "https://drive.google.com/..." } }
   ```
 - **`GET /partners/payout`** — now also returns `availablePaise` and `pendingPaise` (current wallet balance) alongside the existing daily `fixedPay` / `giftBonus` / `totalPayout` figures.
-- **`POST /diamonds/purchase`** — purchasing a package with `vipUnlock` (`super_pack`, `mega_pack`, `ultimate_pack`) now permanently sets the user's `isVipUnlock` to `true`.
 
 ## How the pieces fit together
 
 - A **User** calls/chats/gifts a **Partner** — they're different Mongo collections with separate JWTs (`role: "user"` vs `role: "partner"` in the token), so a user's token can't hit partner-only routes and vice versa.
 - A **Partner** only shows up in Discover once `verificationStatus` is `approved` (submit via `/partners/verification`, approve via the admin endpoints — there's no admin UI yet, just these endpoints).
 - Going online (`POST /partners/availability`) the first time in a calendar day creates an `Attendance` row. The ₹500 fixed daily pay (`PARTNER_FIXED_DAILY_PAY` in `src/config/gifts.ts`) is only credited once she's been online at least `MIN_ONLINE_SECONDS_FOR_FIXED_PAY` (`src/config/wallet.ts`, 4 hours by default) that day — checked on disconnect and every heartbeat tick (`src/shared/services/wallet.service.ts` `awardFixedPayIfEligible`).
-- **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Billing (20 diamonds/minute from the user's wallet) only happens for time between accept and end.
+- **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Diamonds are only ever deducted by `POST /calls/deduct` - the app should call it periodically (e.g. every 30s or 60s) while a call is `ongoing`. Ending a call itself never charges diamonds.
 - **Gifts** (`src/config/gifts.ts`) are spent from the user's diamond wallet; 50% of the diamond cost is credited to the partner's gift-bonus ledger (`PartnerTransaction`).
 - **Wallet** (`src/shared/services/wallet.service.ts`): `PartnerTransaction` is an append-only ledger (gift bonus, fixed pay, withdrawal, withdrawal reversal, admin adjustment) — the balance is always the sum of its lines, nothing is ever edited or deleted. Money earned today becomes withdrawable the next day (IST). A partner requests a payout once her `PayoutAccount` (UPI or bank, bank number/PAN encrypted — `src/common/utils/encryption.ts`) is admin-approved; the Super admin pays by hand and marks the `WithdrawalRequest` paid with a bank reference number (UTR), or rejects it (money goes back to her wallet). Every admin money action is written to `AdminActivityLog`.
 - Partner KPIs/payout are computed on the fly from `CallLog` + `PartnerTransaction` + `Attendance` for a given day, not stored as a running total.

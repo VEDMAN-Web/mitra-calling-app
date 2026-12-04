@@ -88,16 +88,6 @@ async function main() {
     console.log(`  ${partner.name} (${partner._id}) -> ${image}`);
   }
 
-  console.log("\nAssigning isVip across all partners (20 true / 20 false)...");
-  const all = await Partner.find().sort({ _id: 1 });
-  console.log(`  total partners: ${all.length}`);
-  for (let i = 0; i < all.length; i++) {
-    all[i].isVip = i % 2 === 0;
-    await all[i].save();
-  }
-  const vipCount = all.filter((p) => p.isVip).length;
-  console.log(`  isVip=true: ${vipCount}, isVip=false: ${all.length - vipCount}`);
-
   await mongoose.disconnect();
 }
 

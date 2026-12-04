@@ -28,34 +28,55 @@ export async function listDiscoverFeed(req: Request, res: Response) {
 
   const views = await PartnerVideoView.find({ userId: req.userId }).select("partnerId watchedUrls");
   const watchedCountByPartner = new Map(views.map((v) => [String(v.partnerId), v.watchedUrls.length]));
-  const partnersWithVideos = await Partner.find({ _id: { $in: views.map((v) => v.partnerId) } }).select("videos isVip");
+  const partnersWithVideos = await Partner.find({ _id: { $in: views.map((v) => v.partnerId) } }).select("videos isReal");
+  // A non-real partner with no unwatched videos left has nothing to show, online or not; a real
+  // partner is always directly callable regardless of her video reel, so she never gets excluded this way.
   const exhaustedPartnerIds = partnersWithVideos
-    .filter((p) => !p.isVip && (p.videos?.length || 0) > 0 && (watchedCountByPartner.get(String(p._id)) || 0) >= p.videos!.length)
+    .filter((p) => !p.isReal && (p.videos?.length || 0) > 0 && (watchedCountByPartner.get(String(p._id)) || 0) >= p.videos!.length)
     .map((p) => p._id);
 
   const filter: Record<string, unknown> = { verificationStatus: "approved" };
   if (exhaustedPartnerIds.length) filter._id = { $nin: exhaustedPartnerIds };
-  if (req.query.isVip === "true") filter.isVip = true;
-  else if (req.query.isVip === "false") filter.isVip = false;
 
-  const partners = await Partner.aggregate([
-    { $match: filter },
+  const projection = {
+    name: 1,
+    age: 1,
+    bio: 1,
+    avatarUrl: 1,
+    assets: 1,
+    selfieImageUrl: 1,
+    previewUrl: 1,
+    languages: 1,
+    isOnline: 1,
+    isReal: 1,
+  };
+
+  // Online partners are shown first (shuffled among themselves), then offline ones fill the rest.
+  const onlinePartners = await Partner.aggregate([
+    { $match: { ...filter, isOnline: true } },
     { $sample: { size: limit } },
-    {
-      $project: {
-        name: 1,
-        age: 1,
-        bio: 1,
-        avatarUrl: 1,
-        assets: 1,
-        selfieImageUrl: 1,
-        previewUrl: 1,
-        languages: 1,
-        isOnline: 1,
-        isVip: 1,
-      },
-    },
+    { $project: projection },
   ]);
+
+  const remaining = limit - onlinePartners.length;
+  const offlinePartners = remaining > 0
+    ? await Partner.aggregate([
+      { $match: { ...filter, isOnline: false } },
+      { $sample: { size: remaining } },
+      { $project: projection },
+    ])
+    : [];
+
+  const partners = [...onlinePartners, ...offlinePartners];
+
+  const busyPartnerIds = new Set(
+    (
+      await CallLog.find({
+        partnerId: { $in: partners.map((p) => p._id) },
+        status: { $in: ACTIVE_CALL_STATUSES },
+      }).select("partnerId")
+    ).map((c) => String(c.partnerId))
+  );
 
   const fileBaseUrl = process.env.FILE_BASE_URL || "";
 
@@ -66,13 +87,14 @@ export async function listDiscoverFeed(req: Request, res: Response) {
       name: p.name,
       age: p.age,
       bio: p.bio,
-      avatarUrl: p.avatarUrl,
+      avatarUrl: toAbsoluteUrl(fileBaseUrl, p.avatarUrl),
       assets: toAbsoluteUrls(fileBaseUrl, p.assets),
       selfieImageUrl: toAbsoluteUrl(fileBaseUrl, p.selfieImageUrl),
       previewUrl: p.previewUrl,
       languages: p.languages,
       isOnline: p.isOnline,
-      isVip: p.isVip,
+      isReal: p.isReal,
+      isOnCall: busyPartnerIds.has(String(p._id)),
       isFavorited: favorites.has(String(p._id)),
     })),
   });
@@ -86,9 +108,11 @@ export async function getDiscoverProfile(req: Request, res: Response) {
   const favorites = new Set((me?.favorites || []).map((id) => String(id)));
 
   const partner = await Partner.findOne({ _id: partnerId, verificationStatus: "approved" }).select(
-    "name age bio avatarUrl assets selfieImageUrl previewUrl languages isOnline isVip createdAt"
+    "name age bio avatarUrl assets selfieImageUrl previewUrl languages isOnline isReal createdAt"
   );
   if (!partner) throw new HttpError(404, "Partner not found");
+
+  const isOnCall = !!(await CallLog.exists({ partnerId: partner._id, status: { $in: ACTIVE_CALL_STATUSES } }));
 
   const fileBaseUrl = process.env.FILE_BASE_URL || "";
 
@@ -98,13 +122,14 @@ export async function getDiscoverProfile(req: Request, res: Response) {
       name: partner.name,
       age: partner.age,
       bio: partner.bio,
-      avatarUrl: partner.avatarUrl,
+      avatarUrl: toAbsoluteUrl(fileBaseUrl, partner.avatarUrl),
       assets: toAbsoluteUrls(fileBaseUrl, partner.assets),
       selfieImageUrl: toAbsoluteUrl(fileBaseUrl, partner.selfieImageUrl),
       previewUrl: partner.previewUrl,
       languages: partner.languages,
       isOnline: partner.isOnline,
-      isVip: partner.isVip,
+      isReal: partner.isReal,
+      isOnCall,
       isFavorited: favorites.has(String(partner._id)),
       createdAt: partner.createdAt,
     },
@@ -125,10 +150,10 @@ export async function getPartnerVideos(req: Request, res: Response) {
   const partnerId = String(req.params.partnerId);
   if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Invalid partner id");
 
-  const partner = await Partner.findById(partnerId).select("videos isVip isOnline");
+  const partner = await Partner.findById(partnerId).select("videos isOnline isReal");
   if (!partner) throw new HttpError(404, "Partner not found");
 
-  if (partner.isVip && partner.isOnline) {
+  if (partner.isOnline && partner.isReal) {
     const isBusy = await CallLog.exists({ partnerId, status: { $in: ACTIVE_CALL_STATUSES } });
     if (!isBusy) {
       return res.json({ _id: partner._id, flag: "real", video: null });

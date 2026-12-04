@@ -19,7 +19,6 @@ export const schemas = {
       avatarUrl: { type: "string" },
       imageUrl: { type: "string" },
       diamondBalance: { type: "number" },
-      isVipUnlock: { type: "boolean" },
     },
   },
   Message: {
@@ -46,6 +45,7 @@ export const schemas = {
       bio: { type: "string" },
       avatarUrl: { type: "string" },
       isOnline: { type: "boolean" },
+      isReal: { type: "boolean", description: "True once an admin approves a partner who signed up herself via the partner app. Admin-added partners stay false." },
       verificationStatus: { type: "string", enum: ["not_submitted", "in_review", "approved", "rejected"] },
     },
   },
@@ -67,7 +67,6 @@ export const schemas = {
       label: { type: "string" },
       priceInr: { type: "number" },
       bestValue: { type: "boolean" },
-      vipUnlock: { type: "boolean" },
       createdAt: { type: "string", format: "date-time" },
     },
   },
