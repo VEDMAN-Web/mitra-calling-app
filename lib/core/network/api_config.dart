@@ -7,14 +7,15 @@ class ApiConfig {
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://mitra-calling-app.onrender.com',
+    defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/api',
   );
 
   /// Socket.IO server (same host as the API, without `/api`). Override with
   /// `--dart-define=SOCKET_URL=https://example.com`.
   static const String socketUrl = String.fromEnvironment(
     'SOCKET_URL',
-    defaultValue: 'https://mitra-calling-app.onrender.com');
+    defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/api/socket.io'
+  );
 
   /// Agora project App ID. Not secret, and the backend doesn't serve it, so
   /// it ships with the build. Override with `--dart-define=AGORA_APP_ID=…`.
