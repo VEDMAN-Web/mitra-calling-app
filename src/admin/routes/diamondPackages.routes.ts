@@ -74,7 +74,6 @@ router.get("/diamond-packages/:id", asyncHandler(getDiamondPackage));
  *               label: { type: string, description: "Display label shown to users on the purchase screen." }
  *               priceInr: { type: number, description: "Price in Indian Rupees charged for this package." }
  *               bestValue: { type: boolean, description: "When true, highlights this package as the best value option in the user app." }
- *               vipUnlock: { type: boolean, description: "Purchasing this package permanently sets the user's isVipUnlock to true" }
  *     responses:
  *       201:
  *         description: Diamond package created
@@ -109,7 +108,6 @@ router.post("/diamond-packages", asyncHandler(createDiamondPackage));
  *               label: { type: string, description: "New display label shown to users on the purchase screen." }
  *               priceInr: { type: number, description: "New price in Indian Rupees." }
  *               bestValue: { type: boolean, description: "Highlight/un-highlight this package as the best value option." }
- *               vipUnlock: { type: boolean, description: "Purchasing this package permanently sets the user's isVipUnlock to true" }
  *     responses:
  *       200:
  *         description: Updated diamond package

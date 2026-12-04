@@ -10,16 +10,15 @@ export async function checkCallEligibility(req: Request, res: Response) {
   const { partnerId } = req.body as { partnerId?: string };
   if (!partnerId || !Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
 
-  const partner = await Partner.findById(partnerId).select("isVip");
+  const partner = await Partner.findById(partnerId).select("_id");
   if (!partner) throw new HttpError(404, "Partner not found");
 
   const user = await User.findById(req.userId).select("diamondBalance");
   if (!user) throw new HttpError(404, "User not found");
 
-  const ratePerMinute = await getRatePerMinute(partner.isVip);
+  const ratePerMinute = await getRatePerMinute();
 
   res.json({
-    isVip: partner.isVip,
     hasEnoughDiamonds: user.diamondBalance >= ratePerMinute,
   });
 }
@@ -31,13 +30,13 @@ export async function deductCallDiamonds(req: Request, res: Response) {
     throw new HttpError(400, "durationSeconds must be a positive number");
   }
 
-  const partner = await Partner.findById(partnerId).select("isVip");
+  const partner = await Partner.findById(partnerId).select("_id");
   if (!partner) throw new HttpError(404, "Partner not found");
 
   const user = await User.findById(req.userId);
   if (!user) throw new HttpError(404, "User not found");
 
-  const ratePerMinute = await getRatePerMinute(partner.isVip);
+  const ratePerMinute = await getRatePerMinute();
   const fullCost = Math.round((ratePerMinute * durationSeconds) / 60);
   const diamondsCharged = Math.min(fullCost, user.diamondBalance);
 

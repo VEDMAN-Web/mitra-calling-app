@@ -39,7 +39,7 @@ router.get("/history", requireUserAuth, asyncHandler(listCallHistory));
  * /calls/check-eligibility:
  *   post:
  *     summary: Check if I can start a call with this partner
- *     description: Call this right before starting a call (call:start over Socket.io) to decide what to show the user - e.g. warn "not enough diamonds" instead of letting the call ring and fail. Checks whether the partner is VIP (which affects the per-minute rate) and whether the user's diamond balance covers at least 1 minute at that rate.
+ *     description: Call this right before starting a call (call:start over Socket.io) to decide what to show the user - e.g. warn "not enough diamonds" instead of letting the call ring and fail. Checks whether the user's diamond balance covers at least 1 minute at the per-minute call rate.
  *     tags: [Calls]
  *     requestBody:
  *       required: true
@@ -58,8 +58,7 @@ router.get("/history", requireUserAuth, asyncHandler(listCallHistory));
  *             schema:
  *               type: object
  *               properties:
- *                 isVip: { type: boolean, description: "Whether this partner is VIP." }
- *                 hasEnoughDiamonds: { type: boolean, description: "Whether the user's diamond balance covers at least 1 minute at this partner's rate." }
+ *                 hasEnoughDiamonds: { type: boolean, description: "Whether the user's diamond balance covers at least 1 minute at the per-minute call rate." }
  *       400:
  *         description: Valid partnerId is required
  *       404:
@@ -72,7 +71,7 @@ router.post("/check-eligibility", requireUserAuth, asyncHandler(checkCallEligibi
  * /calls/deduct:
  *   post:
  *     summary: Deduct diamonds for a chunk of call time
- *     description: Call this periodically while a call is ongoing (e.g. every 30s or every 1 min) to bill the user for that chunk. Looks up whether the partner is VIP to pick the right per-minute rate, then charges a proportional amount for the given duration - e.g. at a 50/min VIP rate, 30 seconds costs 25 diamonds and 60 seconds costs 50. The charge is capped at the user's remaining balance, never going negative.
+ *     description: Call this periodically while a call is ongoing (e.g. every 30s or every 1 min) to bill the user for that chunk. Charges a proportional amount for the given duration at the per-minute call rate - e.g. at a 50/min rate, 30 seconds costs 25 diamonds and 60 seconds costs 50. The charge is capped at the user's remaining balance, never going negative.
  *     tags: [Calls]
  *     requestBody:
  *       required: true

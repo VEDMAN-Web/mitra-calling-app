@@ -20,17 +20,13 @@ router.use(requireUserAuth);
  * /discover:
  *   get:
  *     summary: List discover feed (approved partner profile cards)
- *     description: Returns a randomly shuffled batch of approved partners for the Discover screen. Every call reshuffles. Partners that are not yet approved never appear here, nor do partners whose videos the current user has fully watched already.
+ *     description: Returns a batch of approved partners for the single home/Discover screen, with partners who are online right now first (shuffled among themselves), followed by offline partners (also shuffled). Every call reshuffles each group. Partners that are not yet approved never appear here, nor do non-real (isReal=false) partners whose videos the current user has fully watched already - real partners never get excluded this way, since they're always directly callable. Each card includes isOnCall so the app can show "On a call" and disable calling her while she's busy.
  *     tags: [Discover]
  *     parameters:
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 10 }
  *         description: Batch size to return
- *       - in: query
- *         name: isVip
- *         schema: { type: boolean }
- *         description: Filter to only VIP (true) or non-VIP (false) partners; shuffling is applied within this filtered set
  *     responses:
  *       200:
  *         description: A randomly shuffled batch of discover profiles
@@ -49,7 +45,7 @@ router.get("/", asyncHandler(listDiscoverFeed));
  * /discover/{partnerId}/videos:
  *   get:
  *     summary: Get a partner's next unwatched video, or a real video-call flag
- *     description: For a VIP partner who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Google Drive link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
+ *     description: For a real partner (isReal=true) who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Google Drive link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -58,7 +54,7 @@ router.get("/", asyncHandler(listDiscoverFeed));
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: Either a real-call flag (VIP partner free to call) or the partner's next unwatched video for the current user (or null if exhausted)
+ *         description: Either a real-call flag (partner is real, online and free to call) or the partner's next unwatched video for the current user (or null if exhausted)
  *         content:
  *           application/json:
  *             schema:
@@ -84,7 +80,7 @@ router.get("/:partnerId/videos", asyncHandler(getPartnerVideos));
  * /discover/{partnerId}/videos/fallback:
  *   get:
  *     summary: Get a partner's next unwatched video, skipping the real-call check
- *     description: Use this when a real Agora call to this partner was not answered (partner busy or didn't pick up), to fall back to a video instead. Always returns the next unwatched video the current user hasn't seen yet, ignoring VIP/online/real-call logic entirely. video is null once all of a partner's videos have been watched.
+ *     description: Use this when a real Agora call to this partner was not answered (partner busy or didn't pick up), to fall back to a video instead. Always returns the next unwatched video the current user hasn't seen yet, ignoring online/real-call logic entirely. video is null once all of a partner's videos have been watched.
  *     tags: [Discover]
  *     parameters:
  *       - in: path

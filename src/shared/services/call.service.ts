@@ -2,9 +2,6 @@
 import { Server } from "socket.io";
 import { CallLog } from "../../models/CallLog";
 import { User } from "../../models/User";
-import { Partner } from "../../models/Partner";
-import { Transaction } from "../../models/Transaction";
-import { getRatePerMinute } from "./callRate.service";
 import { CALL_RECONNECT_GRACE_MS } from "../../config/presence";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
@@ -60,8 +57,8 @@ export async function postCallOutcomeMessage(
   }
 }
 
-// Ends an ongoing call exactly once. Only the update that flips ongoing -> completed may bill.
-// endedAt is the moment the call really stopped (never before acceptedAt, so billing is at least 1 s).
+// Ends an ongoing call exactly once. Diamonds are never deducted here - only POST /calls/deduct bills diamonds.
+// endedAt is the moment the call really stopped (never before acceptedAt).
 export async function endOngoingCall(
   io: Server,
   callId: string,
@@ -85,30 +82,10 @@ export async function endOngoingCall(
 
   const durationSeconds = Math.max(1, Math.round((endedAt.getTime() - acceptedAt.getTime()) / 1000));
 
-  let diamondBalance: number | undefined;
-  let diamondsCharged = 0;
-  const caller = await User.findById(claimed.callerId);
-  if (caller) {
-    const partner = await Partner.findById(claimed.partnerId).select("isVip");
-    const ratePerMinute = await getRatePerMinute(partner?.isVip ?? false);
-    const minutesBilled = Math.ceil(durationSeconds / 60);
-    const fullCost = minutesBilled * ratePerMinute;
-    diamondsCharged = Math.min(fullCost, caller.diamondBalance);
+  const caller = await User.findById(claimed.callerId).select("diamondBalance");
+  const diamondBalance = caller?.diamondBalance;
 
-    caller.diamondBalance -= diamondsCharged;
-    await caller.save();
-
-    await Transaction.create({
-      userId: caller._id,
-      type: "call_deduction",
-      amount: -diamondsCharged,
-      balanceAfter: caller.diamondBalance,
-      meta: { callId: claimed._id, type: claimed.type, durationSeconds },
-    });
-    diamondBalance = caller.diamondBalance;
-  }
-
-  await CallLog.updateOne({ _id: callId }, { $set: { durationSeconds, diamondsCharged } });
+  await CallLog.updateOne({ _id: callId }, { $set: { durationSeconds } });
   const call = await CallLog.findById(callId);
 
   io.to(room("partner", String(claimed.partnerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
@@ -129,7 +106,7 @@ export function scheduleDiamondLimit(io: Server, callId: string, diamondBalance:
 }
 
 // Called when an actor's last socket closes: their ongoing calls get a reconnect grace period.
-// The call is billed up to lostAt (the disconnect moment), not up to the end of the grace window.
+// The recorded duration ends at lostAt (the disconnect moment), not at the end of the grace window.
 export async function onActorLostConnection(io: Server, role: ActorRole, id: string): Promise<void> {
   if (role !== "user" && role !== "partner") return;
   const lostAt = new Date();
@@ -165,7 +142,7 @@ export function onActorConnected(role: ActorRole, id: string): void {
 }
 
 // Called on startup: calls that were running before a restart end at their last heartbeat
-// (falls back to acceptedAt), so the downtime is not billed.
+// (falls back to acceptedAt), so the recorded duration excludes the downtime.
 export async function endAllOngoingCallsOnStartup(io: Server): Promise<void> {
   try {
     const calls = await CallLog.find({ status: "ongoing" }).select("_id acceptedAt lastActiveAt");

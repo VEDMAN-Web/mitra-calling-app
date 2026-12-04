@@ -32,7 +32,7 @@ export async function verifyOtp(req: Request, res: Response) {
   let partner = await Partner.findOne({ phone });
   let isNewPartner = false;
   if (!partner) {
-    partner = await Partner.create({ isVip: true, phone, name: `Partner ${phone.slice(-4)}` });
+    partner = await Partner.create({ isSelfRegistered: true, phone, name: `Partner ${phone.slice(-4)}` });
     isNewPartner = true;
   }
 
@@ -81,7 +81,7 @@ export async function verifyEmailOtp(req: Request, res: Response) {
   let isNewPartner = false;
   if (!partner) {
     partner = await Partner.create({
-      isVip: true,
+      isSelfRegistered: true,
       email: normalizedEmail,
       name: `Partner ${normalizedEmail.split("@")[0]}`,
     });

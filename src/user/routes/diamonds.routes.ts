@@ -51,7 +51,7 @@ router.get("/packages", asyncHandler(listPackages));
  * /diamonds/purchase:
  *   post:
  *     summary: Purchase a diamond package (demo purchase only, no real payment)
- *     description: Credits the user's wallet with the diamonds from the given package and records a purchase transaction. No real payment is processed. Purchasing a package with vipUnlock permanently sets the user's isVipUnlock to true.
+ *     description: Credits the user's wallet with the diamonds from the given package and records a purchase transaction. No real payment is processed.
  *     tags: [Diamonds]
  *     requestBody:
  *       required: true

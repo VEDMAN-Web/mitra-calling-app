@@ -10,12 +10,12 @@ router.use(requireAdmin);
  * @openapi
  * /admin/call-rates:
  *   get:
- *     summary: Get the current per-minute call diamond rates
- *     description: Returns how many diamonds a video call costs per minute, separately for VIP and non-VIP partners. Falls back to the built-in default rate until an admin sets one.
+ *     summary: Get the current per-minute call diamond rate
+ *     description: Returns how many diamonds a video call costs per minute. Falls back to the built-in default rate until an admin sets one.
  *     tags: [Admin Call Rates]
  *     responses:
  *       200:
- *         description: Current call rates
+ *         description: Current call rate
  *         content:
  *           application/json:
  *             schema:
@@ -24,8 +24,7 @@ router.use(requireAdmin);
  *                 callRates:
  *                   type: object
  *                   properties:
- *                     vipRatePerMinute: { type: number, description: "Diamonds charged per minute when calling a VIP partner." }
- *                     normalRatePerMinute: { type: number, description: "Diamonds charged per minute when calling a non-VIP partner." }
+ *                     ratePerMinute: { type: number, description: "Diamonds charged per minute of a call." }
  */
 router.get("/call-rates", asyncHandler(getRates));
 
@@ -33,8 +32,8 @@ router.get("/call-rates", asyncHandler(getRates));
  * @openapi
  * /admin/call-rates:
  *   put:
- *     summary: Set the per-minute call diamond rates
- *     description: Updates how many diamonds a video call costs per minute. Send either field, or both; an omitted field keeps its current value. Takes effect on the next call started or billed, no restart needed.
+ *     summary: Set the per-minute call diamond rate
+ *     description: Updates how many diamonds a video call costs per minute. Takes effect on the next call started or billed, no restart needed.
  *     tags: [Admin Call Rates]
  *     requestBody:
  *       content:
@@ -42,13 +41,12 @@ router.get("/call-rates", asyncHandler(getRates));
  *           schema:
  *             type: object
  *             properties:
- *               vipRatePerMinute: { type: number, description: "New diamonds-per-minute rate for calls to VIP partners." }
- *               normalRatePerMinute: { type: number, description: "New diamonds-per-minute rate for calls to non-VIP partners." }
+ *               ratePerMinute: { type: number, description: "New diamonds-per-minute rate for calls." }
  *     responses:
  *       200:
- *         description: Updated call rates
+ *         description: Updated call rate
  *       400:
- *         description: Neither field was given, or a given value isn't a non-negative number
+ *         description: ratePerMinute is required, or isn't a non-negative number
  */
 router.put("/call-rates", asyncHandler(updateRates));
 
