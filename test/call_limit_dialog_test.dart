@@ -74,7 +74,7 @@ void main() {
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
-              onPressed: () => showCallLimitDialog(context),
+              onPressed: () => showDiamondPurchaseDialog(context),
               child: const Text('open'),
             ),
           ),

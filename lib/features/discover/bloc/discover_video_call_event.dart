@@ -17,22 +17,27 @@ class DiscoverVideoCallRequested extends DiscoverVideoCallEvent {
   List<Object?> get props => [profile];
 }
 
-/// "Watch Ad" in the "Diamonds Ran Out" dialog (no real ad yet).
+/// "Watch Ad" in the "Diamonds Ran Out" dialog (no real ad yet). No longer
+/// reachable: every call now connects directly through Agora or shows
+/// "The Host is Busy", never this dialog.
 class DiscoverVideoCallAdWatched extends DiscoverVideoCallEvent {
   const DiscoverVideoCallAdWatched();
 }
 
-/// The "Diamonds Ran Out" dialog closed any other way.
+/// The "Diamonds Ran Out" dialog closed any other way. No longer
+/// reachable, for the same reason as [DiscoverVideoCallAdWatched].
 class DiscoverVideoCallDialogDismissed extends DiscoverVideoCallEvent {
   const DiscoverVideoCallDialogDismissed();
 }
 
-/// End was pressed on the call screen.
+/// End was pressed on the call screen. No longer reachable: the Discover
+/// video-call screen never opens any more (every call is real or busy).
 class DiscoverVideoCallEnded extends DiscoverVideoCallEvent {
   const DiscoverVideoCallEnded();
 }
 
-/// The call screen's timer shows [seconds] (sent to the call log).
+/// The call screen's timer shows [seconds]. No longer reachable, for the
+/// same reason as [DiscoverVideoCallEnded].
 class DiscoverVideoCallDurationShown extends DiscoverVideoCallEvent {
   const DiscoverVideoCallDurationShown(this.seconds);
 
@@ -48,9 +53,9 @@ class DiscoverRealCallFinished extends DiscoverVideoCallEvent {
   const DiscoverRealCallFinished();
 }
 
-/// [profile]'s real (Agora) call went unanswered for 10 s: the fallback
-/// video API decides what shows instead (a video, or "The Host is Busy"),
-/// while the connecting screen stays up until that is known.
+/// [profile]'s real (Agora) call went unanswered for 10 s: shown at once
+/// as "The Host is Busy" (no fallback video), while the pending real call
+/// is cancelled quietly.
 class DiscoverVideoCallFallbackRequested extends DiscoverVideoCallEvent {
   const DiscoverVideoCallFallbackRequested(this.profile);
 
@@ -60,10 +65,9 @@ class DiscoverVideoCallFallbackRequested extends DiscoverVideoCallEvent {
   List<Object?> get props => [profile];
 }
 
-/// "Watch Ad to Continue" on the Continue Call dialog shown after a video
-/// or real call ended before its last index: fetches the waiting partner's
-/// videos again and follows the fresh response (video, real, or none -
-/// never assumed).
+/// "Watch Ad to Continue" on the Continue Call dialog shown after a real
+/// call ended: reconnects the same (already known real) partner directly
+/// through Agora.
 class DiscoverVideoCallContinueRequested extends DiscoverVideoCallEvent {
   const DiscoverVideoCallContinueRequested();
 }
@@ -74,10 +78,3 @@ class DiscoverVideoCallContinueDismissed extends DiscoverVideoCallEvent {
   const DiscoverVideoCallContinueDismissed();
 }
 
-class _DiscoverVideoCallTimedOut extends DiscoverVideoCallEvent {
-  const _DiscoverVideoCallTimedOut();
-}
-
-class _DiscoverVideoCallLogged extends DiscoverVideoCallEvent {
-  const _DiscoverVideoCallLogged();
-}

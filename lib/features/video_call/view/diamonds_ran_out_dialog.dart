@@ -145,11 +145,6 @@ class _DiamondsRanOutDialog extends StatelessWidget {
                         context,
                       ).pop(eligibility == true ? _Choice.spend : _Choice.buy),
                     ),
-                    const SizedBox(height: AppDimensions.md),
-                    _AdOption(
-                      useEligibilityCopy: inEligibilityFlow,
-                      onTap: () => Navigator.of(context).pop(_Choice.watchAd),
-                    ),
                     const SizedBox(height: AppDimensions.xl),
                     _LaterLink(
                       onTap: () => Navigator.of(context).pop(_Choice.close),
@@ -342,81 +337,6 @@ class _BuyOption extends StatelessWidget {
   }
 }
 
-/// White card for the rewarded ad. No ad is shown yet: [onTap] continues
-/// straight to the call.
-class _AdOption extends StatelessWidget {
-  const _AdOption({required this.onTap, this.useEligibilityCopy = false});
-
-  final VoidCallback onTap;
-
-  /// The `check-eligibility` flow's copy ("Watch Reward Ad") instead of
-  /// the original "Watch Ad to Continue".
-  final bool useEligibilityCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(AppDimensions.radiusMd);
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: radius,
-        border: Border.all(color: AppColors.pinkLight.withValues(alpha: 0.6)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.purpleMid.withValues(alpha: 0.06),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const ValueKey('diamonds-ran-out-ad'),
-          borderRadius: radius,
-          onTap: onTap,
-          child: _OptionContent(
-            onDark: false,
-            title: useEligibilityCopy
-                ? AppStrings.eligibilityAd
-                : AppStrings.diamondsRanOutAd,
-            hint: useEligibilityCopy
-                ? AppStrings.eligibilityAdHint
-                : AppStrings.diamondsRanOutAdHint,
-            leading: Container(
-              width: 40,
-              height: 40,
-              decoration: const BoxDecoration(
-                color: AppColors.sayHelloBg,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.play_arrow_rounded,
-                size: 26,
-                color: AppColors.purpleMid,
-              ),
-            ),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppColors.sayHelloBg,
-                borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-              ),
-              child: Text(
-                AppStrings.diamondsRanOutFree,
-                style: AppTypography.captionSmall.copyWith(
-                  color: AppColors.sayHelloText,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 /// "Talk Tomorrow" link that closes the dialog.
 class _LaterLink extends StatelessWidget {

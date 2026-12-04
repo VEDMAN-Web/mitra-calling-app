@@ -94,7 +94,6 @@ Future<void> _launch(WidgetTester tester, SharedPreferences prefs) async {
       apiService: _QuietApi(),
       startupPopups: const StartupPopups(
         showPurchaseDialog: false,
-        incomingCalls: false,
         profileVideo: false,
       ),
     ),

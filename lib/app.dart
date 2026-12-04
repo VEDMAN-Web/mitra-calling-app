@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'core/config/startup_popups.dart';
 import 'core/call/real_call_engine.dart';
 import 'core/media/image_picker_service.dart';
-import 'core/media/ringtone_service.dart';
 import 'core/network/api_service.dart';
 import 'core/network/chat_socket_service.dart';
 import 'core/permissions/permission_service.dart';
@@ -14,7 +13,6 @@ import 'core/network/token_manager.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'data/repositories/auth_repository.dart';
-import 'data/repositories/call_limit_repository.dart';
 import 'data/repositories/chat_repository.dart';
 import 'data/repositories/free_call_repository.dart';
 import 'data/repositories/diamond_repository.dart';
@@ -24,7 +22,6 @@ import 'data/repositories/profile_repository.dart';
 import 'data/repositories/real_call_repository.dart';
 import 'data/repositories/wallet_repository.dart';
 import 'features/home/home_actions.dart';
-import 'features/incoming_call/bloc/incoming_call_bloc.dart';
 import 'features/wallet/bloc/wallet_bloc.dart';
 
 /// Lets the network layer send the user back to Login from anywhere.
@@ -52,7 +49,6 @@ class MitraApp extends StatelessWidget {
     this.apiService,
     this.permissionService,
     this.imagePickerService,
-    this.ringtoneService,
     this.startupPopups = const StartupPopups(),
   });
 
@@ -66,9 +62,6 @@ class MitraApp extends StatelessWidget {
 
   /// Optional override (used by tests).
   final ImagePickerService? imagePickerService;
-
-  /// Optional override (used by tests).
-  final RingtoneService? ringtoneService;
 
   /// Which popups Home opens with (tests can switch them off).
   final StartupPopups startupPopups;
@@ -116,12 +109,6 @@ class MitraApp extends StatelessWidget {
         RepositoryProvider(
           create: (_) => imagePickerService ?? ImagePickerService(),
         ),
-        RepositoryProvider<RingtoneService>(
-          create: (_) => ringtoneService ?? RingtoneService(),
-          dispose: (service) => service.dispose(),
-        ),
-        RepositoryProvider(create: (_) => IncomingCallSession()),
-        RepositoryProvider(create: (_) => CallLimitRepository(prefs: prefs)),
         RepositoryProvider(create: (_) => FreeCallRepository(prefs: prefs)),
         RepositoryProvider.value(value: startupPopups),
         // Home's call flow and loaded chats, for screens opened on top of it.

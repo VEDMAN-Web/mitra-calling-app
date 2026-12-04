@@ -154,6 +154,10 @@ class AppStrings {
   static const String exitAppYes = 'Yes';
   static const String exitAppNo = 'No';
 
+  // Partner Offline dialog (a call is started with isOnline == false).
+  static const String partnerOfflineMessage = 'Partner is currently offline.';
+  static const String partnerOfflineOk = 'OK';
+
   /// Message on Profile Details could not find the chat (network/API).
   static const String chatOpenFailed =
       'Could not open the chat. Please try again.';

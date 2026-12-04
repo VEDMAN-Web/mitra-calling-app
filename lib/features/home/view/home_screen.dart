@@ -6,12 +6,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
-import '../../../core/media/ringtone_service.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/notifications/message_notification_service.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
-import '../../../data/repositories/call_limit_repository.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -24,13 +22,10 @@ import '../../chats/view/chats_screen.dart';
 import '../../discover/bloc/discover_bloc.dart';
 import '../../discover/bloc/discover_video_call_bloc.dart';
 import '../../discover/view/discover_screen.dart';
-import '../../incoming_call/bloc/incoming_call_bloc.dart';
 import '../../message_notification/bloc/message_notification_bloc.dart';
 import '../../message_notification/view/message_notification_banner.dart';
-import '../../incoming_call/view/incoming_call_screen.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../video_call/view/diamonds_ran_out_dialog.dart';
-import '../../video_call/view/video_call_screen.dart';
 import '../../permissions/view/permissions_sheet.dart';
 import '../../profile/bloc/profile_bloc.dart';
 import '../../profile/view/profile_screen.dart';
@@ -47,11 +42,6 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // One call at a time across both call flows: each bloc asks the other
-    // whether a call is on. Both blocs live exactly as long as Home; the
-    // incoming one is provided below the Discover one, so the Discover bloc
-    // reaches it through this variable.
-    IncomingCallBloc? incomingCalls;
     return MultiBlocProvider(
       providers: [
         BlocProvider(create: (_) => HomeBloc()),
@@ -72,7 +62,6 @@ class HomeScreen extends StatelessWidget {
           create: (ctx) => DiscoverVideoCallBloc(
             repository: ctx.read<DiscoverRepository>(),
             freeCall: ctx.read<FreeCallRepository>(),
-            isOtherCallActive: () => incomingCalls?.state.isCallActive ?? false,
           ),
         ),
         // Real (Agora) video calls, started when the videos API says `real`.
@@ -96,32 +85,15 @@ class HomeScreen extends StatelessWidget {
           create: (ctx) => ProfileBloc(repository: ctx.read<ProfileRepository>())
             ..add(const ProfileLoaded()),
         ),
-        BlocProvider(
-          create: (ctx) {
-            final discoverCalls = ctx.read<DiscoverVideoCallBloc>();
-            final bloc = IncomingCallBloc(
-              repository: ctx.read<DiscoverRepository>(),
-              ringtone: ctx.read<RingtoneService>(),
-              session: ctx.read<IncomingCallSession>(),
-              callLimit: ctx.read<CallLimitRepository>(),
-              freeCall: ctx.read<FreeCallRepository>(),
-              isOtherCallActive: () => discoverCalls.state.isCallActive,
-            );
-            incomingCalls = bloc;
-            // Started once the startup popups are closed (see _HomeView).
-            return bloc;
-          },
-        ),
         // Fake "new message" notifications from Exclusive partners (the
         // Discover list already loaded), never while a call is on.
         BlocProvider(
           create: (ctx) {
             final exclusive = ctx.read<DiscoverBloc>();
-            final incoming = ctx.read<IncomingCallBloc>();
             final discoverCalls = ctx.read<DiscoverVideoCallBloc>();
             return MessageNotificationBloc(
               partners: () => exclusive.state.profiles,
-              isCallActive: () => _callOn(incoming.state, discoverCalls.state),
+              isCallActive: () => discoverCalls.state.isCallActive,
               // System notifications in the background (phones only).
               background: !kIsWeb && (Platform.isAndroid || Platform.isIOS)
                   ? MessageNotificationService()
@@ -137,10 +109,6 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-/// A call is ringing, connecting or on screen (incoming or from Discover).
-bool _callOn(IncomingCallState incoming, DiscoverVideoCallState discover) =>
-    incoming.isCallActive || incoming.isPreparing || discover.isCallActive;
-
 class _HomeView extends StatefulWidget {
   const _HomeView();
 
@@ -151,54 +119,17 @@ class _HomeView extends StatefulWidget {
 class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   late final HomeActions _homeActions = context.read<HomeActions>();
 
-  /// The incoming-call screen while one is ringing.
-  Route<void>? _callRoute;
-
   /// The "Diamonds Ran Out" dialog is open (never shown twice at once).
   bool _ranOutDialogOpen = false;
-
-  /// The video-call screen of a call started from a Discover card.
-  Route<void>? _discoverCallRoute;
 
   /// The real (Agora) call screen.
   Route<void>? _realCallRoute;
 
-  /// The Diamond Purchase dialog shown after a call is open (never twice).
-  bool _purchaseAfterCallOpen = false;
-
-  /// An automatic (incoming) video call just ended: once its screen is
-  /// gone, offer diamonds with the existing Diamond Purchase dialog.
-  /// Skipped if another call is on by then or another dialog is open.
-  void _showPurchaseAfterCall() {
-    if (_purchaseAfterCallOpen) return;
-    // After this frame: the call screen has been removed completely.
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted || _purchaseAfterCallOpen || _ranOutDialogOpen) return;
-      if (_callOn(
-        context.read<IncomingCallBloc>().state,
-        context.read<DiscoverVideoCallBloc>().state,
-      )) {
-        return;
-      }
-      _purchaseAfterCallOpen = true;
-      try {
-        await showDiamondPurchaseDialog(context);
-      } finally {
-        _purchaseAfterCallOpen = false;
-      }
-    });
-  }
-
-  /// "The Host is Busy" (the video API found nothing to play), never over
-  /// a call that is ringing or on screen by then.
+  /// "The Host is Busy" (a Discover partner has no real call to connect),
+  /// never over a call that is on screen by then.
   void _showHostBusy(BuildContext context) {
-    final incoming = context.read<IncomingCallBloc>().state;
     final discover = context.read<DiscoverVideoCallBloc>().state;
-    if (incoming.call != null ||
-        incoming.videoCall != null ||
-        discover.videoCall != null) {
-      return;
-    }
+    if (discover.videoCall != null) return;
     showHostBusyDialog(context);
   }
 
@@ -259,40 +190,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
   }
 
-  /// Shows / removes the Discover video-call screen. Each call gets a new
-  /// screen (and video bloc) for the partner that was tapped.
-  void _onDiscoverCallChanged(
-    BuildContext context,
-    DiscoverVideoCallState state,
-  ) {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final old = _discoverCallRoute;
-    if (old != null) {
-      if (old.isActive) navigator.removeRoute(old);
-      _discoverCallRoute = null;
-    }
-    final profile = state.videoCall;
-    if (profile == null) return;
-    final bloc = context.read<DiscoverVideoCallBloc>();
-    final route = PageRouteBuilder<void>(
-      opaque: true,
-      transitionDuration: const Duration(milliseconds: 350),
-      reverseTransitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (_, _, _) => VideoCallScreen(
-        key: ValueKey('discover-call-${profile.id}'),
-        profile: profile,
-        videos: state.videos,
-        duration: state.videoDuration,
-        onEnd: () => bloc.add(const DiscoverVideoCallEnded()),
-        onDurationShown: (s) => bloc.add(DiscoverVideoCallDurationShown(s)),
-      ),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
-    );
-    _discoverCallRoute = route;
-    navigator.push(route);
-  }
-
   /// Shows / removes the real-call screen with the call; when the call is
   /// over Discover calls are allowed again.
   void _onRealCallChanged(BuildContext context, RealCallState state) {
@@ -324,53 +221,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     );
     _realCallRoute = route;
     navigator.push(route);
-  }
-
-  /// Accept after the free call was used: the `check-eligibility` answer
-  /// picks "Spend" or "Buy Diamonds & Continue"; either one, same as
-  /// "Watch Ad", starts the waiting caller's video call.
-  Future<void> _showRanOutDialog(
-    BuildContext context,
-    bool hasEnoughDiamonds,
-  ) async {
-    if (_ranOutDialogOpen) return;
-    _ranOutDialogOpen = true;
-    try {
-      final bloc = context.read<IncomingCallBloc>();
-      await showDiamondsRanOutDialog(
-        context,
-        hasEnoughDiamonds: hasEnoughDiamonds,
-        onSpendDiamonds: () => bloc.add(const IncomingCallDiamondsSpent()),
-        onWatchAd: () => bloc.add(const IncomingCallRewardGranted()),
-        onDismissed: () => bloc.add(const IncomingCallRewardDismissed()),
-      );
-    } finally {
-      _ranOutDialogOpen = false;
-    }
-  }
-
-  /// Accept's `check-eligibility` answer: "Spend" or "Buy Diamonds &
-  /// Continue" (either way, same as "Watch Reward Ad", starts the waiting
-  /// caller's video call); closing it any other way ends the call like a
-  /// declined one, same as the free-call dialog above.
-  Future<void> _showEligibilityDialog(
-    BuildContext context,
-    bool hasEnoughDiamonds,
-  ) async {
-    if (_ranOutDialogOpen) return;
-    _ranOutDialogOpen = true;
-    try {
-      final bloc = context.read<IncomingCallBloc>();
-      await showDiamondsRanOutDialog(
-        context,
-        hasEnoughDiamonds: hasEnoughDiamonds,
-        onSpendDiamonds: () => bloc.add(const IncomingCallDiamondsSpent()),
-        onWatchAd: () => bloc.add(const IncomingCallRewardGranted()),
-        onDismissed: () => bloc.add(const IncomingCallRewardDismissed()),
-      );
-    } finally {
-      _ranOutDialogOpen = false;
-    }
   }
 
   @override
@@ -439,10 +289,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       await showPermissionsSheet(context);
     }
     if (!mounted) return;
-    // Popups closed: start the incoming-call sequence (first call in 7 s).
-    if (context.read<StartupPopups>().incomingCalls) {
-      context.read<IncomingCallBloc>().add(const IncomingCallStarted());
-    }
     if (context.read<StartupPopups>().messageNotifications) {
       context.read<MessageNotificationBloc>().add(
         const MessageNotificationsStarted(),
@@ -470,10 +316,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// Tells the message notifications whether a call is on; a call starting
   /// also removes a message banner that is showing.
   void _onCallActivityChanged(BuildContext context) {
-    final active = _callOn(
-      context.read<IncomingCallBloc>().state,
-      context.read<DiscoverVideoCallBloc>().state,
-    );
+    final active = context.read<DiscoverVideoCallBloc>().state.isCallActive;
     if (active) MessageNotificationBanner.hide();
     context.read<MessageNotificationBloc>().add(
       MessageNotificationsCallChanged(active: active),
@@ -490,12 +333,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     if (partner == null) return;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
-    if (_callOn(
-      context.read<IncomingCallBloc>().state,
-      context.read<DiscoverVideoCallBloc>().state,
-    )) {
-      return;
-    }
+    if (context.read<DiscoverVideoCallBloc>().state.isCallActive) return;
     MessageNotificationBanner.show(
       context,
       partner: partner,
@@ -503,52 +341,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     );
   }
 
-  /// Shows / removes the call screen on top of whatever is open, without
-  /// touching the rest of the navigation stack.
-  void _onCallChanged(BuildContext context, IncomingCallState state) {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final old = _callRoute;
-    if (old != null) {
-      if (old.isActive) navigator.removeRoute(old);
-      _callRoute = null;
-    }
-    // Ringing -> incoming-call screen; accepted -> video call screen (it
-    // replaces the ringing one); neither -> nothing on top.
-    final ringing = state.call;
-    final inCall = state.videoCall;
-    if (ringing == null && inCall == null) return;
-    final bloc = context.read<IncomingCallBloc>();
-    final route = PageRouteBuilder<void>(
-      opaque: true,
-      transitionDuration: const Duration(milliseconds: 350),
-      reverseTransitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (_, _, _) => BlocProvider.value(
-        value: bloc,
-        child: ringing != null
-            ? IncomingCallScreen(profile: ringing)
-            : VideoCallScreen(
-                profile: inCall!,
-                videos: state.videos,
-                videoIndex: state.videoIndex,
-                duration: state.videoDuration,
-              ),
-      ),
-      transitionsBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
-    );
-    _callRoute = route;
-    navigator.push(route);
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _homeActions.detach(this);
-    for (final route in [_callRoute, _discoverCallRoute, _realCallRoute]) {
-      if (route != null && route.isActive) {
-        // Home is going away: do not leave a call screen behind.
-        route.navigator?.removeRoute(route);
-      }
+    final route = _realCallRoute;
+    if (route != null && route.isActive) {
+      // Home is going away: do not leave a call screen behind.
+      route.navigator?.removeRoute(route);
     }
     // Home is going away (e.g. logout): no message banner left behind.
     MessageNotificationBanner.hide();
@@ -581,56 +381,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, _) =>
               context.read<ChatsBloc>().add(const ChatsRefreshed()),
         ),
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) => a.call != b.call || a.videoCall != b.videoCall,
-          listener: _onCallChanged,
-        ),
-        // An Exclusive partner's call 2 ended (End, time up): the Diamond
-        // Purchase dialog always follows it (call 1 ends with no dialog;
-        // call 3 is gated before it starts, by the eligibility check below,
-        // and ends by hiding the profile instead, further down).
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) =>
-              a.videoCall != null && b.videoCall == null && a.videoIndex == 1,
-          listener: (_, _) => _showPurchaseAfterCall(),
-        ),
-        // A call's outcome (declined, missed, ended) was saved: reload the
-        // chat list so its latest activity shows without pull-to-refresh.
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) =>
-              b.callLogNotice != 0 && b.callLogNotice != a.callLogNotice,
-          listener: (context, _) =>
-              context.read<ChatsBloc>().add(const ChatsRefreshed()),
-        ),
-        // Accept refused (daily limit): the ringing screen is gone; explain.
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) =>
-              b.limitNotice != 0 && b.limitNotice != a.limitNotice,
-          listener: (context, _) => showCallLimitDialog(context),
-        ),
-        // Accept refused (free call already used): offer diamonds.
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) =>
-              b.freeCallNotice != 0 && b.freeCallNotice != a.freeCallNotice,
-          listener: (context, state) =>
-              _showRanOutDialog(context, state.hasEnoughDiamonds),
-        ),
-        // Accept's `check-eligibility` answer: Spend/Buy Diamonds or Watch
-        // Reward Ad, same dialog as above.
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) =>
-              b.eligibilityNotice != 0 &&
-              b.eligibilityNotice != a.eligibilityNotice,
-          listener: (context, state) =>
-              _showEligibilityDialog(context, state.hasEnoughDiamonds),
-        ),
-        // Message notifications pause while any call is on.
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) =>
-              (a.isCallActive || a.isPreparing) !=
-              (b.isCallActive || b.isPreparing),
-          listener: (context, _) => _onCallActivityChanged(context),
-        ),
+        // Message notifications pause while a call is on.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) => a.isCallActive != b.isCallActive,
           listener: (context, _) => _onCallActivityChanged(context),
@@ -638,13 +389,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         BlocListener<MessageNotificationBloc, MessageNotificationState>(
           listenWhen: (a, b) => b.notice != 0 && b.notice != a.notice,
           listener: _showMessageNotification,
-        ),
-        // A Discover video call started / ended: incoming calls wait for it.
-        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
-          listenWhen: (a, b) => a.isCallActive != b.isCallActive,
-          listener: (context, state) => context.read<IncomingCallBloc>().add(
-            IncomingCallOtherCallChanged(active: state.isCallActive),
-          ),
         ),
         // The videos API said `real`: start the real (Agora) call.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
@@ -699,11 +443,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             context.read<DiamondBloc>().add(const DiamondBalanceRequested());
           },
         ),
-        // Discover video icon: call screen on / off.
-        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
-          listenWhen: (a, b) => a.videoCall != b.videoCall,
-          listener: _onDiscoverCallChanged,
-        ),
         // Discover video icon after the free video: offer the ad (or, per
         // `check-eligibility`, spend / buy diamonds).
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
@@ -717,22 +456,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listenWhen: (a, b) =>
               b.busyNotice != 0 && b.busyNotice != a.busyNotice,
           listener: (context, _) => _showHostBusy(context),
-        ),
-        // Incoming call accepted, but the caller has no video (or its 3rd
-        // and last call just ended): no call screen, "The Host is Busy"
-        // instead. This bloc only ever rings Exclusive partners, so the UI
-        // also hides this one with a fresh Discover list.
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) =>
-              b.hostBusyNotice != 0 && b.hostBusyNotice != a.hostBusyNotice,
-          listener: (context, _) => _showHostBusy(context),
-        ),
-        BlocListener<IncomingCallBloc, IncomingCallState>(
-          listenWhen: (a, b) =>
-              b.hostBusyNotice != 0 && b.hostBusyNotice != a.hostBusyNotice,
-          listener: (context, _) => context.read<DiscoverBloc>().add(
-            const DiscoverRefreshed(keepLoaded: true),
-          ),
         ),
         // Video icon found no video, or an Exclusive partner's last video
         // just ended: after "The Host is Busy" opens, refresh the Discover

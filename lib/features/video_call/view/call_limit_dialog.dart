@@ -15,13 +15,9 @@ import '../../wallet/bloc/diamond_bloc.dart';
 
 /// "Buy Diamonds" dialog (the Diamond Purchase Dialog). Packs come from
 /// `GET /api/diamonds/packages`; Continue buys the selected pack by its
-/// `packageId`. Shown when Home opens and when the user taps Accept after
-/// using today's video calls.
-Future<void> showDiamondPurchaseDialog(BuildContext context) =>
-    showCallLimitDialog(context);
-
-/// Same dialog, opened for the daily video-call limit.
-Future<void> showCallLimitDialog(BuildContext context) {
+/// `packageId`. Shown when Home opens and after a call, when the Discover
+/// video icon's dialogs offer to buy diamonds.
+Future<void> showDiamondPurchaseDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
     builder: (_) => BlocProvider(

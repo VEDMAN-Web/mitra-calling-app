@@ -22,6 +22,7 @@ import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../discover/view/favorite_toast.dart';
+import '../../discover/view/partner_offline_dialog.dart';
 import '../../home/home_actions.dart';
 import '../../wallet/bloc/wallet_bloc.dart';
 import '../bloc/profile_details_bloc.dart';
@@ -695,7 +696,13 @@ class _BottomActionsState extends State<_BottomActions> {
 
   /// Exactly what the Discover video icon does (free call, "Diamonds Ran
   /// Out", Host is Busy, call screen, call log...).
-  void _call() => context.read<HomeActions>().startCall(profile);
+  void _call() {
+    if (!profile.isOnline) {
+      showPartnerOfflineDialog(context);
+      return;
+    }
+    context.read<HomeActions>().startCall(profile);
+  }
 
   /// Opens Chat Details with this partner's conversation, so its history
   /// loads; a partner without a chat yet opens an empty one.

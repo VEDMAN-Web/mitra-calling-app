@@ -1,16 +1,13 @@
 /// Which popups Home shows when it opens (in this order): the purchase
-/// dialog, then the permissions sheet. Also whether the fake incoming-call
-/// schedule runs while Home is open.
+/// dialog, then the permissions sheet.
 class StartupPopups {
   const StartupPopups({
     this.showPurchaseDialog = true,
-    this.incomingCalls = true,
     this.profileVideo = true,
     this.messageNotifications = true,
   });
 
   final bool showPurchaseDialog;
-  final bool incomingCalls;
 
   /// The fake "new message" notifications every 60 s while Home is open.
   final bool messageNotifications;

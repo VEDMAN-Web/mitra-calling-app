@@ -9,7 +9,6 @@ import 'package:mitra_user_app/app.dart';
 import 'package:mitra_user_app/features/discover/view/discover_profile_card.dart';
 import 'package:mitra_user_app/core/config/startup_popups.dart';
 import 'package:mitra_user_app/core/media/image_picker_service.dart';
-import 'package:mitra_user_app/core/media/ringtone_service.dart';
 import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/core/network/api_response.dart';
 import 'package:mitra_user_app/core/network/api_service.dart';
@@ -473,8 +472,6 @@ Future<_Harness> _openLogin(
   _FakePermissionService? perms,
   _FakeImagePicker? picker,
   bool purchaseDialog = false,
-  bool incomingCalls = false,
-  RingtoneService? ringtone,
   Map<String, Object> prefsValues = const {},
 }) async {
   SharedPreferences.setMockInitialValues(prefsValues);
@@ -488,10 +485,8 @@ Future<_Harness> _openLogin(
       apiService: fakeApi,
       permissionService: permissionService,
       imagePickerService: picker,
-      ringtoneService: ringtone,
       startupPopups: StartupPopups(
         showPurchaseDialog: purchaseDialog,
-        incomingCalls: incomingCalls,
         profileVideo: false,
       ),
     ),
@@ -501,19 +496,6 @@ Future<_Harness> _openLogin(
   expect(find.text('Quick Login'), findsOneWidget);
   expect(find.text('I agree to the Terms & Conditions'), findsOneWidget);
   return _Harness(fakeApi, permissionService, prefs);
-}
-
-class _SilentRingtone extends RingtoneService {
-  int starts = 0;
-
-  @override
-  Future<void> start() async => starts++;
-
-  @override
-  Future<void> stop() async {}
-
-  @override
-  Future<void> dispose() async {}
 }
 
 /// Simulates leaving the app (to Settings) and coming back.
@@ -2515,47 +2497,6 @@ void main() {
       expect(find.text(_agreeTitle), findsNothing);
       expect(find.text('Permissions needed'), findsNothing);
       expect(h.api.calls, 2);
-    },
-  );
-
-  testWidgets(
-    'the call sequence starts 7 s after the permission sheet closes',
-    (tester) async {
-      tester.view.devicePixelRatio = 3;
-      tester.view.physicalSize = const Size(1230, 2520);
-      addTearDown(tester.view.reset);
-      final ringtone = _SilentRingtone();
-      final perms = _FakePermissionService();
-      await _openLogin(
-        tester,
-        incomingCalls: true,
-        ringtone: ringtone,
-        perms: perms,
-      );
-      // The sheet requests by itself; the system dialog stays up.
-      await _agreeAndHoldPermissions(tester, perms);
-
-      // The permission sheet is open: no call, however long it stays open.
-      expect(find.text('Not now'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 20));
-      expect(find.byKey(const ValueKey('incoming-call')), findsNothing);
-
-      // The user answers the system dialog: the sheet closes by itself.
-      perms.hold?.complete();
-      perms.hold = null;
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('Not now'), findsNothing);
-      await tester.pump(const Duration(seconds: 6));
-      expect(find.byKey(const ValueKey('incoming-call')), findsNothing);
-      await tester.pump(const Duration(seconds: 1)); // 7 s after closing
-      await tester.pump(const Duration(milliseconds: 400)); // API + route
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byKey(const ValueKey('incoming-call')), findsOneWidget);
-      expect(ringtone.starts, 1);
-
-      // Leave Home: the sequence's timers stop with it.
-      await tester.pumpWidget(const SizedBox());
     },
   );
 }

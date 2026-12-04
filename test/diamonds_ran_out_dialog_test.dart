@@ -77,8 +77,6 @@ void main() {
     expect(find.byKey(dialog), findsOneWidget);
     expect(find.text('Your Diamonds Ran Out!'), findsOneWidget);
     expect(find.text('Buy Diamonds & Continue'), findsOneWidget);
-    expect(find.text('Watch Ad to Continue'), findsOneWidget);
-    expect(find.text('FREE'), findsOneWidget);
     expect(find.text('Talk Tomorrow'), findsOneWidget);
   });
 
@@ -91,19 +89,6 @@ void main() {
     expect(find.byKey(dialog), findsNothing);
     expect(find.byKey(purchase), findsOneWidget);
     expect(api.paths, ['/api/diamonds/packages']);
-  });
-
-  testWidgets('Watch Ad closes it and continues to the call (no ad yet)', (
-    tester,
-  ) async {
-    final events = <String>[];
-    final api = await open(tester, events: events);
-    await tester.tap(find.byKey(const ValueKey('diamonds-ran-out-ad')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(dialog), findsNothing);
-    expect(find.byKey(purchase), findsNothing);
-    expect(events, ['watchAd']);
-    expect(api.paths, isEmpty);
   });
 
   testWidgets('every other way out reports a dismissal', (tester) async {
@@ -150,9 +135,9 @@ void main() {
   });
 
   group('check-eligibility: hasEnoughDiamonds picks Spend or Buy Diamonds', () {
-    // The title, subtitle, "Watch Reward Ad" and "Talk Tomorrow" are the
-    // same dialog (same widget, same layout) in both cases; only the top
-    // option's copy and the API's result differ.
+    // The title, subtitle and "Talk Tomorrow" are the same dialog (same
+    // widget, same layout) in both cases; only the top option's copy and
+    // the API's result differ.
     void expectSharedCopy() {
       expect(find.byKey(dialog), findsOneWidget);
       expect(find.text('Want to continue the call?'), findsOneWidget);
@@ -163,17 +148,11 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Watch Reward Ad'), findsOneWidget);
-      expect(
-        find.text('Watch an ad & get 1 extra min of call.'),
-        findsOneWidget,
-      );
-      expect(find.text('FREE'), findsOneWidget);
       expect(find.text('Talk Tomorrow'), findsOneWidget);
       expect(find.text('End this call and come back later.'), findsOneWidget);
     }
 
-    testWidgets('hasEnoughDiamonds true: Spend Diamonds + Watch Reward Ad', (
+    testWidgets('hasEnoughDiamonds true: Spend Diamonds', (
       tester,
     ) async {
       final events = <String>[];
@@ -195,7 +174,7 @@ void main() {
     });
 
     testWidgets(
-      'hasEnoughDiamonds false: Purchase (Buy) Diamonds + Watch Reward Ad',
+      'hasEnoughDiamonds false: Purchase (Buy) Diamonds',
       (tester) async {
         final events = <String>[];
         final api = await open(tester, events: events, hasEnoughDiamonds: false);
@@ -226,25 +205,6 @@ void main() {
     );
 
     for (final answer in [true, false]) {
-      testWidgets(
-        'Watch Reward Ad works the same regardless of the answer '
-        '(hasEnoughDiamonds: $answer)',
-        (tester) async {
-          final events = <String>[];
-          final api = await open(
-            tester,
-            events: events,
-            hasEnoughDiamonds: answer,
-          );
-          await tester.tap(find.byKey(const ValueKey('diamonds-ran-out-ad')));
-          await tester.pumpAndSettle();
-          expect(find.byKey(dialog), findsNothing);
-          expect(find.byKey(purchase), findsNothing);
-          expect(events, ['watchAd']);
-          expect(api.paths, isEmpty);
-        },
-      );
-
       testWidgets(
         'Talk Tomorrow and the close button still just dismiss '
         '(hasEnoughDiamonds: $answer)',

@@ -19,42 +19,46 @@ class DiscoverVideoCallState extends Equatable {
     this.hasEnoughDiamonds = false,
   });
 
-  /// [videoCall] is the app's one free first call (no payment dialog
-  /// before or after it).
-
+  /// No longer set: real calls are billed server-side, with no free-call
+  /// perk client-side; kept only so callers that still read it compile.
   final bool isFreeCall;
 
   /// New each time the Discover list should be refreshed (a video-icon tap
-  /// found no video).
+  /// found no real host).
   final int discoverRefreshNotice;
 
-  /// The partner of a real (Agora) call: the videos API said `real`. The
-  /// call itself runs in the real-call bloc; this keeps every other call
-  /// (and the call icons) off meanwhile. Null when none.
+  /// The partner of a real (Agora) call: the tapped profile's `isReal` was
+  /// true. The call itself runs in the real-call bloc; this keeps every
+  /// other call (and the call icons) off meanwhile. Null when none.
   final ProfileModel? realCall;
 
-  /// The partner whose video call is on screen; null when none.
+  /// The partner whose video call is on screen; null when none (no longer
+  /// set: every call is now real or "The Host is Busy", kept only so
+  /// callers that still read it keep compiling).
   final ProfileModel? videoCall;
 
-  /// The partner tapped after the free video was used, waiting for the
-  /// "Diamonds Ran Out" dialog's answer.
+  /// No longer set (the free-call / diamonds dialog before a video call no
+  /// longer exists); kept only so callers that still read it compile.
   final ProfileModel? pendingProfile;
 
-  /// The partner whose videos are being fetched after a tap.
+  /// The partner a tap or a real-call outcome is being resolved for, so
+  /// nothing else may start meanwhile.
   final ProfileModel? checkingProfile;
 
-  /// The videos fetched for [videoCall] / [pendingProfile] on this tap.
+  /// No longer set (there is no more `/videos` fetch); kept only so
+  /// callers that still read it compile.
   final PartnerVideosResponse? videos;
 
-  /// How long [videoCall] lasts before it ends by itself: resolved from
-  /// [videos]'s `index` (0 -> 30 s, 1 and 2 -> 60 s) when the API sent one.
+  /// No longer meaningful (paired with [videoCall], which is no longer
+  /// set); kept only so callers that still read it compile.
   final Duration videoDuration;
 
-  /// New each time the "Diamonds Ran Out" dialog should open.
+  /// No longer incremented: the free-call / diamonds dialog this opened
+  /// (the "Diamonds Ran Out" dialog before a video call) no longer exists.
   final int accessNotice;
 
   /// The partner waiting for the Continue Call dialog's answer, after a
-  /// video or real call ended before its last index; null when none.
+  /// real call ended; null when none.
   final ProfileModel? continuePrompt;
 
   /// New each time the Continue Call dialog should open for
@@ -65,15 +69,16 @@ class DiscoverVideoCallState extends Equatable {
   /// [continueNotice] opens its dialog.
   final bool hasEnoughDiamonds;
 
-  /// New each time "The Host is Busy" dialog should open (no video).
+  /// New each time "The Host is Busy" dialog should open (no real host).
   final int busyNotice;
 
   /// New each time a real (Agora) call that went unanswered must be ended
-  /// quietly (the fallback video, or "The Host is Busy", takes its place:
-  /// no "call ended" message, no Continue Call dialog for it).
+  /// quietly ("The Host is Busy" takes its place: no "call ended" message,
+  /// no Continue Call dialog for it).
   final int cancelRealCallNotice;
 
-  /// New each time a call's outcome was saved by the call-log API.
+  /// No longer incremented (there is no more Discover video call to log);
+  /// kept only so callers that still read it compile.
   final int callLogNotice;
 
   /// A Discover call is being checked, waiting in the "Diamonds Ran Out"

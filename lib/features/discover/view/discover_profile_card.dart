@@ -12,6 +12,7 @@ import '../../../data/models/profile_model.dart';
 import '../bloc/discover_bloc.dart';
 import '../bloc/discover_video_call_bloc.dart';
 import 'discover_card_media.dart';
+import 'partner_offline_dialog.dart';
 
 /// Discover grid card: full-bleed photo / preview video with the name,
 /// online status and a video-call button over a dark bottom fade.
@@ -198,9 +199,15 @@ class _CallBadge extends StatelessWidget {
     return GestureDetector(
       key: ValueKey('video-call-${profile.id}'),
       behavior: HitTestBehavior.opaque,
-      onTap: () => context.read<DiscoverVideoCallBloc>().add(
-        DiscoverVideoCallRequested(profile),
-      ),
+      onTap: () {
+        if (!profile.isOnline) {
+          showPartnerOfflineDialog(context);
+          return;
+        }
+        context.read<DiscoverVideoCallBloc>().add(
+          DiscoverVideoCallRequested(profile),
+        );
+      },
       child: _badge(),
     );
   }

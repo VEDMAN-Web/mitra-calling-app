@@ -104,6 +104,7 @@ class _Permissions extends PermissionService {
 }
 
 const _partner = ProfileModel(id: 'p1', name: 'Meera');
+const _realPartner = ProfileModel(id: 'p1', name: 'Meera', isReal: true);
 const _myId = '6b0e9809f4645b4a7d3ae166';
 
 Future<void> _settle() async {
@@ -113,16 +114,6 @@ Future<void> _settle() async {
 }
 
 class _FakeDiscover extends Fake implements DiscoverRepository {
-  _FakeDiscover(this.response);
-  final PartnerVideosResponse response;
-  final List<String> videoRequests = [];
-
-  @override
-  Future<PartnerVideosResponse> getPartnerVideos(String partnerId) async {
-    videoRequests.add(partnerId);
-    return response;
-  }
-
   /// check-eligibility requests sent (partner ids), and how they answer.
   final List<String> eligibilityRequests = [];
   bool hasEnoughDiamonds = true;
@@ -133,18 +124,6 @@ class _FakeDiscover extends Fake implements DiscoverRepository {
   ) async {
     eligibilityRequests.add(partnerId);
     return CallEligibilityResponse(hasEnoughDiamonds: hasEnoughDiamonds);
-  }
-
-  /// What the fallback endpoint (no answer within 10 s) answers.
-  PartnerVideosResponse? fallbackResponse;
-  final List<String> fallbackRequests = [];
-
-  @override
-  Future<PartnerVideosResponse> getPartnerVideosFallback(
-    String partnerId,
-  ) async {
-    fallbackRequests.add(partnerId);
-    return fallbackResponse ?? response;
   }
 }
 
@@ -203,10 +182,7 @@ void main() {
   });
 
   group('Discover call tap', () {
-    Future<DiscoverVideoCallBloc> bloc(
-      PartnerVideosResponse response,
-      _FakeDiscover repo,
-    ) async {
+    Future<DiscoverVideoCallBloc> bloc(_FakeDiscover repo) async {
       SharedPreferences.setMockInitialValues({'free_call_used': true});
       return DiscoverVideoCallBloc(
         repository: repo,
@@ -216,112 +192,67 @@ void main() {
       );
     }
 
-    test('real: sets realCall; no video call, no dialogs', () async {
-      final repo = _FakeDiscover(
-        const PartnerVideosResponse(id: 'p1', flag: 'real'),
-      );
-      repo.hasEnoughDiamonds = false;
-      final b = await bloc(repo.response, repo);
-      b.add(const DiscoverVideoCallRequested(_partner));
-      await _settle();
-      expect(b.state.realCall, _partner);
-      expect(b.state.videoCall, isNull);
-      expect(b.state.accessNotice, 0);
-      expect(b.state.busyNotice, 0);
-      expect(b.state.isCallActive, isTrue);
-      expect(repo.videoRequests, ['p1'], reason: 'one API call');
-      // A second tap meanwhile starts nothing.
-      b.add(const DiscoverVideoCallRequested(_partner));
-      await _settle();
-      expect(repo.videoRequests, ['p1']);
-      // The real call ended: check-eligibility is asked for the partner,
-      // and the Continue Call dialog offers to carry on with the answer
-      // (still "active": nothing else may start).
-      b.add(const DiscoverRealCallFinished());
-      await _settle();
-      expect(repo.eligibilityRequests, ['p1']);
-      expect(b.state.realCall, isNull);
-      expect(b.state.continuePrompt, _partner);
-      expect(b.state.continueNotice, isNot(0));
-      expect(b.state.hasEnoughDiamonds, isFalse);
-      expect(b.state.isCallActive, isTrue);
-      // Closing that dialog without the ad: nothing more happens.
-      b.add(const DiscoverVideoCallContinueDismissed());
-      await _settle();
-      expect(b.state.continuePrompt, isNull);
-      expect(b.state.isCallActive, isFalse);
-      await b.close();
-    });
+    test(
+      'real partner (isReal): sets realCall at once, no request, no '
+      'dialogs',
+      () async {
+        final repo = _FakeDiscover();
+        repo.hasEnoughDiamonds = false;
+        final b = await bloc(repo);
+        b.add(const DiscoverVideoCallRequested(_realPartner));
+        await _settle();
+        expect(b.state.realCall, _realPartner);
+        expect(b.state.videoCall, isNull);
+        expect(b.state.accessNotice, 0);
+        expect(b.state.busyNotice, 0);
+        expect(b.state.isCallActive, isTrue);
+        // A second tap meanwhile starts nothing.
+        b.add(const DiscoverVideoCallRequested(_realPartner));
+        await _settle();
+        expect(b.state.realCall, _realPartner);
+        // The real call ended: check-eligibility is asked for the partner,
+        // and the Continue Call dialog offers to carry on with the answer
+        // (still "active": nothing else may start).
+        b.add(const DiscoverRealCallFinished());
+        await _settle();
+        expect(repo.eligibilityRequests, ['p1']);
+        expect(b.state.realCall, isNull);
+        expect(b.state.continuePrompt, _realPartner);
+        expect(b.state.continueNotice, isNot(0));
+        expect(b.state.hasEnoughDiamonds, isFalse);
+        expect(b.state.isCallActive, isTrue);
+        // Closing that dialog without the ad: nothing more happens.
+        b.add(const DiscoverVideoCallContinueDismissed());
+        await _settle();
+        expect(b.state.continuePrompt, isNull);
+        expect(b.state.isCallActive, isFalse);
+        await b.close();
+      },
+    );
 
     test(
-      'real call ended, Watch Ad to Continue: the videos API is asked '
-      'again and the fresh response is followed (still real here)',
+      'real call ended, Watch Ad to Continue: reconnects the same partner '
+      'directly through Agora, no request',
       () async {
-        final repo = _FakeDiscover(
-          const PartnerVideosResponse(id: 'p1', flag: 'real'),
-        );
+        final repo = _FakeDiscover();
         repo.hasEnoughDiamonds = true;
-        final b = await bloc(repo.response, repo);
-        b.add(const DiscoverVideoCallRequested(_partner));
+        final b = await bloc(repo);
+        b.add(const DiscoverVideoCallRequested(_realPartner));
         await _settle();
         b.add(const DiscoverRealCallFinished());
         await _settle();
         expect(b.state.hasEnoughDiamonds, isTrue);
         b.add(const DiscoverVideoCallContinueRequested());
         await _settle();
-        expect(repo.videoRequests, ['p1', 'p1'], reason: 'fetched again');
-        expect(b.state.realCall, _partner);
+        expect(b.state.realCall, _realPartner);
         expect(b.state.continuePrompt, isNull);
         await b.close();
       },
     );
 
-    test(
-      'video with a URL: the existing video flow (diamonds dialog)',
-      () async {
-        final repo = _FakeDiscover(
-          const PartnerVideosResponse(
-            id: 'p1',
-            flag: 'video',
-            video: 'https://cdn.test/a.mp4',
-          ),
-        );
-        final b = await bloc(repo.response, repo);
-        b.add(const DiscoverVideoCallRequested(_partner));
-        await _settle();
-        expect(b.state.realCall, isNull);
-        expect(b.state.pendingProfile, _partner);
-        expect(b.state.accessNotice, 1);
-        await b.close();
-      },
-    );
-
-    test('offline partner (flag video + URL): the existing video flow is '
-        'unchanged, no real call', () async {
-      final repo = _FakeDiscover(
-        const PartnerVideosResponse(
-          id: 'p1',
-          flag: 'video',
-          video: 'https://cdn.test/a.mp4',
-        ),
-      );
-      final b = await bloc(repo.response, repo);
-      b.add(
-        const DiscoverVideoCallRequested(
-          ProfileModel(id: 'p1', name: 'Meera', isOnline: false),
-        ),
-      );
-      await _settle();
-      expect(b.state.realCall, isNull);
-      expect(b.state.pendingProfile?.id, 'p1');
-      await b.close();
-    });
-
-    test('video without a URL: Host Busy, no real call', () async {
-      final repo = _FakeDiscover(
-        const PartnerVideosResponse(id: 'p1', flag: 'video'),
-      );
-      final b = await bloc(repo.response, repo);
+    test('not a real partner: "The Host is Busy" at once, no real call', () async {
+      final repo = _FakeDiscover();
+      final b = await bloc(repo);
       b.add(const DiscoverVideoCallRequested(_partner));
       await _settle();
       expect(b.state.realCall, isNull);
@@ -734,60 +665,23 @@ void main() {
     }
 
     test(
-      'fallback finds a video: it plays (index-wise duration), the real '
-      'call is cancelled quietly, and later ending it does not open the '
-      'Continue Call dialog a second time for the fallback itself',
+      'no answer: "The Host is Busy" at once (no fallback video), the '
+      'real call is cancelled quietly, and ending it does not open the '
+      'Continue Call dialog a second time',
       () async {
-        final repo = _FakeDiscover(
-          const PartnerVideosResponse(id: 'p1', flag: 'real'),
-        );
+        final repo = _FakeDiscover();
         final b = await bloc(repo);
-        b.add(const DiscoverVideoCallRequested(_partner));
+        b.add(const DiscoverVideoCallRequested(_realPartner));
         await _settle();
-        expect(b.state.realCall, _partner);
-        repo.fallbackResponse = const PartnerVideosResponse(
-          id: 'p1',
-          flag: 'video',
-          video: 'https://cdn.test/fallback.mp4',
-          index: 1,
-        );
-        b.add(const DiscoverVideoCallFallbackRequested(_partner));
-        await _settle();
-        expect(repo.fallbackRequests, ['p1']);
-        expect(b.state.realCall, isNull);
-        expect(b.state.videoCall, _partner);
-        expect(b.state.videoDuration, const Duration(seconds: 60));
-        expect(b.state.cancelRealCallNotice, isNot(0));
-        // Home would dispatch this once the real-call bloc confirms: no
-        // Continue Call dialog opens for the cancelled real call.
-        b.add(const DiscoverRealCallFinished());
-        await _settle();
-        expect(b.state.continuePrompt, isNull);
-        expect(b.state.videoCall, _partner, reason: 'the video keeps playing');
-        await b.close();
-      },
-    );
-
-    test(
-      'fallback finds nothing: "The Host is Busy", real call cancelled '
-      'quietly, no Continue Call dialog',
-      () async {
-        final repo = _FakeDiscover(
-          const PartnerVideosResponse(id: 'p1', flag: 'real'),
-        );
-        final b = await bloc(repo);
-        b.add(const DiscoverVideoCallRequested(_partner));
-        await _settle();
-        repo.fallbackResponse = const PartnerVideosResponse(
-          id: 'p1',
-          flag: 'video',
-        );
-        b.add(const DiscoverVideoCallFallbackRequested(_partner));
+        expect(b.state.realCall, _realPartner);
+        b.add(const DiscoverVideoCallFallbackRequested(_realPartner));
         await _settle();
         expect(b.state.realCall, isNull);
         expect(b.state.videoCall, isNull);
         expect(b.state.busyNotice, 1);
         expect(b.state.cancelRealCallNotice, isNot(0));
+        // Home would dispatch this once the real-call bloc confirms: no
+        // Continue Call dialog opens for the cancelled real call.
         b.add(const DiscoverRealCallFinished());
         await _settle();
         expect(b.state.continuePrompt, isNull);
