@@ -331,9 +331,24 @@ void main() {
       engine.push(const RealCallJoined());
       await _settle();
       expect(bloc.state.status, RealCallStatus.active);
+      // Agora confirmed the join: call:joined is emitted for this call.
+      expect(transport.emits.last.$1, 'call:joined');
+      expect(transport.emits.last.$2, {'callId': 'call1'});
+      transport.acks.last({'ok': true});
+      await _settle();
+
       engine.push(const RealCallRemoteJoined(42));
       await _settle();
       expect(bloc.state.remoteUid, 42);
+
+      // The server bills a minute: the live balance lands in the state.
+      transport.server('call:diamonds_deducted', {
+        'callId': 'call1',
+        'diamondsCharged': 10,
+        'diamondBalance': 90,
+      });
+      await _settle();
+      expect(bloc.state.diamondBalance, 90);
 
       bloc.add(const RealCallMuteToggled());
       bloc.add(const RealCallCameraFlipped());
@@ -352,8 +367,29 @@ void main() {
       expect(bloc.state.profile, isNull);
       expect(bloc.state.endNotice, 1);
       expect(bloc.state.endMessage, startsWith('Call ended'));
+      // The next call starts with no balance carried over from the last one.
+      expect(bloc.state.diamondBalance, isNull);
       expect(engine.log.last, 'leave');
     });
+
+    test(
+      'call:joined ack error is swallowed (logged, not surfaced)',
+      () async {
+        await startAndRing();
+        transport.server('call:accepted', {
+          'callId': 'call1',
+          'channel': 'call1',
+        });
+        await _settle();
+        engine.push(const RealCallJoined());
+        await _settle();
+        expect(transport.emits.last.$1, 'call:joined');
+        transport.acks.last({'error': 'Call is not ongoing'});
+        await _settle();
+        // The call stays active: a call:joined failure never ends the call.
+        expect(bloc.state.status, RealCallStatus.active);
+      },
+    );
 
     test('declined: ringing screen closes with a message, no Agora', () async {
       await startAndRing();

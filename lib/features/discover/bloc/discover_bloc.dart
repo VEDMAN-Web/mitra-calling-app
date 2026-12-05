@@ -27,6 +27,7 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
     on<FavoriteToggled>(_onFavoriteToggled);
     on<FavoriteSynced>(_onFavoriteSynced);
     on<DiscoverPartnerStatusChanged>(_onPartnerStatusChanged);
+    on<DiscoverPartnerBlocked>(_onPartnerBlocked);
     // Live availability (`partner:status_changed`) on top of the API's
     // `isOnline`; a fresh list from the API replaces it. Nothing is replayed
     // after a reconnect, so the first batch is read again then.
@@ -59,6 +60,24 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
         profiles: [
           for (final p in state.profiles)
             p.id == event.partnerId ? p.copyWith(isOnline: event.isOnline) : p,
+        ],
+      ),
+    );
+  }
+
+  /// Drops the blocked partner from whatever is on screen right now, no
+  /// matter which batch they are in; not in the list (not loaded, or
+  /// already removed): nothing to do.
+  void _onPartnerBlocked(
+    DiscoverPartnerBlocked event,
+    Emitter<DiscoverState> emit,
+  ) {
+    if (state.profiles.every((p) => p.id != event.partnerId)) return;
+    emit(
+      state.copyWith(
+        profiles: [
+          for (final p in state.profiles)
+            if (p.id != event.partnerId) p,
         ],
       ),
     );

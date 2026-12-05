@@ -301,6 +301,20 @@ void main() {
       await sub.cancel();
     });
 
+    test(
+      'emitJoined sends call:joined and resolves even on an error ack '
+      '(logged, never thrown)',
+      () async {
+        service.connect();
+        socket().serverEmit('connect');
+        final future = service.emitJoined('call1');
+        expect(socket().emits.single.$1, 'call:joined');
+        expect(socket().emits.single.$2, {'callId': 'call1'});
+        socket().acks.single({'error': 'Call is not ongoing'});
+        await expectLater(future, completes);
+      },
+    );
+
     test('disconnect closes the socket', () {
       service.connect();
       socket().serverEmit('connect');

@@ -105,7 +105,7 @@ void main() {
     // Real values from the response.
     expect(find.text('600'), findsOneWidget);
     expect(find.text('8,820'), findsOneWidget);
-    expect(find.text('Free'), findsNWidgets(4));
+    expect(find.text('Get Free'), findsNWidgets(4));
     expect(find.text('Diamonds'), findsNothing);
     // Discount pack: badge and struck-through old price.
     expect(find.text('60% Off'), findsOneWidget);

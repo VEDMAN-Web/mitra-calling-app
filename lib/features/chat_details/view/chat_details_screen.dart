@@ -20,6 +20,7 @@ import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/chat_details_bloc.dart';
 import '../bloc/chat_partner_status_bloc.dart';
@@ -231,6 +232,18 @@ class _Header extends StatelessWidget {
                   builder: (context, state) => CoinChip(
                     key: const ValueKey('chat-diamonds'),
                     coins: state.balance,
+                  ),
+                ),
+                const SizedBox(width: AppDimensions.sm),
+                // Same Report / Block sheet as Profile Details, for this
+                // conversation's partner.
+                _RoundButton(
+                  key: const ValueKey('chat-more'),
+                  icon: Icons.more_vert_rounded,
+                  onTap: () => showPartnerSafetySheet(
+                    context,
+                    partnerId: chat.partnerId,
+                    partnerName: chat.name,
                   ),
                 ),
               ],
@@ -781,36 +794,7 @@ class _CallRatePill extends StatelessWidget {
     return PressableScale(
       key: const ValueKey('chat-call-rate'),
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [AppColors.purpleBright, AppColors.pinkDeep],
-          ),
-          borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.purpleBright.withValues(alpha: 0.35),
-              blurRadius: 14,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.asset(AppImages.diamondIcon, width: 20, height: 20),
-            const SizedBox(width: 8),
-            Text(
-              AppStrings.chatCallRate,
-              style: AppTypography.bodyBold.copyWith(
-                color: Colors.white,
-                fontSize: 17,
-              ),
-            ),
-          ],
-        ),
-      ),
+      child: Container(),
     );
   }
 }

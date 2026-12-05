@@ -15,6 +15,7 @@ class RealCallState extends Equatable {
     this.endNotice = 0,
     this.endMessage,
     this.noAnswerNotice = 0,
+    this.diamondBalance,
   });
 
   final RealCallStatus status;
@@ -38,6 +39,10 @@ class RealCallState extends Equatable {
   /// screen stays up while the video API is asked for a fallback video.
   final int noAnswerNotice;
 
+  /// The balance from the latest `call:diamonds_deducted` this call (null
+  /// until the first minute is billed). Reset to null once the call ends.
+  final int? diamondBalance;
+
   bool get isCallActive => status != RealCallStatus.idle;
 
   RealCallState copyWith({
@@ -48,6 +53,7 @@ class RealCallState extends Equatable {
     int? seconds,
     bool? isMuted,
     int? noAnswerNotice,
+    int? diamondBalance,
   }) => RealCallState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
@@ -57,6 +63,7 @@ class RealCallState extends Equatable {
     endNotice: endNotice,
     endMessage: endMessage,
     noAnswerNotice: noAnswerNotice ?? this.noAnswerNotice,
+    diamondBalance: diamondBalance ?? this.diamondBalance,
   );
 
   @override
@@ -69,5 +76,6 @@ class RealCallState extends Equatable {
     endNotice,
     endMessage,
     noAnswerNotice,
+    diamondBalance,
   ];
 }

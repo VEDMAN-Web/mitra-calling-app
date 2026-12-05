@@ -19,10 +19,12 @@ part 'real_call_state.dart';
 /// documented socket events and an Agora channel:
 ///
 /// `call:start {partnerId}` → ack `{call, channel, token}` → ringing →
-/// `call:accepted` → join the channel with that token → in call →
-/// `call:ended` (or End, or [realCallDuration] (60 s) passing: both send
-/// `call:end {callId}`). `call:declined` and `call:missed` close the
-/// ringing screen.
+/// `call:accepted` → join the channel with that token → `call:joined
+/// {callId}` once Agora confirms the join (per-minute billing on the
+/// server waits for this from both sides) → in call, with `diamondBalance`
+/// updated live from `call:diamonds_deducted` → `call:ended` (or End, or
+/// [realCallDuration] (60 s) passing: both send `call:end {callId}`).
+/// `call:declined` and `call:missed` close the ringing screen.
 ///
 /// The call log is written by the server for these calls, so nothing is
 /// posted to the call-log API.
@@ -220,6 +222,17 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
             seconds is num ? seconds.toInt() : state.seconds,
           ),
         );
+      case 'call:diamonds_deducted':
+        final balance = e.event.data['diamondBalance'];
+        if (balance is num) {
+          ChatLog.log(
+            ChatLog.agora,
+            'call:diamonds_deducted callId=$id '
+            'diamondsCharged=${e.event.data['diamondsCharged']} '
+            'diamondBalance=$balance',
+          );
+          emit(state.copyWith(diamondBalance: balance.toInt()));
+        }
     }
   }
 
@@ -229,6 +242,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       case RealCallJoined():
         ChatLog.log(ChatLog.agora, 'engine event: local user joined channel');
         if (state.status != RealCallStatus.connecting) return;
+        final id = _callId;
+        if (id != null) unawaited(_repository.emitJoined(id));
         emit(state.copyWith(status: RealCallStatus.active));
         _ticker?.cancel();
         _ticker = Timer.periodic(const Duration(seconds: 1), (_) {

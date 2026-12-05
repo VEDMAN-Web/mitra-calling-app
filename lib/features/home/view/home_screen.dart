@@ -6,10 +6,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/notifications/message_notification_service.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
+import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -24,6 +26,7 @@ import '../../discover/bloc/discover_video_call_bloc.dart';
 import '../../discover/view/discover_screen.dart';
 import '../../message_notification/bloc/message_notification_bloc.dart';
 import '../../message_notification/view/message_notification_banner.dart';
+import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../video_call/view/diamonds_ran_out_dialog.dart';
 import '../../permissions/view/permissions_sheet.dart';
@@ -124,6 +127,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   /// The real (Agora) call screen.
   Route<void>? _realCallRoute;
+
+  /// Who the last real call was with, read by the "Call ended" SnackBar's
+  /// Report/Block action; set from the state just before it ends.
+  ProfileModel? _lastCallPartner;
+
+  /// Bumped each time the "Call ended" SnackBar is (re)shown, so its forced
+  /// dismiss below never closes a later one shown within the same 3 s.
+  int _callEndedSnackbarToken = 0;
 
   /// "The Host is Busy" (a Discover partner has no real call to connect),
   /// never over a call that is on screen by then.
@@ -231,6 +242,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     // call flow as the Discover video icon, and the chats already loaded.
     final discoverCalls = context.read<DiscoverVideoCallBloc>();
     final chats = context.read<ChatsBloc>();
+    final discover = context.read<DiscoverBloc>();
     _homeActions.attach(
       this,
       startCall: (partner) {
@@ -239,6 +251,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         }
       },
       loadedChats: () => chats.state.chats,
+      partnerBlocked: (partnerId) {
+        if (discover.isClosed) return;
+        discover.add(DiscoverPartnerBlocked(partnerId));
+        discover.add(const DiscoverRefreshed(keepLoaded: true));
+      },
     );
     // Real-time chat for as long as the user is logged in (Home is open).
     _chatSocket = context.read<ChatSocketService>()..connect();
@@ -427,19 +444,58 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             const RealCallCancelSilently(),
           ),
         ),
+        // Real call, billed minute by minute: push the new balance from
+        // `call:diamonds_deducted` straight into the shared DiamondBloc, so
+        // the Coins tab and the Discover header chip update live, with no
+        // REST call.
+        BlocListener<RealCallBloc, RealCallState>(
+          listenWhen: (a, b) =>
+              b.diamondBalance != null && b.diamondBalance != a.diamondBalance,
+          listener: (context, state) => context.read<DiamondBloc>().add(
+            DiamondBalanceUpdated(state.diamondBalance!),
+          ),
+        ),
         // Real call over (declined, no answer, ended, failed): say how, and
         // refresh the diamond balance (the server billed the call).
         BlocListener<RealCallBloc, RealCallState>(
-          listenWhen: (a, b) => b.endNotice != a.endNotice,
+          listenWhen: (a, b) {
+            final changed = b.endNotice != a.endNotice;
+            if (changed) _lastCallPartner = a.profile;
+            return changed;
+          },
           listener: (context, state) {
-            ScaffoldMessenger.of(context)
+            final partner = _lastCallPartner;
+            final messenger = ScaffoldMessenger.of(context);
+            messenger
               ..hideCurrentSnackBar()
               ..showSnackBar(
                 SnackBar(
                   content: Text(state.endMessage ?? ''),
                   behavior: SnackBarBehavior.floating,
+                  // The Report/Block action shows for 3 s, then hides itself.
+                  duration: const Duration(seconds: 3),
+                  action: partner == null
+                      ? null
+                      : SnackBarAction(
+                          label: AppStrings.reportOrBlockAction,
+                          onPressed: () => showPartnerSafetySheet(
+                            context,
+                            partnerId: partner.id,
+                            partnerName: partner.name,
+                          ),
+                        ),
                 ),
               );
+            // Belt and suspenders: some platforms (e.g. a screen reader
+            // enabled) pause the SnackBar's own dismiss timer, which would
+            // otherwise leave it on screen indefinitely. Force it closed at
+            // 3 s, unless a later "call ended" SnackBar has replaced it.
+            final token = ++_callEndedSnackbarToken;
+            Future.delayed(const Duration(seconds: 3), () {
+              if (token == _callEndedSnackbarToken) {
+                messenger.hideCurrentSnackBar();
+              }
+            });
             context.read<DiamondBloc>().add(const DiamondBalanceRequested());
           },
         ),

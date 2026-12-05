@@ -88,6 +88,7 @@ void main() {
             partnerId: 'p1',
           ),
         ],
+        partnerBlocked: (_) {},
       );
       expect(actions.startCall(partner), isTrue);
       expect(calls, [partner]);
@@ -98,13 +99,45 @@ void main() {
       final actions = HomeActions();
       final oldHome = Object();
       final newHome = Object();
-      actions.attach(oldHome, startCall: (_) {}, loadedChats: () => const []);
-      actions.attach(newHome, startCall: (_) {}, loadedChats: () => const []);
+      actions.attach(
+        oldHome,
+        startCall: (_) {},
+        loadedChats: () => const [],
+        partnerBlocked: (_) {},
+      );
+      actions.attach(
+        newHome,
+        startCall: (_) {},
+        loadedChats: () => const [],
+        partnerBlocked: (_) {},
+      );
       actions.detach(oldHome);
       expect(actions.startCall(partner), isTrue);
       actions.detach(newHome);
       expect(actions.startCall(partner), isFalse);
     });
+
+    test(
+      'partnerBlocked runs Home\'s partner-blocked handling; nothing when '
+      'Home is not open',
+      () {
+        final actions = HomeActions();
+        actions.partnerBlocked('p1'); // no Home yet: does nothing, no throw
+        final blocked = <String>[];
+        final home = Object();
+        actions.attach(
+          home,
+          startCall: (_) {},
+          loadedChats: () => const [],
+          partnerBlocked: blocked.add,
+        );
+        actions.partnerBlocked('p1');
+        expect(blocked, ['p1']);
+        actions.detach(home);
+        actions.partnerBlocked('p1');
+        expect(blocked, ['p1'], reason: 'Home closed: no more calls through it');
+      },
+    );
   });
 
   group('findChatWithPartner', () {

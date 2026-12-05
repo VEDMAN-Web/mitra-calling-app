@@ -68,4 +68,14 @@ class ApiEndpoints {
   /// POST `{partnerId}`: whether the user has enough diamonds for a call
   /// with that partner (`{hasEnoughDiamonds}`).
   static const String checkCallEligibility = '/api/calls/check-eligibility';
+
+  /// POST `{partnerId, reason, note?}`: reports a partner for admin review.
+  /// `201 {report}`; `409` when this user already has an open report
+  /// against that partner.
+  static const String userReports = '/api/users/reports';
+
+  /// POST, no body: blocks that partner (idempotent). `200
+  /// {partnerId, blocked}`.
+  static String blockPartner(String partnerId) =>
+      '/api/users/blocks/${Uri.encodeComponent(partnerId)}';
 }

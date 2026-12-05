@@ -61,3 +61,15 @@ class FavoriteSynced extends DiscoverEvent {
   @override
   List<Object?> get props => [profileId, isFavorited];
 }
+
+/// The user just blocked this partner (elsewhere, e.g. Profile Details or
+/// the call-ended Report/Block option): drops them from the list at once,
+/// wherever they are in it, ahead of the [DiscoverRefreshed] that follows.
+class DiscoverPartnerBlocked extends DiscoverEvent {
+  const DiscoverPartnerBlocked(this.partnerId);
+
+  final String partnerId;
+
+  @override
+  List<Object?> get props => [partnerId];
+}

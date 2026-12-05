@@ -156,7 +156,8 @@ class ChatSocketService {
   /// connection; screens listen to this stream, never to the socket).
   Stream<PartnerStatusChange> get partnerStatus => _partnerStatus.stream;
 
-  /// `call:accepted`, `call:declined`, `call:missed`, `call:ended`.
+  /// `call:accepted`, `call:declined`, `call:missed`, `call:ended`,
+  /// `call:diamonds_deducted`.
   Stream<CallSocketEvent> get callEvents => _callEvents.stream;
 
   Stream<ChatSocketStatus> get statusChanges => _statuses.stream;
@@ -219,6 +220,7 @@ class ChatSocketService {
     'call:declined',
     'call:missed',
     'call:ended',
+    'call:diamonds_deducted',
   ];
 
   /// `call:start {partnerId}`: rings the partner. Ack
@@ -247,6 +249,19 @@ class ChatSocketService {
     final res = await _request('call:end', {'callId': callId});
     final balance = res['diamondBalance'];
     return balance is num ? balance.toInt() : null;
+  }
+
+  /// `call:joined {callId}`: tells the server this device's Agora join
+  /// succeeded (sent once, right after `onJoinChannelSuccess`). Per-minute
+  /// billing never starts until both sides send this. Any ack error is
+  /// logged, not thrown: a missed `call:joined` is the server's problem to
+  /// surface (no billing happens), not one the call screen need show.
+  Future<void> emitJoined(String callId) async {
+    try {
+      await _request('call:joined', {'callId': callId});
+    } catch (e, stack) {
+      ChatLog.failure('call:joined failed', e, stack);
+    }
   }
 
   /// Emits [event] with an ack: the ack map, or [ApiException] on `{error}`,

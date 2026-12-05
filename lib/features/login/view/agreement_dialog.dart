@@ -78,21 +78,7 @@ class _AgreementDialog extends StatelessWidget {
               borderRadius: 14,
               onPressed: () => Navigator.of(context).pop(true),
             ),
-            const SizedBox(height: AppDimensions.lg),
-            Text.rich(
-              TextSpan(
-                style: AppTypography.caption.copyWith(
-                  fontSize: 13,
-                  color: _lightLink,
-                ),
-                children: const [
-                  TextSpan(text: AppStrings.userAgreement, style: link),
-                  TextSpan(text: ' ${AppStrings.and} '),
-                  TextSpan(text: AppStrings.privacyPolicy, style: link),
-                ],
-              ),
-              textAlign: TextAlign.center,
-            ),
+            const SizedBox(height: AppDimensions.lg)
           ],
         ),
       ),

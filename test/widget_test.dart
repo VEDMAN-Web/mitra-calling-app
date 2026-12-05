@@ -608,7 +608,7 @@ void main() {
       ); // dialog + Coins tab
       expect(h.api.packageCalls, 0); // old coins API not used
       expect(find.text('8,820'), findsOneWidget);
-      expect(find.text('Free'), findsNWidgets(3));
+      expect(find.text('Get Free'), findsNWidgets(3));
       expect(find.text('60% Off'), findsOneWidget);
 
       // Close it: the permissions sheet follows, never overlapping, and
@@ -1542,7 +1542,7 @@ void main() {
         expect(find.text('8,820'), findsOneWidget);
         expect(find.text('1,200'), findsOneWidget);
         expect(find.text('500'), findsOneWidget);
-        expect(find.text('Free'), findsNWidgets(3));
+        expect(find.text('Get Free'), findsNWidgets(3));
         expect(find.text('₹250'), findsOneWidget);
         expect(find.text('60% Off'), findsOneWidget);
         // Worked out from originalPrice when the API sends no percent.
@@ -2188,13 +2188,19 @@ void main() {
         expect(find.text('Message'), findsOneWidget);
         expect(find.text('Call Me'), findsOneWidget);
 
-        // Back and heart buttons sit at the top of the photo, not mid-photo.
+        // Back, heart and more buttons sit at the top of the photo, not
+        // mid-photo; heart sits left of the more button, both on the right.
         final back = tester.getCenter(find.byIcon(Icons.arrow_back_rounded));
         final heart = tester.getCenter(detailsHeart);
+        final more = tester.getCenter(
+          find.byKey(const ValueKey('details-more')),
+        );
         expect(back.dy, lessThan(100));
         expect(heart.dy, lessThan(100));
+        expect(more.dy, lessThan(100));
         expect(back.dx, lessThan(80));
-        expect(heart.dx, greaterThan(330));
+        expect(heart.dx, greaterThan(300));
+        expect(more.dx, greaterThan(heart.dx));
         // Name and status sit under the photo, on one row.
         final carouselBox = tester.getRect(
           find.byKey(const ValueKey('profile-media-carousel')),
@@ -2207,6 +2213,26 @@ void main() {
         );
         expect(find.text('About Me'), findsOneWidget);
       });
+
+      testWidgets(
+        'the more button opens Report / Block for this partner',
+        (tester) async {
+          await openDetails(tester, _FakeApiService());
+
+          await tester.tap(find.byKey(const ValueKey('details-more')));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('partner-safety-sheet')),
+            findsOneWidget,
+          );
+          expect(find.text('Report'), findsOneWidget);
+          expect(find.text('Block'), findsOneWidget);
+
+          await tester.tap(find.byKey(const ValueKey('partner-safety-report')));
+          await tester.pumpAndSettle();
+          expect(find.text('Report User 1?'), findsOneWidget);
+        },
+      );
 
       testWidgets('favorite flips at once, toasts, and syncs to the grid', (
         tester,

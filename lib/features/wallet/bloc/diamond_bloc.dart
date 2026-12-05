@@ -18,6 +18,7 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     on<DiamondPackagesRequested>(_onPackagesRequested);
     on<DiamondPackSelected>(_onPackSelected);
     on<DiamondPurchaseRequested>(_onPurchaseRequested);
+    on<DiamondBalanceUpdated>(_onBalanceUpdated);
   }
 
   final DiamondRepository _repository;
@@ -86,6 +87,18 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
   void _onPackSelected(DiamondPackSelected event, Emitter<DiamondState> emit) {
     if (state.isPurchasing) return;
     emit(state.copyWith(selectedId: event.packageId));
+  }
+
+  void _onBalanceUpdated(
+    DiamondBalanceUpdated event,
+    Emitter<DiamondState> emit,
+  ) {
+    emit(
+      state.copyWith(
+        balance: event.balance,
+        balanceStatus: DiamondBalanceStatus.success,
+      ),
+    );
   }
 
   /// Buys the selected pack. One purchase at a time; the server's returned

@@ -219,7 +219,7 @@ class AppStrings {
   static const String guestMeta = 'Demo account • Age 18+';
   static const String guestBadge = 'Guest account';
   static const String memberBadge = 'Member';
-  static const String coinBalanceLabel = 'Coin balance';
+  static const String coinBalanceLabel = 'Diamond balance';
   static const String favoritesLabel = 'Favorites';
   static const String accountDetails = 'Account details';
   static const String userIdLabel = 'User ID';
@@ -246,4 +246,39 @@ class AppStrings {
   static const String viewFavorites = 'View all';
   static const String profileFootnote =
       'Crush Calls © UI concept • Interactions are simulations';
+
+  // Report & Block a partner (profile details header menu, and after a
+  // call ends).
+  static const String reportAction = 'Report';
+  static const String blockAction = 'Block';
+  static const String reportOrBlockAction = 'Report / Block';
+  static String reportPartnerTitle(String name) => 'Report $name?';
+  static const String reportPartnerSubtitle =
+      "Tell us what happened. Our team will review it; this doesn't block "
+      'them.';
+  static const String reportReasonLabel = 'Reason';
+  static const String reportReasonHint = 'Select a reason';
+  static const String reportOtherReasonLabel = 'Please specify (required)';
+  static const String reportOtherReasonHint = 'Tell us what happened…';
+  static const String reportPartnerCancel = 'Cancel';
+  static const String reportPartnerSubmit = 'Submit';
+  static const String reportPartnerSuccess =
+      'Thanks, our team will review this.';
+  static const String reportPartnerAlreadyTitle = 'Already reported';
+  static const String reportPartnerAlreadyMessage =
+      "You've already reported this user and it's under review.";
+  static const String reportPartnerFailed =
+      'Could not submit your report. Please try again.';
+  static const String reportPartnerClose = 'Got it';
+
+  static String blockPartnerTitle(String name) => 'Block $name?';
+  static const String blockPartnerMessage =
+      "They won't be able to call or message you, gift you, or say hello "
+      "to you again, and they won't appear in Discover. This can't be "
+      'undone yet.';
+  static const String blockPartnerCancel = 'Cancel';
+  static const String blockPartnerConfirm = 'Block';
+  static String blockPartnerSuccess(String name) => '$name is blocked';
+  static const String blockPartnerFailed =
+      'Could not block this partner. Please try again.';
 }

@@ -21,7 +21,7 @@ class ProfileRepository {
     ),
     ProfileMenuItem(
       type: ProfileMenuType.coinsPayments,
-      title: 'Coins & payments',
+      title: 'Diamonds & payments',
     ),
     ProfileMenuItem(
       type: ProfileMenuType.safetyPrivacy,

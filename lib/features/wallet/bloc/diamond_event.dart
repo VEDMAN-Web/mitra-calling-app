@@ -37,3 +37,15 @@ class DiamondPackSelected extends DiamondEvent {
 class DiamondPurchaseRequested extends DiamondEvent {
   const DiamondPurchaseRequested();
 }
+
+/// A live balance pushed by the server during a real call
+/// (`call:diamonds_deducted`): replaces the shown balance at once, no
+/// request.
+class DiamondBalanceUpdated extends DiamondEvent {
+  const DiamondBalanceUpdated(this.balance);
+
+  final int balance;
+
+  @override
+  List<Object?> get props => [balance];
+}

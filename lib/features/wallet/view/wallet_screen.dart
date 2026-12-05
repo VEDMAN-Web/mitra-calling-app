@@ -607,10 +607,12 @@ class _PackCard extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        pack.priceLabel,
+                        pack.priceLabel == 'Free'
+                            ? 'Get Free'
+                            : pack.priceLabel,
                         style: AppTypography.bodyBold.copyWith(
                           color: Colors.white,
-                          fontSize: 15,
+                          fontSize: pack.priceLabel == 'Free' ? 11 : 15,
                         ),
                       ),
                     ),

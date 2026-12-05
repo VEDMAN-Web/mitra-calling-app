@@ -20,6 +20,7 @@ import 'data/repositories/discover_repository.dart';
 import 'data/repositories/permission_repository.dart';
 import 'data/repositories/profile_repository.dart';
 import 'data/repositories/real_call_repository.dart';
+import 'data/repositories/safety_repository.dart';
 import 'data/repositories/wallet_repository.dart';
 import 'features/home/home_actions.dart';
 import 'features/wallet/bloc/wallet_bloc.dart';
@@ -140,6 +141,10 @@ class MitraApp extends StatelessWidget {
         RepositoryProvider(
           create: (ctx) =>
               DiamondRepository(apiService: ctx.read<ApiService>()),
+        ),
+        RepositoryProvider(
+          create: (ctx) =>
+              SafetyRepository(apiService: ctx.read<ApiService>()),
         ),
       ],
       child: BlocProvider(

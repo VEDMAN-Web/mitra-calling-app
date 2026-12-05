@@ -20,9 +20,11 @@ import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/data/models/chat_message.dart';
 import 'package:mitra_user_app/data/models/chat_preview.dart';
 import 'package:mitra_user_app/data/repositories/chat_repository.dart';
+import 'package:mitra_user_app/data/repositories/safety_repository.dart';
 import 'package:mitra_user_app/data/repositories/wallet_repository.dart';
 import 'package:mitra_user_app/features/chat_details/bloc/chat_details_bloc.dart';
 import 'package:mitra_user_app/features/chat_details/view/chat_details_screen.dart';
+import 'package:mitra_user_app/features/home/home_actions.dart';
 import 'package:mitra_user_app/features/wallet/bloc/wallet_bloc.dart';
 
 /// Server with [total] messages m0 (oldest) .. m{total-1} (newest), paged
@@ -165,6 +167,16 @@ class _FakeDiamonds extends Fake implements DiamondRepository {
 class _FakeWalletRepo implements WalletRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// For the header's "more" menu (Report / Block), same as Profile Details.
+class _FakeSafetyRepository extends Fake implements SafetyRepository {
+  final List<String> blockCalls = [];
+
+  @override
+  Future<void> blockPartner(String partnerId) async {
+    blockCalls.add(partnerId);
+  }
 }
 
 class _FakeImagePicker extends ImagePickerService {
@@ -498,15 +510,18 @@ void main() {
 
     late _FakeDiscover discover;
     late _FakeDiamonds diamonds;
+    late _FakeSafetyRepository safety;
 
     Future<void> pump(
       WidgetTester tester,
       _FakeChatRepo repo, {
       bool online = true,
       ImagePickerService? picker,
+      HomeActions? homeActions,
     }) async {
       discover = _FakeDiscover()..online = online;
       diamonds = _FakeDiamonds();
+      safety = _FakeSafetyRepository();
       addTearDown(discover.status.close);
       addTearDown(discover.reconnects.close);
       tester.view.devicePixelRatio = 3;
@@ -521,6 +536,10 @@ void main() {
             RepositoryProvider<ImagePickerService>.value(
               value: picker ?? _FakeImagePicker(),
             ),
+            RepositoryProvider<SafetyRepository>.value(value: safety),
+            RepositoryProvider<HomeActions>.value(
+              value: homeActions ?? HomeActions(),
+            ),
           ],
           child: BlocProvider(
             create: (_) => WalletBloc(repository: _FakeWalletRepo()),
@@ -530,45 +549,92 @@ void main() {
       );
     }
 
-    testWidgets('header: Online (green), the diamond balance, no More icon', (
+    testWidgets(
+      'header: Online (green), the diamond balance, and the More icon',
+      (tester) async {
+        final repo = _FakeChatRepo(total: 1);
+        await pump(tester, repo);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('chat-status')), findsOneWidget);
+        expect(find.text('Online'), findsOneWidget);
+        expect(find.text('Offline'), findsNothing);
+        final dot = tester.widget<Container>(
+          find.byKey(const ValueKey('chat-status-dot')),
+        );
+        expect((dot.decoration! as BoxDecoration).color, AppColors.online);
+        expect(discover.detailCalls, 1, reason: 'one details request');
+        // The diamond chip shows the diamond balance (with the diamond icon).
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('chat-diamonds')),
+            matching: find.text('1250'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('chat-diamonds')),
+            matching: find.byType(CoinIcon),
+          ),
+          findsOneWidget,
+        );
+        // The More (three-dot) icon, same as Profile Details' header menu.
+        expect(find.byKey(const ValueKey('chat-more')), findsOneWidget);
+        expect(find.byIcon(Icons.more_vert_rounded), findsOneWidget);
+        // The More icon ends at the header's right padding: no empty space.
+        final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+        expect(
+          tester.getRect(find.byKey(const ValueKey('chat-more'))).right,
+          closeTo(screen.width - AppDimensions.lg, 0.5),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'the more button opens Report / Block for this partner',
+      (tester) async {
+        final repo = _FakeChatRepo(total: 1);
+        await pump(tester, repo);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('chat-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('partner-safety-sheet')),
+          findsOneWidget,
+        );
+        expect(find.text('Report'), findsOneWidget);
+        expect(find.text('Block'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('partner-safety-report')));
+        await tester.pumpAndSettle();
+        expect(find.text('Report Niharika?'), findsOneWidget);
+      },
+    );
+
+    testWidgets('the more button: Block confirms and calls the API', (
       tester,
     ) async {
       final repo = _FakeChatRepo(total: 1);
       await pump(tester, repo);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('chat-status')), findsOneWidget);
-      expect(find.text('Online'), findsOneWidget);
-      expect(find.text('Offline'), findsNothing);
-      final dot = tester.widget<Container>(
-        find.byKey(const ValueKey('chat-status-dot')),
-      );
-      expect((dot.decoration! as BoxDecoration).color, AppColors.online);
-      expect(discover.detailCalls, 1, reason: 'one details request');
-      // The diamond chip shows the diamond balance (with the diamond icon).
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('chat-diamonds')),
-          matching: find.text('1250'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('chat-diamonds')),
-          matching: find.byType(CoinIcon),
-        ),
-        findsOneWidget,
-      );
-      // The More (three-dot) icon is gone.
-      expect(find.byKey(const ValueKey('chat-menu')), findsNothing);
-      expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
-      // The diamond chip ends at the header's right padding: no empty space.
-      final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-      expect(
-        tester.getRect(find.byKey(const ValueKey('chat-diamonds'))).right,
-        closeTo(screen.width - AppDimensions.lg, 0.5),
-      );
-      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('chat-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('partner-safety-block')));
+      await tester.pumpAndSettle();
+      expect(find.text('Block Niharika?'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('block-partner-confirm')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(safety.blockCalls, ['p1']);
+      // Success toast shown, before it (and the dialog's close animation)
+      // finish settling.
+      expect(find.text('Niharika is blocked'), findsOneWidget);
+      await tester.pumpAndSettle();
     });
 
     testWidgets('header: Offline (grey)', (tester) async {

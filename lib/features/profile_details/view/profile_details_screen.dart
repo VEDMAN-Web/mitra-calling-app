@@ -21,10 +21,13 @@ import '../../../data/models/profile_media.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../../data/repositories/diamond_repository.dart';
 import '../../discover/view/favorite_toast.dart';
 import '../../discover/view/partner_offline_dialog.dart';
 import '../../home/home_actions.dart';
-import '../../wallet/bloc/wallet_bloc.dart';
+import '../../partner_safety/view/partner_safety_sheet.dart';
+import '../../video_call/view/call_limit_dialog.dart';
+import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/profile_details_bloc.dart';
 import 'profile_media_carousel.dart';
 
@@ -116,6 +119,11 @@ class _ProfileDetailsViewState extends State<_ProfileDetailsView> {
                             onFavorite: () => context
                                 .read<ProfileDetailsBloc>()
                                 .add(const ProfileFavoriteToggled()),
+                            onMore: () => showPartnerSafetySheet(
+                              context,
+                              partnerId: p.id,
+                              partnerName: p.name,
+                            ),
                           ),
                           switch (state.status) {
                             ProfileDetailsStatus.loaded => _Content(profile: p),
@@ -143,29 +151,49 @@ class _ProfileDetailsViewState extends State<_ProfileDetailsView> {
   }
 }
 
-/// The app's purple top bar: Crush Calls logo and the balance chip.
+/// The app's purple top bar: Crush Calls logo and the Diamond balance chip.
+/// Same chip, icon, spacing and tap-to-buy behavior as the Discover header;
+/// scoped with its own [DiamondBloc] since this screen is pushed on top of
+/// Home and doesn't share Home's instance.
 class _AppHeader extends StatelessWidget {
   const _AppHeader();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(gradient: AppColors.headerGradient),
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: AppDimensions.headerHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const MitraLogo(fontSize: 24),
-                BlocBuilder<WalletBloc, WalletState>(
-                  buildWhen: (a, b) => a.balance != b.balance,
-                  builder: (context, state) => CoinChip(coins: state.balance),
-                ),
-              ],
+    return BlocProvider(
+      create: (ctx) => DiamondBloc(repository: ctx.read<DiamondRepository>())
+        ..add(const DiamondBalanceRequested()),
+      child: Container(
+        decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: AppDimensions.headerHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppDimensions.lg,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const MitraLogo(fontSize: 24),
+                  BlocBuilder<DiamondBloc, DiamondState>(
+                    buildWhen: (a, b) => a.balance != b.balance,
+                    builder: (context, state) => CoinChip(
+                      coins: state.balance,
+                      onTap: () async {
+                        final diamonds = context.read<DiamondBloc>();
+                        await showDiamondPurchaseDialog(context);
+                        if (!diamonds.isClosed) {
+                          diamonds.add(
+                            const DiamondBalanceRequested(silent: true),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -185,12 +213,14 @@ class _MediaHeader extends StatelessWidget {
     required this.status,
     required this.onBack,
     required this.onFavorite,
+    required this.onMore,
   });
 
   final ProfileModel profile;
   final ProfileDetailsStatus status;
   final VoidCallback onBack;
   final VoidCallback onFavorite;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -226,18 +256,28 @@ class _MediaHeader extends StatelessWidget {
                     icon: Icons.arrow_back_rounded,
                     onPressed: onBack,
                   ),
-                  // Shown once the details API reports the real state.
-                  if (status == ProfileDetailsStatus.loaded)
-                    _CircleIconButton(
-                      key: const ValueKey('details-favorite'),
-                      icon: profile.isFavorited
-                          ? Icons.favorite_rounded
-                          : Icons.favorite_border_rounded,
-                      iconColor: profile.isFavorited
-                          ? AppColors.pink
-                          : Colors.white,
-                      onPressed: onFavorite,
-                    ),
+                  Row(
+                    children: [
+                      // Shown once the details API reports the real state.
+                      if (status == ProfileDetailsStatus.loaded)
+                        _CircleIconButton(
+                          key: const ValueKey('details-favorite'),
+                          icon: profile.isFavorited
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          iconColor: profile.isFavorited
+                              ? AppColors.pink
+                              : Colors.white,
+                          onPressed: onFavorite,
+                        ),
+                      const SizedBox(width: AppDimensions.sm),
+                      _CircleIconButton(
+                        key: const ValueKey('details-more'),
+                        icon: Icons.more_vert_rounded,
+                        onPressed: onMore,
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),

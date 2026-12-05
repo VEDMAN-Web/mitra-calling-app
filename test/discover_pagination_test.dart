@@ -130,4 +130,36 @@ void main() {
       await bloc.close();
     },
   );
+
+  test(
+    'DiscoverPartnerBlocked drops the partner at once, wherever they are, '
+    'even beyond the first batch',
+    () async {
+      final repo = _Repo()
+        ..batches.addAll([_ids('a', 0, 10), _ids('a', 10, 20)])
+        ..hasMore.addAll([true, false]);
+      final bloc = DiscoverBloc(repository: repo)..add(const DiscoverLoaded());
+      await _settle(bloc);
+      bloc.add(const DiscoverLoadMore());
+      await _settle(bloc);
+      expect(bloc.state.profiles.map((p) => p.id), _ids('a', 0, 20));
+
+      // 'a15' sits in the second (already-loaded) batch, past page 1.
+      bloc.add(const DiscoverPartnerBlocked('a15'));
+      await _settle(bloc);
+      expect(
+        bloc.state.profiles.map((p) => p.id),
+        _ids('a', 0, 15) + _ids('a', 16, 20),
+      );
+
+      // Not (or no longer) in the list: no-op, no error.
+      bloc.add(const DiscoverPartnerBlocked('a15'));
+      await _settle(bloc);
+      expect(
+        bloc.state.profiles.map((p) => p.id),
+        _ids('a', 0, 15) + _ids('a', 16, 20),
+      );
+      await bloc.close();
+    },
+  );
 }
