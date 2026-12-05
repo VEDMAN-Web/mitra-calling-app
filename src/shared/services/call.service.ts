@@ -19,11 +19,15 @@ export type CallEndReason = "hangup" | "connection_lost" | "out_of_diamonds" | "
 
 type CallSide = "user" | "partner";
 
-const BILLING_INTERVAL_MS = 60_000;
+// The app picks the billing chunk length when it sends call:joined; anything else falls back to 60s.
+const VALID_CHUNK_SECONDS = [30, 60];
+const DEFAULT_CHUNK_SECONDS = 60;
 
 // Which sides have joined the Agora channel for a given call. Billing only starts once both have.
 const rtcJoins = new Map<string, Set<CallSide>>();
-// One repeating per-minute billing timer per ongoing call.
+// Billing chunk length (seconds) chosen for a call - whichever side's call:joined names one first.
+const billingChunkSeconds = new Map<string, number>();
+// One repeating billing timer per ongoing call.
 const billingTimers = new Map<string, NodeJS.Timeout>();
 // Key format: `${role}:${id}|${callId}`
 const reconnectTimers = new Map<string, NodeJS.Timeout>();
@@ -35,6 +39,7 @@ function clearBillingTimer(callId: string): void {
     billingTimers.delete(callId);
   }
   rtcJoins.delete(callId);
+  billingChunkSeconds.delete(callId);
 }
 
 function clearReconnectTimers(callId: string): void {
@@ -108,73 +113,99 @@ export async function endOngoingCall(
 }
 
 // Called when a side (user or partner) confirms it has joined the Agora channel for this call.
-// Once both sides have joined, starts the per-minute billing loop.
-export async function registerCallJoin(io: Server, callId: string, side: CallSide): Promise<void> {
+// Once both sides have joined: bills the first chunk immediately (prepaid), then repeats every
+// chunkSeconds for as long as the call stays ongoing. chunkSeconds is whichever valid value
+// (30 or 60) is named first by either side's call:joined; defaults to 60 if neither names one.
+export async function registerCallJoin(
+  io: Server,
+  callId: string,
+  side: CallSide,
+  intervalSeconds?: number
+): Promise<void> {
+  if (
+    intervalSeconds !== undefined &&
+    VALID_CHUNK_SECONDS.includes(intervalSeconds) &&
+    !billingChunkSeconds.has(callId)
+  ) {
+    billingChunkSeconds.set(callId, intervalSeconds);
+  }
+
   const joined = rtcJoins.get(callId) ?? new Set<CallSide>();
   joined.add(side);
   rtcJoins.set(callId, joined);
 
   if (billingTimers.has(callId) || !joined.has("user") || !joined.has("partner")) return;
 
+  const chunkSeconds = billingChunkSeconds.get(callId) ?? DEFAULT_CHUNK_SECONDS;
+  const stillOngoing = await billCallChunk(io, callId, chunkSeconds);
+  if (!stillOngoing) return;
+
   const timer = setInterval(() => {
-    billCallMinute(io, callId).catch((err) => logError(`Calls: billing tick failed for ${callId}`, err));
-  }, BILLING_INTERVAL_MS);
+    billCallChunk(io, callId, chunkSeconds).catch((err) => logError(`Calls: billing tick failed for ${callId}`, err));
+  }, chunkSeconds * 1000);
   billingTimers.set(callId, timer);
 }
 
-// Bills one minute of an ongoing call: deducts the per-minute rate from the user and credits the
-// partner's wallet for it. Ends the call if the user can no longer afford the next minute.
-async function billCallMinute(io: Server, callId: string): Promise<void> {
+// Bills one chunk of an ongoing call, upfront (prepaid): deducts the chunk's diamond cost from the
+// user and credits the partner's wallet for it. Ends the call if the user can't afford the chunk.
+// Returns whether the call is still ongoing after billing.
+async function billCallChunk(io: Server, callId: string, chunkSeconds: number): Promise<boolean> {
   const call = await CallLog.findOne({ _id: callId, status: "ongoing" }).select("callerId partnerId");
   if (!call) {
     clearBillingTimer(callId);
-    return;
+    return false;
   }
 
   const ratePerMinute = await getRatePerMinute();
+  const diamondsForChunk = Math.round((ratePerMinute * chunkSeconds) / 60);
+
   const user = await User.findById(call.callerId);
   if (!user) {
     clearBillingTimer(callId);
-    return;
+    return false;
   }
 
-  if (user.diamondBalance < ratePerMinute) {
+  if (user.diamondBalance < diamondsForChunk) {
     await endOngoingCall(io, callId, "out_of_diamonds");
-    return;
+    return false;
   }
 
-  user.diamondBalance -= ratePerMinute;
+  user.diamondBalance -= diamondsForChunk;
   await user.save();
   await Transaction.create({
     userId: user._id,
     type: "call_deduction",
-    amount: -ratePerMinute,
+    amount: -diamondsForChunk,
     balanceAfter: user.diamondBalance,
-    meta: { partnerId: call.partnerId, callId: call._id, ratePerMinute },
+    meta: { partnerId: call.partnerId, callId: call._id, diamondsForChunk, chunkSeconds },
   });
-  await CallLog.updateOne({ _id: callId }, { $inc: { diamondsCharged: ratePerMinute } });
+  await CallLog.updateOne({ _id: callId }, { $inc: { diamondsCharged: diamondsForChunk } });
 
-  const amountInr = roundInr(ratePerMinute * PARTNER_INR_PER_CALL_DIAMOND);
+  const amountInr = roundInr(diamondsForChunk * PARTNER_INR_PER_CALL_DIAMOND);
   await PartnerTransaction.create({
     partnerId: call.partnerId,
     type: "call_pay",
-    amountDiamonds: ratePerMinute,
+    amountDiamonds: diamondsForChunk,
     amountInr,
     amountPaise: Math.round(amountInr * 100),
     availableAt: nextIstDayStart(),
-    meta: { userId: String(call.callerId), callId: String(call._id), ratePerMinute },
+    meta: { userId: String(call.callerId), callId: String(call._id), diamondsForChunk, chunkSeconds },
   });
 
   io.to(room("user", String(call.callerId))).emit("call:diamonds_deducted", {
     callId: String(call._id),
-    diamondsCharged: ratePerMinute,
+    diamondsCharged: diamondsForChunk,
     diamondBalance: user.diamondBalance,
+    chunkSeconds,
   });
   io.to(room("partner", String(call.partnerId))).emit("call:earning_credited", {
     callId: String(call._id),
-    amountDiamonds: ratePerMinute,
+    amountDiamonds: diamondsForChunk,
     amountInr,
+    chunkSeconds,
   });
+
+  return true;
 }
 
 // Called when an actor's last socket closes: their ongoing calls get a reconnect grace period.
