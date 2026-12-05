@@ -46,6 +46,7 @@ Sending via \`POST /chats/{conversationId}/messages\` also triggers a \`message:
   apis: [
     `${routesDir}/auth.routes.{ts,js}`,
     `${routesDir}/profile.routes.{ts,js}`,
+    `${routesDir}/safety.routes.{ts,js}`,
     `${routesDir}/discover.routes.{ts,js}`,
     `${routesDir}/gift.routes.{ts,js}`,
     `${routesDir}/chat.routes.{ts,js}`,

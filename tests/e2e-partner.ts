@@ -355,6 +355,91 @@ async function main(): Promise<void> {
     await emitAck(partnerSocket!, "call:end", { callId: okCall.call?._id });
   });
 
+  // P4: user reports and blocks a partner, and enforcement
+  await step("P4. user report/block a partner: validation, duplicates, admin visibility, enforcement", async () => {
+    const badPartnerId = await call("POST", "/users/reports", user2.token, { partnerId: "not-an-id", reason: "spam" });
+    check("P4. report with invalid partnerId gives 400", badPartnerId.status === 400, `status=${badPartnerId.status}`);
+
+    const missingReason = await call("POST", "/users/reports", user2.token, { partnerId: partner.id });
+    check("P4. report with missing reason gives 400", missingReason.status === 400, `status=${missingReason.status}`);
+
+    const fakePartnerId = "507f1f77bcf86cd799439011";
+    const nonExistentPartner = await call("POST", "/users/reports", user2.token, { partnerId: fakePartnerId, reason: "spam" });
+    check("P4. report against non-existent partner gives 404", nonExistentPartner.status === 404, `status=${nonExistentPartner.status}`);
+
+    const unauthorizedReport = await call("POST", "/users/reports", undefined, { partnerId: partner.id, reason: "spam" });
+    check("P4. report without auth gives 401", unauthorizedReport.status === 401, `status=${unauthorizedReport.status}`);
+
+    const report = await call("POST", "/users/reports", user2.token, { partnerId: partner.id, reason: "spam", note: "e2e user report" });
+    check(
+      "P4. valid report created with 201, status open",
+      report.status === 201 && report.body.report?.status === "open" && report.body.report?.reason === "spam",
+      `status=${report.status} body=${JSON.stringify(report.body)}`
+    );
+
+    const noNoteReport = await call("POST", "/users/reports", user2.token, { partnerId: offlinePartner.id, reason: "other" });
+    check(
+      "P4. note is optional",
+      noNoteReport.status === 201 && noNoteReport.body.report?.status === "open",
+      `status=${noNoteReport.status}`
+    );
+
+    const duplicateReport = await call("POST", "/users/reports", user2.token, { partnerId: partner.id, reason: "spam" });
+    check("P4. duplicate open report against the same partner gives 409", duplicateReport.status === 409, `status=${duplicateReport.status}`);
+
+    const adminReports = await call("GET", "/admin/reports?status=open", admin);
+    const adminReport = adminReports.body.reports?.find((r: any) => r.user?.id === user2.id && r.partner?.id === partner.id);
+    check(
+      "P4. user-submitted report appears in admin list with reportedBy=user",
+      adminReport?.reportedBy === "user" && adminReport?.reason === "spam" && adminReport?.note === "e2e user report",
+      JSON.stringify(adminReport ?? null)
+    );
+
+    const badBlockId = await call("POST", "/users/blocks/not-an-id", user2.token);
+    check("P4. block with invalid partnerId gives 400", badBlockId.status === 400, `status=${badBlockId.status}`);
+
+    const nonExistentBlock = await call("POST", `/users/blocks/${fakePartnerId}`, user2.token);
+    check("P4. block against non-existent partner gives 404", nonExistentBlock.status === 404, `status=${nonExistentBlock.status}`);
+
+    const unauthorizedBlock = await call("POST", `/users/blocks/${partner.id}`, undefined);
+    check("P4. block without auth gives 401", unauthorizedBlock.status === 401, `status=${unauthorizedBlock.status}`);
+
+    // Create the conversation while unblocked, so there's something for the partner to message into once blocked.
+    const greet = await call("POST", "/chats/message", user2.token, { partnerId: partner.id, message: "hi", chatRole: "user" });
+    const convId = String(greet.body.conversationId);
+
+    const blockRes = await call("POST", `/users/blocks/${partner.id}`, user2.token);
+    check(
+      "P4. block returns 200 with partnerId and blocked=true",
+      blockRes.status === 200 && blockRes.body.partnerId === partner.id && blockRes.body.blocked === true,
+      `status=${blockRes.status} body=${JSON.stringify(blockRes.body)}`
+    );
+
+    const alreadyBlocked = await call("POST", `/users/blocks/${partner.id}`, user2.token);
+    check(
+      "P4. blocking an already-blocked partner is idempotent (still 200, blocked=true)",
+      alreadyBlocked.status === 200 && alreadyBlocked.body.blocked === true,
+      `status=${alreadyBlocked.status}`
+    );
+
+    // Guests sign up with 0 diamonds (pre-existing, unrelated to this feature); top up so the call
+    // reaches the block check instead of failing earlier on insufficient balance.
+    await call("PATCH", `/admin/users/${user2.id}`, admin, { diamondBalance: 1000 });
+    const blockedCall = await emitAck(user2Socket!, "call:start", { partnerId: partner.id });
+    check(
+      "P4. calling a blocked partner gives 'Partner is not available'",
+      blockedCall.error === "Partner is not available",
+      JSON.stringify(blockedCall.error ?? "")
+    );
+
+    const blockedPartnerMsg = await emitAck(partnerSocket!, "message:send", { conversationId: convId, text: "hello back" });
+    check(
+      "P4. the blocked partner's message to this user gives 'Message could not be delivered'",
+      blockedPartnerMsg.error === "Message could not be delivered",
+      JSON.stringify(blockedPartnerMsg.error ?? "")
+    );
+  });
+
   // 9
   await step("9. after all sockets close, partner goes offline; online time counted", async () => {
     const offlineEvents: any[] = [];
