@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets } from "../../config/upload";
-import { getMe, updateMe, uploadPreviewVideo, uploadVideos, uploadAssets, submitVerification } from "../controllers/profile.controller";
+import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideos, uploadAssets, submitVerification } from "../controllers/profile.controller";
 
 const router = Router();
 router.use(requirePartnerAuth);
@@ -56,6 +56,27 @@ router.get("/me", asyncHandler(getMe));
  *         description: Phone or email already in use
  */
 router.patch("/me", uploadPartnerDocs.single("avatar"), asyncHandler(updateMe));
+
+/**
+ * @openapi
+ * /partners/me:
+ *   delete:
+ *     summary: Delete my account
+ *     description: Permanently deletes the authenticated partner's account, removes their uploaded files (avatar, selfie, ID document, gallery images, preview video, videos), and invalidates the bearer token used in this request. This cannot be undone.
+ *     tags: [Partner Profile]
+ *     responses:
+ *       200:
+ *         description: Account deleted
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *       404:
+ *         description: Partner not found
+ */
+router.delete("/me", asyncHandler(deleteMe));
 
 /**
  * @openapi

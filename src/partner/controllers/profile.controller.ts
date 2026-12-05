@@ -5,6 +5,8 @@ import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
 import { onlineSecondsToday } from "../../shared/services/presence.service";
 import { uploadPreviewVideo as uploadPreviewVideoToDrive, deleteDriveFile, extractDriveFileId } from "../../common/utils/googleDrive";
+import { getTokenExpiry } from "../../common/utils/jwt";
+import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 
 function toClientPartner(partner: IPartner) {
   const fileBaseUrl = process.env.FILE_BASE_URL || "";
@@ -161,6 +163,28 @@ export async function uploadAssets(req: Request, res: Response) {
   if (oldAssets?.length) await Promise.all(oldAssets.map((url) => deletePartnerFile(url)));
 
   res.status(201).json({ partner: toClientPartner(partner) });
+}
+
+export async function deleteMe(req: Request, res: Response) {
+  const partner = await Partner.findByIdAndDelete(req.actor!.id);
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  const localFiles = [partner.avatarUrl, partner.selfieImageUrl, partner.idDocument?.imageUrl, ...(partner.assets ?? [])].filter(
+    (url): url is string => !!url
+  );
+  await Promise.all(localFiles.map((url) => deletePartnerFile(url)));
+
+  const driveFiles = [partner.previewUrl, ...(partner.videos ?? [])].filter((url): url is string => !!url);
+  await Promise.all(
+    driveFiles.map((url) => {
+      const fileId = extractDriveFileId(url);
+      return fileId ? deleteDriveFile(fileId).catch(() => {}) : Promise.resolve();
+    })
+  );
+
+  await blacklistToken(req.token!, getTokenExpiry(req.token!));
+
+  res.json({ success: true });
 }
 
 export async function submitVerification(req: Request, res: Response) {
