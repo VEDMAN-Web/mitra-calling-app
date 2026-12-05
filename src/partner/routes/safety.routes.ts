@@ -74,7 +74,7 @@ router.delete("/blocks/:userId", asyncHandler(unblockUser));
  *             required: [userId, reason]
  *             properties:
  *               userId: { type: string, description: "MongoDB ObjectId of the user being reported." }
- *               reason: { type: string, enum: [abusive, sexual_harassment, spam, fake_profile, other], description: "Category of the complaint." }
+ *               reason: { type: string, enum: [underage, sexual_harassment, abusive, spam, fake_profile, other], description: "Category of the complaint." }
  *               note: { type: string, maxLength: 500, description: "Optional free-text details about the report." }
  *     responses:
  *       201:
