@@ -7,7 +7,7 @@ import { getRatePerMinute } from "../shared/services/callRate.service";
 import { RING_TIMEOUT_MS } from "../config/presence";
 import { endOngoingCall, postCallOutcomeMessage, registerCallJoin } from "../shared/services/call.service";
 import { notifyPartner } from "../shared/services/notification.service";
-import { isBlocked } from "../shared/services/block.service";
+import { isBlocked, isBlockedByUser } from "../shared/services/block.service";
 import { sendPushToPartner } from "../common/utils/onesignal";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
@@ -70,6 +70,7 @@ async function assertPartnerCallable(
 ): Promise<void> {
   if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
   if (await isBlocked(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
+  if (await isBlockedByUser(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
   if (!partner.isOnline) throw new HttpError(409, "Partner is offline");
   if (await CallLog.exists({ partnerId: partner._id, status: { $in: ACTIVE_CALL_STATUSES } })) {
     throw new HttpError(409, "Partner is busy");

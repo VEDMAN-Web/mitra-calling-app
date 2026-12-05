@@ -8,7 +8,7 @@ import { registerCallHandlers } from "./calls.socket";
 import { addConnection, removeConnection } from "./connections";
 import { onActorConnected, onActorLostConnection } from "../shared/services/call.service";
 import { partnerConnected, partnerDisconnected } from "../shared/services/presence.service";
-import { isBlocked } from "../shared/services/block.service";
+import { isBlocked, isBlockedByUser } from "../shared/services/block.service";
 import { pushNewMessageIfPartnerOffline } from "../shared/services/notification.service";
 import { Conversation } from "../models/Conversation";
 
@@ -60,6 +60,11 @@ export function initChatSocket(httpServer: HttpServer): Server {
           if (actor.role === "user") {
             const conv = await Conversation.findById(conversationId).select("partnerId");
             if (conv && (await isBlocked(String(conv.partnerId), actor.id))) {
+              throw new HttpError(403, "Message could not be delivered");
+            }
+          } else if (actor.role === "partner") {
+            const conv = await Conversation.findById(conversationId).select("userId");
+            if (conv && (await isBlockedByUser(actor.id, String(conv.userId)))) {
               throw new HttpError(403, "Message could not be delivered");
             }
           }

@@ -10,8 +10,8 @@ router.use(requireAdmin);
  * @openapi
  * /admin/reports:
  *   get:
- *     summary: List reports from partners about users
- *     description: Lets an admin review user misbehavior flagged by partners (e.g. abusive calls), to decide on follow-up action like resolving or banning the user.
+ *     summary: List reports (partners about users, and users about partners)
+ *     description: Lets an admin review misbehavior flagged either by partners about users (e.g. abusive calls) or by users about partners (e.g. the Help and safety screen), to decide on follow-up action. Each report's reportedBy field says who filed it.
  *     tags: [Admin Reports]
  *     parameters:
  *       - in: query
@@ -20,7 +20,7 @@ router.use(requireAdmin);
  *         description: Filters to reports with this status. Omit to get both open and resolved reports.
  *     responses:
  *       200:
- *         description: Reports with partner and user names
+ *         description: Reports with partner and user names, and who filed each one (reportedBy)
  *       400:
  *         description: status must be open or resolved
  */

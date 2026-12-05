@@ -7,7 +7,7 @@ import { CallLog, CallStatus } from "../../models/CallLog";
 import { getOrCreateConversation, postMessage } from "../../shared/services/chat.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
 import { HttpError } from "../../common/utils/HttpError";
-import { isBlocked } from "../../shared/services/block.service";
+import { isBlocked, isBlockedByUser, blockedPartnerIdsOf } from "../../shared/services/block.service";
 
 const DEFAULT_GREETING = "Hey! Nice to meet you 😊";
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
@@ -35,8 +35,11 @@ export async function listDiscoverFeed(req: Request, res: Response) {
     .filter((p) => !p.isReal && (p.videos?.length || 0) > 0 && (watchedCountByPartner.get(String(p._id)) || 0) >= p.videos!.length)
     .map((p) => p._id);
 
+  const blockedPartnerIds = await blockedPartnerIdsOf(String(req.userId));
+  const excludedPartnerIds = [...exhaustedPartnerIds, ...blockedPartnerIds];
+
   const filter: Record<string, unknown> = { verificationStatus: "approved", isSelfRegistered: true, isReal: true };
-  if (exhaustedPartnerIds.length) filter._id = { $nin: exhaustedPartnerIds };
+  if (excludedPartnerIds.length) filter._id = { $nin: excludedPartnerIds };
 
   const projection = {
     name: 1,
@@ -265,6 +268,7 @@ export async function sayHello(req: Request, res: Response) {
   if (!partner) throw new HttpError(404, "Partner not found");
 
   if (await isBlocked(partnerId, req.userId!)) throw new HttpError(403, "Partner is not available");
+  if (await isBlockedByUser(partnerId, req.userId!)) throw new HttpError(403, "Partner is not available");
 
   const conversation = await getOrCreateConversation(req.userId!, partnerId);
   const text = (req.body?.message as string | undefined)?.trim() || DEFAULT_GREETING;

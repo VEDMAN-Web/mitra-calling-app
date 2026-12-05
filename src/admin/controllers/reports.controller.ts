@@ -24,6 +24,7 @@ export async function listReports(req: Request, res: Response) {
       return {
         id: String(r._id),
         status: r.status,
+        reportedBy: r.reportedBy,
         reason: r.reason,
         note: r.note ?? null,
         partner: partner ? { id: String(partner._id), name: partner.name ?? null } : null,
