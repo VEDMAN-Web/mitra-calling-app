@@ -440,6 +440,40 @@ async function main(): Promise<void> {
     );
   });
 
+  // P5: all six report reasons (including "underage", added for Play Store child safety compliance) are accepted
+  await step("P5. user report accepts all six reasons and rejects unknown ones", async () => {
+    // offlinePartner already has an open report from user2 (from P4); resolve it first so the
+    // duplicate-open-report guard doesn't block this step's reports against the same partner.
+    const openReports = await call("GET", "/admin/reports?status=open", admin);
+    const priorReport = openReports.body.reports?.find((r: any) => r.user?.id === user2.id && r.partner?.id === offlinePartner.id);
+    if (priorReport) await call("POST", `/admin/reports/${priorReport.id}/resolve`, admin);
+
+    const reasons = ["underage", "sexual_harassment", "abusive", "spam", "fake_profile", "other"];
+    for (const reason of reasons) {
+      const res = await call("POST", "/users/reports", user2.token, { partnerId: offlinePartner.id, reason });
+      check(
+        `P5. reason "${reason}" is accepted (201, status open)`,
+        res.status === 201 && res.body.report?.status === "open" && res.body.report?.reason === reason,
+        `status=${res.status} body=${JSON.stringify(res.body)}`
+      );
+      const id = res.body.report?.id;
+      if (id) await call("POST", `/admin/reports/${id}/resolve`, admin);
+    }
+
+    const invalidReason = await call("POST", "/users/reports", user2.token, { partnerId: offlinePartner.id, reason: "not_a_real_reason" });
+    check("P5. unknown reason gives 400", invalidReason.status === 400, `status=${invalidReason.status}`);
+
+    const adminAllReports = await call("GET", "/admin/reports", admin);
+    const underageReport = adminAllReports.body.reports?.find(
+      (r: any) => r.user?.id === user2.id && r.partner?.id === offlinePartner.id && r.reason === "underage"
+    );
+    check(
+      "P5. underage report is saved and visible in admin listing",
+      underageReport?.reportedBy === "user" && underageReport?.status === "resolved",
+      JSON.stringify(underageReport ?? null)
+    );
+  });
+
   // 9
   await step("9. after all sockets close, partner goes offline; online time counted", async () => {
     const offlineEvents: any[] = [];

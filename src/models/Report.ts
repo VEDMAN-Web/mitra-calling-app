@@ -1,6 +1,6 @@
 import { Schema, model, Document, Types } from "mongoose";
 
-export const REPORT_REASONS = ["abusive", "sexual_harassment", "spam", "fake_profile", "other"] as const;
+export const REPORT_REASONS = ["underage", "sexual_harassment", "abusive", "spam", "fake_profile", "other"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 export type ReportStatus = "open" | "resolved";
 export type ReportedBy = "user" | "partner";
