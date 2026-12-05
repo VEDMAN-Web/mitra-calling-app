@@ -5,8 +5,11 @@ import { sendEmail } from "../../common/utils/brevo";
 const OTP_TTL_MINUTES = 5;
 // No SMS provider wired up yet: use a fixed dummy OTP outside production so the flow is usable in dev.
 const DUMMY_OTP = "123456";
+// Play Store review account: must always accept 123456, even in production.
+const REVIEW_EMAIL = "playreview@sparkbetatech.com";
 
-function generateOtp(): string {
+function generateOtp(email?: string): string {
+  if (email?.toLowerCase() === REVIEW_EMAIL) return DUMMY_OTP;
   if (process.env.MODE?.toLowerCase() !== "production") return DUMMY_OTP;
   return String(Math.floor(100000 + Math.random() * 900000));
 }
@@ -35,7 +38,7 @@ export async function verifyOtpForPhone(phone: string, otp: string): Promise<voi
 }
 
 export async function requestOtpForEmail(email: string) {
-  const code = generateOtp();
+  const code = generateOtp(email);
   const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
   await Otp.findOneAndUpdate({ email }, { code, expiresAt }, { upsert: true });
   await sendOtpEmail(email, code);
