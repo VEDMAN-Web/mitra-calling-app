@@ -1,13 +1,12 @@
 import { Request, Response } from "express";
 import { User, IUser } from "../../models/User";
 import { HttpError } from "../../common/utils/HttpError";
-import { uploadedUserFileUrl, deleteUserImage } from "../../config/upload";
+import { uploadedUserFileUrl, deleteUserImage, toAbsoluteMediaUrl } from "../../config/upload";
 import { getTokenExpiry } from "../../common/utils/jwt";
 import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 
 function toClientUser(user: IUser) {
-  const fileBaseUrl = process.env.FILE_BASE_URL || "";
-  return { ...user.toObject(), imageUrl: user.imageUrl ? `${fileBaseUrl}${user.imageUrl}` : user.imageUrl };
+  return { ...user.toObject(), imageUrl: toAbsoluteMediaUrl(user.imageUrl) };
 }
 
 export async function getMe(req: Request, res: Response) {
@@ -33,7 +32,7 @@ export async function updateMe(req: Request, res: Response) {
   }
 
   const imageFile = req.file;
-  const imageUrl = imageFile ? uploadedUserFileUrl(imageFile.filename) : undefined;
+  const imageUrl = imageFile ? await uploadedUserFileUrl(imageFile) : undefined;
 
   const user = await User.findByIdAndUpdate(
     req.userId,

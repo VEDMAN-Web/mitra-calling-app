@@ -8,16 +8,13 @@ import { getOrCreateConversation, postMessage } from "../../shared/services/chat
 import { broadcastNewMessage } from "../../sockets/chat.socket";
 import { HttpError } from "../../common/utils/HttpError";
 import { isBlocked, isBlockedByUser, blockedPartnerIdsOf } from "../../shared/services/block.service";
+import { toAbsoluteMediaUrl } from "../../config/upload";
 
 const DEFAULT_GREETING = "Hey! Nice to meet you 😊";
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 
-function toAbsoluteUrl(baseUrl: string, path?: string): string | undefined {
-  return path ? `${baseUrl}${path}` : undefined;
-}
-
-function toAbsoluteUrls(baseUrl: string, paths?: string[]): string[] | undefined {
-  return paths?.map((p) => `${baseUrl}${p}`);
+function toAbsoluteUrls(paths?: string[]): string[] | undefined {
+  return paths?.map((p) => toAbsoluteMediaUrl(p)!);
 }
 
 export async function listDiscoverFeed(req: Request, res: Response) {
@@ -81,8 +78,6 @@ export async function listDiscoverFeed(req: Request, res: Response) {
     ).map((c) => String(c.partnerId))
   );
 
-  const fileBaseUrl = process.env.FILE_BASE_URL || "";
-
   res.json({
     limit,
     profiles: partners.map((p) => ({
@@ -90,9 +85,9 @@ export async function listDiscoverFeed(req: Request, res: Response) {
       name: p.name,
       age: p.age,
       bio: p.bio,
-      avatarUrl: toAbsoluteUrl(fileBaseUrl, p.avatarUrl),
-      assets: toAbsoluteUrls(fileBaseUrl, p.assets),
-      selfieImageUrl: toAbsoluteUrl(fileBaseUrl, p.selfieImageUrl),
+      avatarUrl: toAbsoluteMediaUrl(p.avatarUrl),
+      assets: toAbsoluteUrls(p.assets),
+      selfieImageUrl: toAbsoluteMediaUrl(p.selfieImageUrl),
       previewUrl: p.previewUrl,
       languages: p.languages,
       isOnline: p.isOnline,
@@ -117,17 +112,15 @@ export async function getDiscoverProfile(req: Request, res: Response) {
 
   const isOnCall = !!(await CallLog.exists({ partnerId: partner._id, status: { $in: ACTIVE_CALL_STATUSES } }));
 
-  const fileBaseUrl = process.env.FILE_BASE_URL || "";
-
   res.json({
     profile: {
       id: partner._id,
       name: partner.name,
       age: partner.age,
       bio: partner.bio,
-      avatarUrl: toAbsoluteUrl(fileBaseUrl, partner.avatarUrl),
-      assets: toAbsoluteUrls(fileBaseUrl, partner.assets),
-      selfieImageUrl: toAbsoluteUrl(fileBaseUrl, partner.selfieImageUrl),
+      avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl),
+      assets: toAbsoluteUrls(partner.assets),
+      selfieImageUrl: toAbsoluteMediaUrl(partner.selfieImageUrl),
       previewUrl: partner.previewUrl,
       languages: partner.languages,
       isOnline: partner.isOnline,
@@ -234,7 +227,6 @@ export async function listFavorites(req: Request, res: Response) {
     "name age bio selfieImageUrl languages isOnline"
   );
   const partnerById = new Map(partners.map((p) => [String(p._id), p]));
-  const fileBaseUrl = process.env.FILE_BASE_URL || "";
 
   res.json({
     page,
@@ -248,7 +240,7 @@ export async function listFavorites(req: Request, res: Response) {
         name: p.name,
         age: p.age,
         bio: p.bio,
-        selfieImageUrl: toAbsoluteUrl(fileBaseUrl, p.selfieImageUrl),
+        selfieImageUrl: toAbsoluteMediaUrl(p.selfieImageUrl),
         languages: p.languages,
         isOnline: p.isOnline,
         isFavorited: true,

@@ -48,7 +48,7 @@ export async function createUser(req: Request, res: Response) {
   if (!name) throw new HttpError(400, "name is required");
 
   const imageFile = req.file;
-  const imageUrl = imageFile ? uploadedUserFileUrl(imageFile.filename) : undefined;
+  const imageUrl = imageFile ? await uploadedUserFileUrl(imageFile) : undefined;
 
   let user;
   try {
@@ -89,7 +89,7 @@ export async function updateUser(req: Request, res: Response) {
   };
 
   const imageFile = req.file;
-  const imageUrl = imageFile ? uploadedUserFileUrl(imageFile.filename) : undefined;
+  const imageUrl = imageFile ? await uploadedUserFileUrl(imageFile) : undefined;
   const normalizedEmail = email ? email.toLowerCase() : undefined;
 
   let user;

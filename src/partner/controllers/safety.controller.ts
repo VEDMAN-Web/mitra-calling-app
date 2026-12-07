@@ -4,6 +4,7 @@ import { Block } from "../../models/Block";
 import { Report, REPORT_REASONS, ReportReason } from "../../models/Report";
 import { User } from "../../models/User";
 import { HttpError } from "../../common/utils/HttpError";
+import { toAbsoluteMediaUrl } from "../../config/upload";
 
 const NOTE_MAX_LENGTH = 500;
 
@@ -40,7 +41,6 @@ export async function listBlocks(req: Request, res: Response) {
   const blocks = await Block.find({ partnerId }).sort({ createdAt: -1 });
   const users = await User.find({ _id: { $in: blocks.map((b) => b.userId) } }).select("name avatarUrl");
   const userById = new Map(users.map((u) => [String(u._id), u]));
-  const fileBaseUrl = process.env.FILE_BASE_URL || "";
 
   res.json({
     blocks: blocks.map((b) => {
@@ -48,7 +48,7 @@ export async function listBlocks(req: Request, res: Response) {
       return {
         id: String(b.userId),
         name: user?.name ?? null,
-        avatarUrl: user?.avatarUrl ? `${fileBaseUrl}${user.avatarUrl}` : null,
+        avatarUrl: toAbsoluteMediaUrl(user?.avatarUrl) ?? null,
         blockedAt: b.createdAt,
       };
     }),

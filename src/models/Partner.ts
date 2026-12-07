@@ -18,6 +18,7 @@ export interface IPartner extends Document {
   assets?: string[];
   previewUrl?: string;
   videos?: string[];
+  reels?: string[];
   isOnline: boolean;
   // True once an admin approves a partner who signed herself up via the partner app.
   // Partners the admin added directly stay false forever.
@@ -62,6 +63,7 @@ const partnerSchema = new Schema<IPartner>(
         message: "videos can have at most 3 videos",
       },
     },
+    reels: { type: [String] },
     isOnline: { type: Boolean, required: true, default: false },
     isReal: { type: Boolean, required: true, default: false },
     isSelfRegistered: { type: Boolean, required: true, default: false },

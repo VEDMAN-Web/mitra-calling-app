@@ -2,18 +2,17 @@ import { Request, Response } from "express";
 import fs from "fs";
 import { Partner, IPartner, IdDocumentType } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
-import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
+import { uploadedFileUrl, deletePartnerFile, toAbsoluteMediaUrl } from "../../config/upload";
 import { onlineSecondsToday } from "../../shared/services/presence.service";
-import { uploadPreviewVideo as uploadPreviewVideoToDrive, deleteDriveFile, extractDriveFileId } from "../../common/utils/googleDrive";
+import { uploadPreviewVideo as uploadPreviewVideoToStream, deleteStreamVideo, extractStreamVideoId } from "../../common/utils/bunnyStream";
 import { getTokenExpiry } from "../../common/utils/jwt";
 import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 
 function toClientPartner(partner: IPartner) {
-  const fileBaseUrl = process.env.FILE_BASE_URL || "";
   return {
     ...partner.toObject(),
-    avatarUrl: partner.avatarUrl ? `${fileBaseUrl}${partner.avatarUrl}` : partner.avatarUrl,
-    selfieImageUrl: partner.selfieImageUrl ? `${fileBaseUrl}${partner.selfieImageUrl}` : partner.selfieImageUrl,
+    avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl),
+    selfieImageUrl: toAbsoluteMediaUrl(partner.selfieImageUrl),
   };
 }
 
@@ -37,7 +36,7 @@ export async function updateMe(req: Request, res: Response) {
   };
 
   const avatarFile = req.file;
-  const avatarUrl = avatarFile ? uploadedFileUrl(avatarFile.filename) : avatarUrlField;
+  const avatarUrl = avatarFile ? await uploadedFileUrl(avatarFile) : avatarUrlField;
 
   const normalizedEmail = email ? email.toLowerCase() : undefined;
 
@@ -84,18 +83,18 @@ export async function uploadPreviewVideo(req: Request, res: Response) {
 
   let previewUrl: string;
   try {
-    previewUrl = await uploadPreviewVideoToDrive(file.path, file.originalname, file.mimetype, String(partner._id));
+    previewUrl = await uploadPreviewVideoToStream(file.path, file.originalname, file.mimetype, String(partner._id));
   } finally {
     await fs.promises.unlink(file.path).catch(() => {});
   }
 
-  const oldFileId = partner.previewUrl ? extractDriveFileId(partner.previewUrl) : null;
+  const oldVideoId = partner.previewUrl ? extractStreamVideoId(partner.previewUrl) : null;
 
   partner.previewUrl = previewUrl;
   await partner.save();
 
-  if (oldFileId) {
-    await deleteDriveFile(oldFileId).catch(() => {});
+  if (oldVideoId) {
+    await deleteStreamVideo(oldVideoId).catch(() => {});
   }
 
   res.status(201).json({ partner });
@@ -120,7 +119,7 @@ export async function uploadVideos(req: Request, res: Response) {
   let videoUrls: string[];
   try {
     videoUrls = await Promise.all(
-      files.map((f) => uploadPreviewVideoToDrive(f.path, f.originalname, f.mimetype, String(partner._id)))
+      files.map((f) => uploadPreviewVideoToStream(f.path, f.originalname, f.mimetype, String(partner._id)))
     );
   } finally {
     await cleanup();
@@ -132,11 +131,34 @@ export async function uploadVideos(req: Request, res: Response) {
   if (oldVideos?.length) {
     await Promise.all(
       oldVideos.map((url) => {
-        const fileId = extractDriveFileId(url);
-        return fileId ? deleteDriveFile(fileId).catch(() => {}) : Promise.resolve();
+        const videoId = extractStreamVideoId(url);
+        return videoId ? deleteStreamVideo(videoId).catch(() => {}) : Promise.resolve();
       })
     );
   }
+
+  res.status(201).json({ partner });
+}
+
+export async function uploadReel(req: Request, res: Response) {
+  const file = req.file;
+  if (!file) throw new HttpError(400, "reel file is required");
+
+  const partner = await Partner.findById(req.actor!.id).select("reels");
+  if (!partner) {
+    await fs.promises.unlink(file.path).catch(() => {});
+    throw new HttpError(404, "Partner not found");
+  }
+
+  let reelUrl: string;
+  try {
+    reelUrl = await uploadPreviewVideoToStream(file.path, file.originalname, file.mimetype, String(partner._id));
+  } finally {
+    await fs.promises.unlink(file.path).catch(() => {});
+  }
+
+  partner.reels = [...(partner.reels ?? []), reelUrl];
+  await partner.save();
 
   res.status(201).json({ partner });
 }
@@ -157,7 +179,7 @@ export async function uploadAssets(req: Request, res: Response) {
   }
 
   const oldAssets = partner.assets;
-  partner.assets = files.map((f) => uploadedFileUrl(f.filename));
+  partner.assets = await Promise.all(files.map((f) => uploadedFileUrl(f)));
   await partner.save();
 
   if (oldAssets?.length) await Promise.all(oldAssets.map((url) => deletePartnerFile(url)));
@@ -174,11 +196,13 @@ export async function deleteMe(req: Request, res: Response) {
   );
   await Promise.all(localFiles.map((url) => deletePartnerFile(url)));
 
-  const driveFiles = [partner.previewUrl, ...(partner.videos ?? [])].filter((url): url is string => !!url);
+  const streamVideos = [partner.previewUrl, ...(partner.videos ?? []), ...(partner.reels ?? [])].filter(
+    (url): url is string => !!url
+  );
   await Promise.all(
-    driveFiles.map((url) => {
-      const fileId = extractDriveFileId(url);
-      return fileId ? deleteDriveFile(fileId).catch(() => {}) : Promise.resolve();
+    streamVideos.map((url) => {
+      const videoId = extractStreamVideoId(url);
+      return videoId ? deleteStreamVideo(videoId).catch(() => {}) : Promise.resolve();
     })
   );
 
@@ -209,8 +233,8 @@ export async function submitVerification(req: Request, res: Response) {
     throw new HttpError(409, "Already verified");
   }
 
-  partner.idDocument = { type: idType, imageUrl: uploadedFileUrl(idImage.filename) };
-  partner.selfieImageUrl = uploadedFileUrl(selfieImage.filename);
+  partner.idDocument = { type: idType, imageUrl: await uploadedFileUrl(idImage) };
+  partner.selfieImageUrl = await uploadedFileUrl(selfieImage);
   partner.verificationStatus = "in_review";
   partner.rejectionReason = undefined;
   if (age !== undefined) partner.age = Number(age);

@@ -2,7 +2,7 @@ import "dotenv/config";
 import path from "path";
 import mongoose from "mongoose";
 import { Partner } from "../models/Partner";
-import { uploadPreviewVideo, deleteDriveFile, extractDriveFileId } from "../common/utils/googleDrive";
+import { uploadPreviewVideo, deleteStreamVideo, extractStreamVideoId } from "../common/utils/bunnyStream";
 
 const VIDEOS_DIR = "C:\\Users\\ASD\\Downloads\\15 videos - Compressed";
 
@@ -31,9 +31,9 @@ async function main() {
 
   const wrongPartner = await Partner.findById(WRONGLY_SET_PARTNER_ID).select("previewUrl");
   if (wrongPartner?.previewUrl) {
-    const fileId = extractDriveFileId(wrongPartner.previewUrl);
+    const videoId = extractStreamVideoId(wrongPartner.previewUrl);
     console.log(`Clearing wrongly-set previewUrl on ${WRONGLY_SET_PARTNER_ID} ...`);
-    if (fileId) await deleteDriveFile(fileId).catch((err) => console.warn("  drive delete failed:", err.message));
+    if (videoId) await deleteStreamVideo(videoId).catch((err) => console.warn("  stream delete failed:", err.message));
     wrongPartner.previewUrl = undefined;
     await wrongPartner.save();
     console.log("  cleared");

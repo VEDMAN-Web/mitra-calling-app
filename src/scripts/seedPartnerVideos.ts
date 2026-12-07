@@ -2,7 +2,7 @@ import "dotenv/config";
 import path from "path";
 import mongoose from "mongoose";
 import { Partner } from "../models/Partner";
-import { uploadPreviewVideo } from "../common/utils/googleDrive";
+import { uploadPreviewVideo } from "../common/utils/bunnyStream";
 
 const VIDEOS_DIR = "C:\\Users\\ASD\\Downloads\\Sequence 01";
 
