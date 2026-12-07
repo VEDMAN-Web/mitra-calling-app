@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mitra_user_app/core/network/api_response.dart';
 import 'package:mitra_user_app/core/network/api_service.dart';
 import 'package:mitra_user_app/data/repositories/diamond_repository.dart';
+import 'package:mitra_user_app/core/payments/payment_checkout.dart';
 import 'package:mitra_user_app/features/video_call/view/diamonds_ran_out_dialog.dart';
+
+import 'support/fake_checkout.dart';
 
 class _Api extends Fake implements ApiService {
   final List<String> paths = [];
@@ -49,8 +52,11 @@ void main() {
     addTearDown(tester.view.reset);
     final api = _Api();
     await tester.pumpWidget(
-      RepositoryProvider(
-        create: (_) => DiamondRepository(apiService: api),
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider(create: (_) => DiamondRepository(apiService: api)),
+          RepositoryProvider<PaymentCheckout>(create: (_) => FakeCheckout()),
+        ],
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
@@ -152,9 +158,7 @@ void main() {
       expect(find.text('End this call and come back later.'), findsOneWidget);
     }
 
-    testWidgets('hasEnoughDiamonds true: Spend Diamonds', (
-      tester,
-    ) async {
+    testWidgets('hasEnoughDiamonds true: Spend Diamonds', (tester) async {
       final events = <String>[];
       await open(tester, events: events, hasEnoughDiamonds: true);
       expectSharedCopy();
@@ -163,7 +167,10 @@ void main() {
       // Not the "not enough diamonds" / original copy.
       expect(find.text('Buy Diamonds & Continue'), findsNothing);
       expect(find.text('Your Diamonds Ran Out!'), findsNothing);
-      expect(find.byKey(const ValueKey('diamonds-ran-out-spend')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('diamonds-ran-out-spend')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('diamonds-ran-out-buy')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('diamonds-ran-out-spend')));
@@ -173,52 +180,46 @@ void main() {
       expect(events, ['spendDiamonds']);
     });
 
-    testWidgets(
-      'hasEnoughDiamonds false: Purchase (Buy) Diamonds',
-      (tester) async {
-        final events = <String>[];
-        final api = await open(tester, events: events, hasEnoughDiamonds: false);
-        expectSharedCopy();
-        expect(find.text('Buy Diamonds & Continue'), findsOneWidget);
-        expect(
-          find.text('Recharge to keep chatting without trouble.'),
-          findsOneWidget,
-        );
-        expect(find.text('Spend Diamonds & Continue'), findsNothing);
-        expect(
-          find.byKey(const ValueKey('diamonds-ran-out-buy')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('diamonds-ran-out-spend')),
-          findsNothing,
-        );
+    testWidgets('hasEnoughDiamonds false: Purchase (Buy) Diamonds', (
+      tester,
+    ) async {
+      final events = <String>[];
+      final api = await open(tester, events: events, hasEnoughDiamonds: false);
+      expectSharedCopy();
+      expect(find.text('Buy Diamonds & Continue'), findsOneWidget);
+      expect(
+        find.text('Recharge to keep chatting without trouble.'),
+        findsOneWidget,
+      );
+      expect(find.text('Spend Diamonds & Continue'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('diamonds-ran-out-buy')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('diamonds-ran-out-spend')),
+        findsNothing,
+      );
 
-        await tester.tap(find.byKey(const ValueKey('diamonds-ran-out-buy')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(dialog), findsNothing);
-        // Same existing Diamond Purchase Dialog as every other caller.
-        expect(find.byKey(purchase), findsOneWidget);
-        expect(api.paths, ['/api/diamonds/packages']);
-        expect(events, ['dismissed'], reason: 'buy also reports a dismissal');
-      },
-    );
+      await tester.tap(find.byKey(const ValueKey('diamonds-ran-out-buy')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(dialog), findsNothing);
+      // Same existing Diamond Purchase Dialog as every other caller.
+      expect(find.byKey(purchase), findsOneWidget);
+      expect(api.paths, ['/api/diamonds/packages']);
+      expect(events, ['dismissed'], reason: 'buy also reports a dismissal');
+    });
 
     for (final answer in [true, false]) {
-      testWidgets(
-        'Talk Tomorrow and the close button still just dismiss '
-        '(hasEnoughDiamonds: $answer)',
-        (tester) async {
-          final events = <String>[];
-          await open(tester, events: events, hasEnoughDiamonds: answer);
-          await tester.tap(
-            find.byKey(const ValueKey('diamonds-ran-out-later')),
-          );
-          await tester.pumpAndSettle();
-          expect(find.byKey(dialog), findsNothing);
-          expect(events, ['dismissed']);
-        },
-      );
+      testWidgets('Talk Tomorrow and the close button still just dismiss '
+          '(hasEnoughDiamonds: $answer)', (tester) async {
+        final events = <String>[];
+        await open(tester, events: events, hasEnoughDiamonds: answer);
+        await tester.tap(find.byKey(const ValueKey('diamonds-ran-out-later')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(dialog), findsNothing);
+        expect(events, ['dismissed']);
+      });
 
       testWidgets(
         'fits a small phone without overflow (hasEnoughDiamonds: $answer)',

@@ -24,6 +24,8 @@ class ApiEndpoints {
   static const String diamondBalance = '/api/diamonds/balance';
   static const String diamondPackages = '/api/diamonds/packages';
   static const String diamondPurchase = '/api/diamonds/purchase';
+  static const String diamondRazorpayOrder = '/api/diamonds/razorpay/order';
+  static const String diamondRazorpayVerify = '/api/diamonds/razorpay/verify';
   static const String myProfile = '/api/users/me';
   static const String discover = '/api/discover';
   static const String favorites = '/api/discover/favorites';

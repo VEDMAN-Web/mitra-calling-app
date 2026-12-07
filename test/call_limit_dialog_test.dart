@@ -9,7 +9,10 @@ import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/core/network/api_response.dart';
 import 'package:mitra_user_app/core/network/api_service.dart';
 import 'package:mitra_user_app/data/repositories/diamond_repository.dart';
+import 'package:mitra_user_app/core/payments/payment_checkout.dart';
 import 'package:mitra_user_app/features/video_call/view/call_limit_dialog.dart';
+
+import 'support/fake_checkout.dart';
 
 /// The real response shape, plus one pack with a discount so the "% Off"
 /// badge and struck-through price can be checked.
@@ -53,7 +56,18 @@ class _Api extends Fake implements ApiService {
     CancelToken? cancelToken,
   }) async {
     paths.add(path);
-    purchases.add(data);
+    if (path == '/api/diamonds/razorpay/order') {
+      purchases.add(data);
+      return ApiResponse(
+        statusCode: 201,
+        data: {
+          'keyId': 'rzp_test_key',
+          'orderId': 'order_1',
+          'amount': 10000,
+          'currency': 'INR',
+        },
+      );
+    }
     return ApiResponse(
       statusCode: 200,
       data: jsonDecode(
@@ -69,8 +83,11 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2340);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      RepositoryProvider(
-        create: (_) => DiamondRepository(apiService: api),
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider(create: (_) => DiamondRepository(apiService: api)),
+          RepositoryProvider<PaymentCheckout>(create: (_) => FakeCheckout()),
+        ],
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
@@ -105,7 +122,10 @@ void main() {
     // Real values from the response.
     expect(find.text('600'), findsOneWidget);
     expect(find.text('8,820'), findsOneWidget);
-    expect(find.text('Get Free'), findsNWidgets(4));
+    expect(find.text('₹49'), findsOneWidget);
+    expect(find.text('₹99'), findsOneWidget);
+    expect(find.text('₹199'), findsOneWidget);
+    expect(find.text('₹100'), findsOneWidget);
     expect(find.text('Diamonds'), findsNothing);
     // Discount pack: badge and struck-through old price.
     expect(find.text('60% Off'), findsOneWidget);
@@ -149,7 +169,7 @@ void main() {
     expect(api.purchases, [
       {'packageId': 'deal'},
     ]);
-    expect(api.paths.last, '/api/diamonds/purchase');
+    expect(api.paths.last, '/api/diamonds/razorpay/verify');
     // Success closes the dialog.
     expect(find.byKey(const ValueKey('call-limit-dialog')), findsNothing);
     await tester.pump(const Duration(seconds: 4)); // toast timer

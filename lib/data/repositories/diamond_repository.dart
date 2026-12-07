@@ -3,6 +3,7 @@ import '../../core/network/api_service.dart';
 import '../models/diamond_balance_response.dart';
 import '../models/diamond_packages_response.dart';
 import '../models/diamond_purchase_response.dart';
+import '../models/razorpay_order_response.dart';
 
 class DiamondRepository {
   DiamondRepository({required ApiService apiService}) : _api = apiService;
@@ -26,6 +27,33 @@ class DiamondRepository {
     final response = await _api.post(
       ApiEndpoints.diamondPurchase,
       data: {'packageId': packageId},
+    );
+    return DiamondPurchaseResponse.fromJson(response.data);
+  }
+
+  /// Creates a Razorpay order for [packageId]; the server sets the price.
+  Future<RazorpayOrderResponse> createRazorpayOrder(String packageId) async {
+    final response = await _api.post(
+      ApiEndpoints.diamondRazorpayOrder,
+      data: {'packageId': packageId},
+    );
+    return RazorpayOrderResponse.fromJson(response.data);
+  }
+
+  /// Sends Razorpay Checkout's result to the server, which checks it and
+  /// adds the diamonds once.
+  Future<DiamondPurchaseResponse> verifyRazorpayPayment({
+    required String orderId,
+    required String paymentId,
+    required String signature,
+  }) async {
+    final response = await _api.post(
+      ApiEndpoints.diamondRazorpayVerify,
+      data: {
+        'razorpayOrderId': orderId,
+        'razorpayPaymentId': paymentId,
+        'razorpaySignature': signature,
+      },
     );
     return DiamondPurchaseResponse.fromJson(response.data);
   }

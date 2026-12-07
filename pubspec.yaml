@@ -48,6 +48,7 @@ dependencies:
   timezone: ^0.10.1
   socket_io_client: ^3.1.6
   agora_rtc_engine: ^6.6.4
+  razorpay_flutter: ^1.4.7
   webview_flutter: ^4.10.0
 
 dev_dependencies:

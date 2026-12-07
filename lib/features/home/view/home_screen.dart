@@ -34,6 +34,7 @@ import '../../profile/bloc/profile_bloc.dart';
 import '../../profile/view/profile_screen.dart';
 import '../../real_call/bloc/real_call_bloc.dart';
 import '../../real_call/view/real_call_screen.dart';
+import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../../wallet/view/wallet_screen.dart';
 import '../bloc/home_bloc.dart';
@@ -80,13 +81,17 @@ class HomeScreen extends StatelessWidget {
         // is only built after login, so the token is already stored.)
         BlocProvider(
           create: (ctx) =>
-              DiamondBloc(repository: ctx.read<DiamondRepository>())
+              DiamondBloc(
+                  repository: ctx.read<DiamondRepository>(),
+                  checkout: ctx.read<PaymentCheckout>(),
+                )
                 ..add(const DiamondBalanceRequested())
                 ..add(const DiamondPackagesRequested()),
         ),
         BlocProvider(
-          create: (ctx) => ProfileBloc(repository: ctx.read<ProfileRepository>())
-            ..add(const ProfileLoaded()),
+          create: (ctx) =>
+              ProfileBloc(repository: ctx.read<ProfileRepository>())
+                ..add(const ProfileLoaded()),
         ),
         // Fake "new message" notifications from Exclusive partners (the
         // Discover list already loaded), never while a call is on.
@@ -193,8 +198,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         onSpendDiamonds: () =>
             bloc.add(const DiscoverVideoCallContinueRequested()),
         onWatchAd: () => bloc.add(const DiscoverVideoCallContinueRequested()),
-        onDismissed: () =>
-            bloc.add(const DiscoverVideoCallContinueDismissed()),
+        onDismissed: () => bloc.add(const DiscoverVideoCallContinueDismissed()),
       );
     } finally {
       _ranOutDialogOpen = false;
@@ -440,9 +444,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listenWhen: (a, b) =>
               b.cancelRealCallNotice != 0 &&
               b.cancelRealCallNotice != a.cancelRealCallNotice,
-          listener: (context, _) => context.read<RealCallBloc>().add(
-            const RealCallCancelSilently(),
-          ),
+          listener: (context, _) =>
+              context.read<RealCallBloc>().add(const RealCallCancelSilently()),
         ),
         // Real call, billed minute by minute: push the new balance from
         // `call:diamonds_deducted` straight into the shared DiamondBloc, so
