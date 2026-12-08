@@ -15,13 +15,22 @@ import '../../../core/widgets/stat_tile.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/tip_card.dart';
 import '../../../data/models/earnings_models.dart';
+import '../../users/bloc/users_bloc.dart';
+import '../../users/view/user_call_tile.dart';
 import '../bloc/dashboard_bloc.dart';
 
 class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({super.key, required this.onOpenRewards});
+  const DashboardScreen({
+    super.key,
+    required this.onOpenRewards,
+    required this.onOpenUsers,
+  });
 
   /// Switches the shell to the Rewards tab.
   final VoidCallback onOpenRewards;
+
+  /// Switches the shell to the Users tab.
+  final VoidCallback onOpenUsers;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +79,7 @@ class DashboardScreen extends StatelessWidget {
                             summary: summary,
                             gifts: gifts,
                             onOpenRewards: onOpenRewards,
+                            onOpenUsers: onOpenUsers,
                           )
                         else if (state.error != null)
                           ErrorRetryView(
@@ -272,11 +282,13 @@ class _Body extends StatelessWidget {
     required this.summary,
     required this.gifts,
     required this.onOpenRewards,
+    required this.onOpenUsers,
   });
 
   final DashboardSummary summary;
   final GiftSummary gifts;
   final VoidCallback onOpenRewards;
+  final VoidCallback onOpenUsers;
 
   @override
   Widget build(BuildContext context) {
@@ -351,6 +363,8 @@ class _Body extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 26),
+          _UsersPreviewSection(onSeeAll: onOpenUsers),
           const SizedBox(height: 15),
           GestureDetector(
             onTap: openPayout,
@@ -415,6 +429,104 @@ class _EarningCard extends StatelessWidget {
               style: TextStyle(fontSize: 11, height: 1.35, color: soft),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A peek at a few callable users, with a link to the full Users tab.
+class _UsersPreviewSection extends StatelessWidget {
+  const _UsersPreviewSection({required this.onSeeAll});
+
+  static const int _previewCount = 6;
+
+  final VoidCallback onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<UsersBloc, UsersState>(
+      builder: (context, state) {
+        final users = state.users.items.take(_previewCount).toList();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Text(AppStrings.users, style: AppTypography.sectionTitle),
+                const Spacer(),
+                if (users.isNotEmpty)
+                  PressableScale(
+                    onTap: onSeeAll,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        vertical: 4,
+                        horizontal: 2,
+                      ),
+                      child: Text(
+                        AppStrings.seeAll,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.purpleBright,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 15),
+            if (state.isLoading)
+              const _UsersPreviewShimmer()
+            else if (state.error != null && state.users.page == 0)
+              ErrorRetryView(
+                message: state.error!,
+                compact: true,
+                onRetry: () =>
+                    context.read<UsersBloc>().add(const UsersStarted()),
+              )
+            else if (users.isEmpty)
+              const EmptyStateView(message: AppStrings.noUsers, emoji: '👥')
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 170,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.92,
+                ),
+                itemCount: users.length,
+                itemBuilder: (context, index) =>
+                    UserCallTile(user: users[index]),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _UsersPreviewShimmer extends StatelessWidget {
+  const _UsersPreviewShimmer();
+
+  @override
+  Widget build(BuildContext context) {
+    return AppShimmer(
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 170,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.92,
+        ),
+        itemCount: _UsersPreviewSection._previewCount,
+        itemBuilder: (context, index) => const ShimmerBox(
+          height: double.infinity,
+          radius: AppDimensions.radiusMd,
         ),
       ),
     );

@@ -1,0 +1,88 @@
+part of 'outgoing_call_bloc.dart';
+
+sealed class OutgoingCallEvent extends Equatable {
+  const OutgoingCallEvent();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// Kicks the call off: `call:start`, then ringing.
+class OutgoingCallStarted extends OutgoingCallEvent {
+  const OutgoingCallStarted();
+}
+
+/// Cancel (while ringing) or End (in the call).
+class OutgoingCallHangUpRequested extends OutgoingCallEvent {
+  const OutgoingCallHangUpRequested();
+}
+
+class OutgoingCallMuteToggled extends OutgoingCallEvent {
+  const OutgoingCallMuteToggled();
+}
+
+class OutgoingCallSpeakerToggled extends OutgoingCallEvent {
+  const OutgoingCallSpeakerToggled();
+}
+
+class OutgoingCallCameraFlipped extends OutgoingCallEvent {
+  const OutgoingCallCameraFlipped();
+}
+
+// Internal: socket events, engine events and timers.
+
+class _OutgoingAccepted extends OutgoingCallEvent {
+  const _OutgoingAccepted(this.accepted);
+  final CallAccepted accepted;
+
+  @override
+  List<Object?> get props => [accepted];
+}
+
+class _OutgoingDeclined extends OutgoingCallEvent {
+  const _OutgoingDeclined(this.callId);
+  final String callId;
+
+  @override
+  List<Object?> get props => [callId];
+}
+
+class _OutgoingMissed extends OutgoingCallEvent {
+  const _OutgoingMissed(this.callId);
+  final String callId;
+
+  @override
+  List<Object?> get props => [callId];
+}
+
+class _OutgoingEnded extends OutgoingCallEvent {
+  const _OutgoingEnded(this.ended);
+  final EndedCall ended;
+
+  @override
+  List<Object?> get props => [ended];
+}
+
+class _OutgoingRingExpired extends OutgoingCallEvent {
+  const _OutgoingRingExpired();
+}
+
+class _OutgoingGraceExpired extends OutgoingCallEvent {
+  const _OutgoingGraceExpired();
+}
+
+class _OutgoingDurationExpired extends OutgoingCallEvent {
+  const _OutgoingDurationExpired();
+}
+
+class _OutgoingEngineEvent extends OutgoingCallEvent {
+  const _OutgoingEngineEvent(this.event);
+  final VideoEngineEvent event;
+
+  @override
+  List<Object?> get props => [event];
+}
+
+class _OutgoingTicked extends OutgoingCallEvent {
+  const _OutgoingTicked();
+}

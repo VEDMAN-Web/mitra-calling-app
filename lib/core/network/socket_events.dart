@@ -2,8 +2,9 @@
 /// call). All of them share one connection.
 ///
 /// The server has no typing, read-receipt or presence events, and rooms are
-/// joined automatically on connect. The partner never starts a call, so
-/// `call:start` is deliberately absent.
+/// joined automatically on connect. The partner mostly only answers calls;
+/// the Users tab is the one place it starts one (`call:start`), mirroring
+/// the `{ partnerId }` flow documented for the user app with `{ userId }`.
 class SocketEvents {
   SocketEvents._();
 
@@ -33,4 +34,19 @@ class SocketEvents {
 
   /// Client → server: `{callId}`; ack `{call, diamondBalance?}` or `{error}`.
   static const String callEnd = 'call:end';
+
+  /// Client → server, from the Users tab: `{userId}`; ack
+  /// `{call, channel, token}` (channel/token are this partner's, to join
+  /// once accepted) or `{error}`.
+  static const String callStart = 'call:start';
+
+  /// Server → client: `{callId, channel}` — the called user accepted.
+  static const String callAccepted = 'call:accepted';
+
+  /// Server → client: `{callId}` — the called user declined.
+  static const String callDeclined = 'call:declined';
+
+  /// Client → server, once this device's Agora join succeeds:
+  /// `{callId, intervalSeconds?}`; ack `{ok: true}` or `{error}`.
+  static const String callJoined = 'call:joined';
 }

@@ -272,6 +272,15 @@ class CallBloc extends Bloc<CallEvent, CallState> {
           '-> active',
         );
         emit(state.copyWith(phase: CallPhase.active));
+        // Tells the server this side has joined, so billing (and the
+        // partner's earnings) can start once the user has too.
+        unawaited(
+          _repository
+              .markJoined(call.callId)
+              .catchError(
+                (e) => logAgoraPartner('markJoined() failed (ignored): $e'),
+              ),
+        );
       case EngineRemoteJoined(:final uid):
         logAgoraPartner('callId=${call.callId}: remote user joined — uid=$uid');
         _remoteGoneTimer?.cancel();

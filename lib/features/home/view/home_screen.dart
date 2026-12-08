@@ -15,9 +15,11 @@ import '../../gift_rewards/bloc/gift_rewards_bloc.dart';
 import '../../gift_rewards/view/gift_rewards_screen.dart';
 import '../../profile/bloc/profile_bloc.dart';
 import '../../profile/view/profile_screen.dart';
+import '../../users/bloc/users_bloc.dart';
+import '../../users/view/users_screen.dart';
 import '../bloc/home_bloc.dart';
 
-enum HomeTab { home, chats, rewards, me }
+enum HomeTab { home, users, chats, rewards, me }
 
 /// Bottom-tab shell. Each tab's bloc lives here so its state survives tab
 /// switches.
@@ -28,6 +30,11 @@ class HomeScreen extends StatelessWidget {
 
   static const List<NavItem> _items = [
     NavItem(AppStrings.navHome, Icons.home_outlined, Icons.home_outlined),
+    NavItem(
+      AppStrings.navUsers,
+      Icons.videocam_outlined,
+      Icons.videocam_rounded,
+    ),
     NavItem(
       AppStrings.navChats,
       Icons.chat_bubble_outline_rounded,
@@ -60,6 +67,10 @@ class HomeScreen extends StatelessWidget {
             repository: partners,
             reconnected: ctx.read<ChatRepository>().reconnected,
           )..add(const DashboardStarted()),
+        ),
+        BlocProvider(
+          create: (_) =>
+              UsersBloc(repository: partners)..add(const UsersStarted()),
         ),
         BlocProvider(
           create: (ctx) =>
@@ -96,7 +107,9 @@ class HomeScreen extends StatelessWidget {
                   children: [
                     DashboardScreen(
                       onOpenRewards: () => selectTab(HomeTab.rewards),
+                      onOpenUsers: () => selectTab(HomeTab.users),
                     ),
+                    const UsersScreen(),
                     const ChatsScreen(),
                     GiftRewardsScreen(onBack: () => selectTab(HomeTab.home)),
                     ProfileScreen(

@@ -201,6 +201,14 @@ class FakeApi implements HttpClientAdapter {
         },
       ],
     }),
+    'GET /partners/users': (_) => const FakeReply({
+      'page': 1,
+      'limit': 20,
+      'users': [
+        {'_id': 'u1', 'name': 'Rahul'},
+        {'_id': 'u2', 'name': 'Karan'},
+      ],
+    }),
     'GET /partners/calls/history': (_) => const FakeReply({
       'page': 1,
       'limit': 20,

@@ -73,6 +73,8 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
         RepositoryProvider.value(value: deps.mediaPicker),
         RepositoryProvider.value(value: SplashDuration(widget.splashDuration)),
         RepositoryProvider.value(value: deps.callEngine),
+        RepositoryProvider.value(value: deps.calls),
+        RepositoryProvider.value(value: deps.callPermissions),
       ],
       // One CallBloc for the whole app: one call, one engine, one set of
       // call listeners, and the call screens opened only from here.

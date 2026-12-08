@@ -6,8 +6,8 @@ import '../../core/utils/json_parsing.dart';
 import '../models/call_models.dart';
 import '../services/call_socket_service.dart';
 
-/// Incoming video calls for the partner. The partner only answers calls;
-/// it never starts one.
+/// Video calls for the partner: answering calls from users, and — from the
+/// Users tab — starting calls to them.
 class CallRepository {
   CallRepository({required this._realtime, required this._storage});
 
@@ -68,6 +68,34 @@ class CallRepository {
       .where((c) => c != null)
       .cast<EndedCall>();
 
+  /// The user accepted a call this partner started.
+  Stream<CallAccepted> get acceptedCalls => _realtime.accepted
+      .map((data) {
+        final accepted = CallAccepted.tryParse(data);
+        logAgoraPartner(
+          accepted == null
+              ? 'call:accepted payload could not be parsed'
+              : 'call:accepted parsed OK — callId=${accepted.callId} '
+                    'channel=${accepted.channel}',
+        );
+        return accepted;
+      })
+      .where((c) => c != null)
+      .cast<CallAccepted>();
+
+  /// The user declined a call this partner started.
+  Stream<String> get declinedCalls => _realtime.declined
+      .map((data) {
+        final id = Json.id(Json.map(data)['callId']);
+        logAgoraPartner(
+          id.isEmpty
+              ? 'call:declined payload had no callId'
+              : 'call:declined parsed OK — callId=$id',
+        );
+        return id;
+      })
+      .where((id) => id.isNotEmpty);
+
   /// The Agora uid for this partner: the last 8 hex digits of their id,
   /// the same formula as the server's `uidFromId()`, so both sides agree.
   int? get localUid {
@@ -118,6 +146,37 @@ class CallRepository {
   Future<void> end(String callId) async {
     logAgoraPartner('end(): callId=$callId');
     _checked(await _realtime.end(callId));
+  }
+
+  /// Starts a call to [userId] from the Users tab. Returns the channel and
+  /// this partner's token to join once the user accepts.
+  Future<OutgoingCallStart> startCall(String userId) async {
+    logAgoraPartner('startCall(): requesting channel/token for userId=$userId');
+    final ack = _checked(await _realtime.start(userId));
+    final channel = Json.string(ack['channel']) ?? '';
+    final token = Json.string(ack['token']) ?? '';
+    final call = Json.map(ack['call']);
+    final callId = Json.id(call['_id'] ?? call['id'] ?? ack['callId']);
+    logAgoraPartner(
+      'startCall(): callId="${callId.isEmpty ? 'MISSING' : callId}" '
+      'channel="${channel.isEmpty ? 'MISSING' : channel}" '
+      'token=${token.isEmpty ? 'MISSING' : '${token.length} chars received'}',
+    );
+    if (callId.isEmpty || channel.isEmpty || token.isEmpty) {
+      logAgoraPartner(
+        'startCall(): FAILING — server ack did not include a usable '
+        'call id/channel/token',
+      );
+      throw const ApiException(callJoinFailedMessage);
+    }
+    return OutgoingCallStart(callId: callId, channel: channel, token: token);
+  }
+
+  /// Tells the server this device's Agora join succeeded, so billing and
+  /// the partner's earnings for this call can start.
+  Future<void> markJoined(String callId) async {
+    logAgoraPartner('markJoined(): callId=$callId');
+    _checked(await _realtime.joined(callId));
   }
 
   static const String callJoinFailedMessage =

@@ -1,0 +1,400 @@
+import 'dart:async';
+
+import 'package:equatable/equatable.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/constants/app_strings.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../core/services/call_permissions.dart';
+import '../../../core/services/video_call_engine.dart';
+import '../../../core/utils/agora_debug_log.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../data/models/call_models.dart';
+import '../../../data/models/partner_user.dart';
+import '../../../data/repositories/call_repository.dart';
+
+part 'outgoing_call_event.dart';
+part 'outgoing_call_state.dart';
+
+/// A call the partner starts from the Users tab: start → ring (10s, plus a
+/// 1s grace) → connecting → active (capped at 1 minute) → ended.
+///
+/// One of these is created per call, scoped to the screen that shows it —
+/// unlike [CallRepository]'s incoming-call flow (app-wide, one call at a
+/// time), this is a user-initiated action with its own lifetime.
+class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
+  OutgoingCallBloc({
+    required PartnerUser user,
+    required this._repository,
+    required this._engine,
+    this._permissions = const CallPermissions(),
+    this.ringTimeout = const Duration(seconds: 10),
+    this.connectGrace = const Duration(seconds: 1),
+    this.maxCallDuration = const Duration(seconds: 60),
+  }) : super(OutgoingCallState(user: user)) {
+    on<OutgoingCallStarted>(_onStarted);
+    on<OutgoingCallHangUpRequested>(_onHangUp);
+    on<_OutgoingAccepted>(_onAccepted);
+    on<_OutgoingDeclined>(_onDeclined);
+    on<_OutgoingMissed>(_onMissed);
+    on<_OutgoingEnded>(_onEnded);
+    on<_OutgoingRingExpired>(_onRingExpired);
+    on<_OutgoingGraceExpired>(_onGraceExpired);
+    on<_OutgoingDurationExpired>(_onDurationExpired);
+    on<_OutgoingEngineEvent>(_onEngine);
+    on<_OutgoingTicked>(
+      (e, emit) =>
+          emit(state.copyWith(elapsedSeconds: state.elapsedSeconds + 1)),
+    );
+    on<OutgoingCallMuteToggled>(_onMute);
+    on<OutgoingCallSpeakerToggled>(_onSpeaker);
+    on<OutgoingCallCameraFlipped>((e, emit) => _engine.switchCamera());
+
+    _subscriptions = [
+      _repository.acceptedCalls.listen((c) => add(_OutgoingAccepted(c))),
+      _repository.declinedCalls.listen((id) => add(_OutgoingDeclined(id))),
+      _repository.missedCalls.listen((id) => add(_OutgoingMissed(id))),
+      _repository.endedCalls.listen((c) => add(_OutgoingEnded(c))),
+      _engine.events.listen((e) => add(_OutgoingEngineEvent(e))),
+    ];
+  }
+
+  final CallRepository _repository;
+  final VideoCallEngine _engine;
+  final CallPermissions _permissions;
+
+  /// How long to ring before the 1s grace window.
+  final Duration ringTimeout;
+
+  /// Extra time given after [ringTimeout] before giving up as unanswered.
+  final Duration connectGrace;
+
+  /// Hard cap on a connected call's length.
+  final Duration maxCallDuration;
+
+  late final List<StreamSubscription<Object?>> _subscriptions;
+  Timer? _ringTimer;
+  Timer? _graceTimer;
+  Timer? _durationTimer;
+  StreamSubscription<void>? _clock;
+
+  Future<void> _onStarted(
+    OutgoingCallStarted event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (state.phase != OutgoingCallPhase.idle) return;
+    logAgoraPartner(
+      'OutgoingCallBloc: starting a call to userId=${state.user.id} '
+      '(${state.user.name}) — asking for camera/microphone permission',
+    );
+    emit(state.copyWith(phase: OutgoingCallPhase.starting));
+    if (!await _permissions.request()) {
+      logAgoraPartner('camera/microphone permission DENIED — call aborted');
+      emit(
+        state
+            .copyWith(phase: OutgoingCallPhase.ended)
+            .withNotice(AppStrings.callPermissionsNeededToStart, isError: true),
+      );
+      return;
+    }
+    final uid = _repository.localUid;
+    if (uid == null) {
+      logAgoraPartner('ABORTING start: no valid Agora uid for this partner');
+      emit(
+        state
+            .copyWith(phase: OutgoingCallPhase.ended)
+            .withNotice(CallRepository.callJoinFailedMessage, isError: true),
+      );
+      return;
+    }
+    OutgoingCallStart start;
+    try {
+      start = await _repository.startCall(state.user.id);
+    } catch (e) {
+      logAgoraPartner('call:start FAILED for userId=${state.user.id}: $e');
+      emit(
+        state
+            .copyWith(phase: OutgoingCallPhase.ended)
+            .withNotice(ApiException.messageOf(e), isError: true),
+      );
+      return;
+    }
+    logAgoraPartner(
+      'call:start OK — callId=${start.callId} channel="${start.channel}" — '
+      'ringing for ${ringTimeout.inSeconds}s',
+    );
+    emit(
+      state.copyWith(
+        phase: OutgoingCallPhase.ringing,
+        callId: start.callId,
+        channel: start.channel,
+        token: start.token,
+      ),
+    );
+    _ringTimer = Timer(ringTimeout, () => add(const _OutgoingRingExpired()));
+  }
+
+  void _onRingExpired(
+    _OutgoingRingExpired event,
+    Emitter<OutgoingCallState> emit,
+  ) {
+    if (state.phase != OutgoingCallPhase.ringing) return;
+    logAgoraPartner(
+      'callId=${state.callId}: ${ringTimeout.inSeconds}s ring window '
+      'elapsed with no answer — giving ${connectGrace.inSeconds}s more',
+    );
+    _graceTimer = Timer(connectGrace, () => add(const _OutgoingGraceExpired()));
+  }
+
+  Future<void> _onGraceExpired(
+    _OutgoingGraceExpired event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (state.phase != OutgoingCallPhase.ringing) return;
+    logAgoraPartner(
+      'callId=${state.callId}: still unanswered after the grace window — '
+      'ending automatically',
+    );
+    await _endLocally(
+      emit,
+      notice: AppStrings.callNoAnswerFrom(state.user.name),
+    );
+  }
+
+  Future<void> _onAccepted(
+    _OutgoingAccepted event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (state.callId != event.accepted.callId ||
+        state.phase != OutgoingCallPhase.ringing) {
+      return;
+    }
+    _ringTimer?.cancel();
+    _graceTimer?.cancel();
+    final uid = _repository.localUid;
+    final channel = event.accepted.channel.isNotEmpty
+        ? event.accepted.channel
+        : state.channel;
+    if (uid == null || channel == null || state.token == null) {
+      await _endLocally(
+        emit,
+        notice: CallRepository.callJoinFailedMessage,
+        isError: true,
+      );
+      return;
+    }
+    logAgoraPartner(
+      'callId=${state.callId}: user accepted — joining Agora channel='
+      '"$channel" uid=$uid',
+    );
+    emit(state.copyWith(phase: OutgoingCallPhase.connecting, channel: channel));
+    try {
+      await _engine.join(token: state.token!, channel: channel, uid: uid);
+    } catch (e) {
+      logAgoraPartner('engine.join() THREW for channel="$channel": $e');
+      await _endLocally(
+        emit,
+        notice: CallRepository.callJoinFailedMessage,
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _onEngine(
+    _OutgoingEngineEvent event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (!state.isInCall) return;
+    switch (event.event) {
+      case EngineJoined():
+        logAgoraPartner(
+          'callId=${state.callId}: local device joined — phase -> active, '
+          'capped at ${maxCallDuration.inSeconds}s',
+        );
+        emit(state.copyWith(phase: OutgoingCallPhase.active));
+        _durationTimer = Timer(
+          maxCallDuration,
+          () => add(const _OutgoingDurationExpired()),
+        );
+        unawaited(
+          _repository
+              .markJoined(state.callId!)
+              .catchError(
+                (e) => logAgoraPartner('markJoined() failed (ignored): $e'),
+              ),
+        );
+      case EngineRemoteJoined(:final uid):
+        emit(state.copyWith(remoteUid: uid, isReconnecting: false));
+        _clock ??= Stream<void>.periodic(
+          const Duration(seconds: 1),
+        ).listen((_) => add(const _OutgoingTicked()));
+      case EngineRemoteLeft(:final dropped):
+        emit(state.copyWith(remoteUid: null, isReconnecting: dropped));
+      case EngineReconnecting():
+        emit(state.copyWith(isReconnecting: true));
+      case EngineReconnected():
+        emit(state.copyWith(isReconnecting: false));
+      case EngineFailed(:final message):
+        logAgoraPartner('callId=${state.callId}: engine FAILED — $message');
+        await _endLocally(emit, notice: message, isError: true);
+    }
+  }
+
+  Future<void> _onDurationExpired(
+    _OutgoingDurationExpired event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (!state.isInCall) return;
+    logAgoraPartner(
+      'callId=${state.callId}: ${maxCallDuration.inSeconds}s limit reached '
+      '— ending automatically',
+    );
+    await _endLocally(
+      emit,
+      notice: AppStrings.callEndedAfter(
+        Formatters.duration(state.elapsedSeconds),
+      ),
+    );
+  }
+
+  Future<void> _onDeclined(
+    _OutgoingDeclined event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (state.callId != event.callId) return;
+    // Guards against a late/duplicate decline arriving after the call has
+    // already ended locally (e.g. our own ring timeout) or been accepted —
+    // without this, a stale event could re-emit "ended" and pop the call
+    // screen a second time, after it (and its BuildContext) are already
+    // gone.
+    if (state.phase != OutgoingCallPhase.ringing) return;
+    _stopTimers();
+    await _engine.leave();
+    emit(
+      state
+          .copyWith(phase: OutgoingCallPhase.ended)
+          .withNotice(AppStrings.callNoAnswerFrom(state.user.name)),
+    );
+  }
+
+  Future<void> _onMissed(
+    _OutgoingMissed event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (state.callId != event.callId) return;
+    if (state.phase != OutgoingCallPhase.ringing) return;
+    _stopTimers();
+    await _engine.leave();
+    emit(
+      state
+          .copyWith(phase: OutgoingCallPhase.ended)
+          .withNotice(AppStrings.callNoAnswerFrom(state.user.name)),
+    );
+  }
+
+  Future<void> _onEnded(
+    _OutgoingEnded event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (state.callId != event.ended.callId) return;
+    if (state.phase == OutgoingCallPhase.ended) return;
+    logAgoraPartner(
+      'callId=${state.callId}: server sent call:ended — '
+      'reason=${event.ended.reason}',
+    );
+    _stopTimers();
+    // Leave the Agora channel (and release its video views) before the UI
+    // acts on the "ended" phase and tears down the screen, so nothing is
+    // left attached once this call's widgets are gone.
+    await _engine.leave();
+    final message = switch (event.ended.reason) {
+      CallEndReason.outOfDiamonds => AppStrings.callEndedOutOfDiamonds,
+      CallEndReason.connectionLost => AppStrings.callEndedConnectionLost,
+      _ => AppStrings.callEndedAfter(
+        Formatters.duration(event.ended.durationSeconds ?? state.elapsedSeconds),
+      ),
+    };
+    emit(state.copyWith(phase: OutgoingCallPhase.ended).withNotice(message));
+  }
+
+  Future<void> _onHangUp(
+    OutgoingCallHangUpRequested event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (state.phase == OutgoingCallPhase.ended || state.isEnding) return;
+    await _endLocally(
+      emit,
+      notice: state.isInCall
+          ? AppStrings.callEndedAfter(Formatters.duration(state.elapsedSeconds))
+          : AppStrings.callNoAnswerFrom(state.user.name),
+    );
+  }
+
+  /// Leaves the Agora channel (if joined), tells the server, and moves to
+  /// [OutgoingCallPhase.ended] with a one-off [notice].
+  ///
+  /// Guarded against running twice (e.g. the ring timeout and a tapped
+  /// Cancel landing at the same moment) so the call screen is never asked
+  /// to pop a second time after it's already gone.
+  Future<void> _endLocally(
+    Emitter<OutgoingCallState> emit, {
+    required String notice,
+    bool isError = false,
+  }) async {
+    if (state.phase == OutgoingCallPhase.ended || state.isEnding) return;
+    _stopTimers();
+    emit(state.copyWith(isEnding: true));
+    await _engine.leave();
+    final callId = state.callId;
+    if (callId != null) {
+      try {
+        await _repository.end(callId);
+      } catch (e) {
+        logAgoraPartner('call:end for callId=$callId failed (ignored): $e');
+      }
+    }
+    emit(
+      state
+          .copyWith(phase: OutgoingCallPhase.ended, isEnding: false)
+          .withNotice(notice, isError: isError),
+    );
+  }
+
+  Future<void> _onMute(
+    OutgoingCallMuteToggled event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (!state.isInCall) return;
+    final muted = !state.isMuted;
+    emit(state.copyWith(isMuted: muted));
+    await _engine.setMicrophoneMuted(muted);
+  }
+
+  Future<void> _onSpeaker(
+    OutgoingCallSpeakerToggled event,
+    Emitter<OutgoingCallState> emit,
+  ) async {
+    if (!state.isInCall) return;
+    final on = !state.isSpeakerOn;
+    emit(state.copyWith(isSpeakerOn: on));
+    await _engine.setSpeakerphoneOn(on);
+  }
+
+  void _stopTimers() {
+    _ringTimer?.cancel();
+    _graceTimer?.cancel();
+    _durationTimer?.cancel();
+    _clock?.cancel();
+    _clock = null;
+  }
+
+  @override
+  Future<void> close() async {
+    _stopTimers();
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    await _engine.leave();
+    return super.close();
+  }
+}

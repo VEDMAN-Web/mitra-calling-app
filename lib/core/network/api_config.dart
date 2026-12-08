@@ -8,6 +8,7 @@ class ApiConfig {
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'https://143-244-141-17.sslip.io/api',
+   //  defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/api',
   );
 
   /// Socket.IO server (same host as the API, without `/api`). Override with
@@ -15,6 +16,7 @@ class ApiConfig {
   static const String socketUrl = String.fromEnvironment(
     'SOCKET_URL',
     defaultValue: 'https://143-244-141-17.sslip.io/'
+  //  defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/'
   );
 
   /// Agora project App ID. Not secret, and the backend doesn't serve it, so

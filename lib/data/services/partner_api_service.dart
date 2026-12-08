@@ -70,4 +70,8 @@ class PartnerApiService {
 
   Future<dynamic> getGifts({required int page, required int limit}) =>
       _client.get(ApiEndpoints.gifts, query: {'page': page, 'limit': limit});
+
+  /// Users the partner can call, for the Users tab grid.
+  Future<dynamic> getUsers({required int page, required int limit}) =>
+      _client.get(ApiEndpoints.users, query: {'page': page, 'limit': limit});
 }

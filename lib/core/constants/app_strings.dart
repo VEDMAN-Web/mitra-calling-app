@@ -150,9 +150,15 @@ class AppStrings {
 
   // Bottom navigation
   static const String navHome = 'Home';
+  static const String navUsers = 'Users';
   static const String navChats = 'Chats';
   static const String navRewards = 'Rewards';
   static const String navMe = 'Me';
+
+  // Users tab
+  static const String users = 'Users';
+  static const String noUsers = 'No users to call right now';
+  static const String seeAll = 'See all';
 
   // 10 Chats
   static const String chats = 'Chats';
@@ -344,6 +350,13 @@ class AppStrings {
   static const String callOngoing = 'Ongoing';
   static const String callPending = 'Requested';
   static const String videoCall = 'Video call';
+
+  // Outgoing calls (Users tab)
+  static const String callPermissionsNeededToStart =
+      'Allow camera and microphone access to start video calls.';
+  static const String callingEllipsis = 'Calling…';
+  static String callNoAnswerFrom(String name) => '$name didn’t answer';
+  static const String callCancel = 'Cancel';
 
   // Payout summary
   static const String walletAvailable = 'Wallet available';

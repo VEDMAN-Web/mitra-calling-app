@@ -121,6 +121,12 @@ class FakeSocketTransport implements SocketTransport {
         'call:end' => {
           'call': {'_id': data['callId'], 'status': 'ended'},
         },
+        'call:joined' => {'ok': true},
+        'call:start' => {
+          'call': {'_id': 'call-${data['userId']}'},
+          'channel': 'call_call-${data['userId']}',
+          'token': 'agora-token-call-${data['userId']}',
+        },
         _ => {
           'message': savedMessage(
             id: 'sent-${++_saved}',

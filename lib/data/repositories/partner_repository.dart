@@ -7,6 +7,7 @@ import '../models/gift_record.dart';
 import '../models/id_document_type.dart';
 import '../models/paginated_list.dart';
 import '../models/partner_profile.dart';
+import '../models/partner_user.dart';
 import '../services/partner_api_service.dart';
 
 /// Partner profile, verification, availability and earnings.
@@ -123,6 +124,18 @@ class PartnerRepository {
     await _api.getGifts(page: page, limit: limit),
     itemsKey: 'transactions',
     itemFromJson: GiftRecord.fromJson,
+    fallbackPage: page,
+    fallbackLimit: limit,
+  );
+
+  /// Users the partner can call (Users tab grid).
+  Future<PaginatedList<PartnerUser>> fetchUsers({
+    int page = 1,
+    int limit = 20,
+  }) async => PaginatedList.fromJson(
+    await _api.getUsers(page: page, limit: limit),
+    itemsKey: 'users',
+    itemFromJson: PartnerUser.fromJson,
     fallbackPage: page,
     fallbackLimit: limit,
   );

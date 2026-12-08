@@ -396,7 +396,7 @@ void main() {
   testWidgets('accepting a call request never starts a call', (tester) async {
     _setSize(tester, const Size(412, 915));
     final deps = await fakeDependencies(FakeApi());
-    await tester.pumpWidget(_harness(deps, AppRoutes.home, 1));
+    await tester.pumpWidget(_harness(deps, AppRoutes.home, HomeTab.chats.index));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rahul'));
     await tester.pumpAndSettle();
@@ -412,7 +412,7 @@ void main() {
   testWidgets('calls filter shows call history', (tester) async {
     _setSize(tester, const Size(412, 915));
     final deps = await fakeDependencies(FakeApi());
-    await tester.pumpWidget(_harness(deps, AppRoutes.home, 1));
+    await tester.pumpWidget(_harness(deps, AppRoutes.home, HomeTab.chats.index));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining(AppStrings.filterCalls));
     await tester.pumpAndSettle();
@@ -453,7 +453,7 @@ void main() {
     final api = FakeApi();
     final socket = FakeSocketTransport();
     final deps = await fakeDependencies(api, socket: socket);
-    await tester.pumpWidget(_harness(deps, AppRoutes.home, 3));
+    await tester.pumpWidget(_harness(deps, AppRoutes.home, HomeTab.me.index));
     await tester.pumpAndSettle();
     await openLogoutDialog(tester);
     await tester.tap(find.byKey(const Key('logout-confirm')));
@@ -481,7 +481,7 @@ void main() {
     _setSize(tester, const Size(412, 915));
     final api = FakeApi();
     final deps = await fakeDependencies(api);
-    await tester.pumpWidget(_harness(deps, AppRoutes.home, 3));
+    await tester.pumpWidget(_harness(deps, AppRoutes.home, HomeTab.me.index));
     await tester.pumpAndSettle();
     await openLogoutDialog(tester);
     await tester.tap(find.text(AppStrings.cancel));
@@ -500,7 +500,7 @@ void main() {
     api.routes['POST /partners/auth/logout'] = (_) =>
         const FakeReply({'message': 'Logout failed'}, status: 400);
     final deps = await fakeDependencies(api);
-    await tester.pumpWidget(_harness(deps, AppRoutes.home, 3));
+    await tester.pumpWidget(_harness(deps, AppRoutes.home, HomeTab.me.index));
     await tester.pumpAndSettle();
     await openLogoutDialog(tester);
     await tester.tap(find.byKey(const Key('logout-confirm')));

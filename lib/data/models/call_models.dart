@@ -57,6 +57,44 @@ class CallJoinInfo extends Equatable {
   List<Object?> get props => [channel, token];
 }
 
+/// What the server returns when the partner starts a call (`call:start`
+/// ack): the new call's id and where to join once the user accepts.
+class OutgoingCallStart extends Equatable {
+  const OutgoingCallStart({
+    required this.callId,
+    required this.channel,
+    required this.token,
+  });
+
+  final String callId;
+  final String channel;
+  final String token;
+
+  @override
+  List<Object?> get props => [callId, channel, token];
+}
+
+/// The called user accepted (`call:accepted`).
+class CallAccepted extends Equatable {
+  const CallAccepted({required this.callId, required this.channel});
+
+  static CallAccepted? tryParse(Object? data) {
+    final json = Json.map(data);
+    final callId = Json.id(json['callId']);
+    if (callId.isEmpty) return null;
+    return CallAccepted(
+      callId: callId,
+      channel: Json.string(json['channel']) ?? '',
+    );
+  }
+
+  final String callId;
+  final String channel;
+
+  @override
+  List<Object?> get props => [callId, channel];
+}
+
 /// Why a call finished (`call:ended` reason).
 enum CallEndReason {
   hangup,

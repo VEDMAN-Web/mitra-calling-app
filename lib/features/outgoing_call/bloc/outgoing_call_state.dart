@@ -1,0 +1,140 @@
+part of 'outgoing_call_bloc.dart';
+
+enum OutgoingCallPhase {
+  /// Not started yet.
+  idle,
+
+  /// `call:start` is in flight.
+  starting,
+
+  /// Waiting for the user to answer.
+  ringing,
+
+  /// Accepted; joining the Agora channel.
+  connecting,
+
+  /// In the channel (capped at [OutgoingCallBloc.maxCallDuration]).
+  active,
+
+  /// Finished: declined, missed, failed, hung up or timed out. [notice]
+  /// has why; the screen shows it and closes.
+  ended,
+}
+
+class OutgoingCallState extends Equatable {
+  const OutgoingCallState({
+    required this.user,
+    this.phase = OutgoingCallPhase.idle,
+    this.callId,
+    this.channel,
+    this.token,
+    this.isEnding = false,
+    this.remoteUid,
+    this.elapsedSeconds = 0,
+    this.isMuted = false,
+    this.isSpeakerOn = true,
+    this.isReconnecting = false,
+    this.notice,
+    this.noticeIsError = false,
+    this.noticeId = 0,
+  });
+
+  /// The user being called.
+  final PartnerUser user;
+  final OutgoingCallPhase phase;
+  final String? callId;
+
+  /// Agora channel, from the `call:start` ack or the accept payload.
+  final String? channel;
+
+  /// This partner's Agora token, from the `call:start` ack.
+  final String? token;
+
+  /// Cancel/End is waiting for the server.
+  final bool isEnding;
+
+  /// The user's Agora uid once their video arrives.
+  final int? remoteUid;
+
+  /// Talk time, counted from when the user joined.
+  final int elapsedSeconds;
+  final bool isMuted;
+  final bool isSpeakerOn;
+  final bool isReconnecting;
+
+  /// One-off message (ended, declined, missed, errors), keyed by [noticeId];
+  /// the screen shows it once and then closes.
+  final String? notice;
+  final bool noticeIsError;
+  final int noticeId;
+
+  bool get isInCall =>
+      phase == OutgoingCallPhase.connecting || phase == OutgoingCallPhase.active;
+
+  static const Object _keep = Object();
+
+  OutgoingCallState copyWith({
+    OutgoingCallPhase? phase,
+    Object? callId = _keep,
+    Object? channel = _keep,
+    Object? token = _keep,
+    bool? isEnding,
+    Object? remoteUid = _keep,
+    int? elapsedSeconds,
+    bool? isMuted,
+    bool? isSpeakerOn,
+    bool? isReconnecting,
+  }) => OutgoingCallState(
+    user: user,
+    phase: phase ?? this.phase,
+    callId: identical(callId, _keep) ? this.callId : callId as String?,
+    channel: identical(channel, _keep) ? this.channel : channel as String?,
+    token: identical(token, _keep) ? this.token : token as String?,
+    isEnding: isEnding ?? this.isEnding,
+    remoteUid: identical(remoteUid, _keep) ? this.remoteUid : remoteUid as int?,
+    elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
+    isMuted: isMuted ?? this.isMuted,
+    isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
+    isReconnecting: isReconnecting ?? this.isReconnecting,
+    notice: notice,
+    noticeIsError: noticeIsError,
+    noticeId: noticeId,
+  );
+
+  /// This state with a new one-off [message].
+  OutgoingCallState withNotice(String message, {bool isError = false}) =>
+      OutgoingCallState(
+        user: user,
+        phase: phase,
+        callId: callId,
+        channel: channel,
+        token: token,
+        isEnding: isEnding,
+        remoteUid: remoteUid,
+        elapsedSeconds: elapsedSeconds,
+        isMuted: isMuted,
+        isSpeakerOn: isSpeakerOn,
+        isReconnecting: isReconnecting,
+        notice: message,
+        noticeIsError: isError,
+        noticeId: noticeId + 1,
+      );
+
+  @override
+  List<Object?> get props => [
+    user,
+    phase,
+    callId,
+    channel,
+    token,
+    isEnding,
+    remoteUid,
+    elapsedSeconds,
+    isMuted,
+    isSpeakerOn,
+    isReconnecting,
+    notice,
+    noticeIsError,
+    noticeId,
+  ];
+}

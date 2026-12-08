@@ -32,6 +32,9 @@ class ApiEndpoints {
   // Partner Calls
   static const String callHistory = '/partners/calls/history';
 
+  // Partner Users (callable users grid)
+  static const String users = '/partners/users';
+
   // Partner Chats
   static const String chats = '/partners/chats';
   static String chatMessages(String conversationId) =>
