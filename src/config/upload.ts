@@ -2,16 +2,21 @@ import fs from "fs";
 import path from "path";
 import multer from "multer";
 import { HttpError } from "../common/utils/HttpError";
+import { uploadToBunny, isBunnyUrl, deleteFromBunny } from "../common/utils/bunny";
+
+export { toAbsoluteMediaUrl } from "../common/utils/bunny";
 
 export const UPLOADS_ROOT = path.join(process.cwd(), "uploads");
 const PARTNER_DOCS_DIR = path.join(UPLOADS_ROOT, "partners");
 const USER_IMAGES_DIR = path.join(UPLOADS_ROOT, "users");
 export const PARTNER_PREVIEW_CLIPS_DIR = path.join(UPLOADS_ROOT, "partnerPreviewClips");
+const PARTNER_REELS_DIR = path.join(UPLOADS_ROOT, "partnerReels");
 const CHAT_IMAGES_DIR = path.join(UPLOADS_ROOT, "chat");
 
 fs.mkdirSync(PARTNER_DOCS_DIR, { recursive: true });
 fs.mkdirSync(USER_IMAGES_DIR, { recursive: true });
 fs.mkdirSync(PARTNER_PREVIEW_CLIPS_DIR, { recursive: true });
+fs.mkdirSync(PARTNER_REELS_DIR, { recursive: true });
 fs.mkdirSync(CHAT_IMAGES_DIR, { recursive: true });
 
 function makeStorage(dir: string) {
@@ -70,6 +75,18 @@ export const uploadPartnerVideos = multer({
   },
 });
 
+export const uploadPartnerReel = multer({
+  storage: makeStorage(PARTNER_REELS_DIR),
+  limits: { fileSize: 50 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (!file.mimetype.startsWith("video/")) {
+      cb(new HttpError(400, "reel must be a video file"));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
 const VIDEO_FIELDS = new Set(["previewVideo", "videos"]);
 
 export const uploadPartnerMedia = multer({
@@ -103,23 +120,32 @@ export const uploadChatImage = multer({
   },
 });
 
-export function uploadedFileUrl(filename: string): string {
-  return `/uploads/partners/${filename}`;
+async function uploadAndCleanup(file: Express.Multer.File, remotePath: string): Promise<string> {
+  try {
+    return await uploadToBunny(file.path, remotePath, file.mimetype);
+  } finally {
+    await fs.promises.unlink(file.path).catch(() => {});
+  }
 }
 
-export function uploadedUserFileUrl(filename: string): string {
-  return `/uploads/users/${filename}`;
+export function uploadedFileUrl(file: Express.Multer.File): Promise<string> {
+  return uploadAndCleanup(file, `partners/${file.filename}`);
+}
+
+export function uploadedUserFileUrl(file: Express.Multer.File): Promise<string> {
+  return uploadAndCleanup(file, `users/${file.filename}`);
 }
 
 export function uploadedPreviewClipUrl(filename: string): string {
   return `/uploads/partnerPreviewClips/${filename}`;
 }
 
-export function uploadedChatImageUrl(filename: string): string {
-  return `/uploads/chat/${filename}`;
+export function uploadedChatImageUrl(file: Express.Multer.File): Promise<string> {
+  return uploadAndCleanup(file, `chat/${file.filename}`);
 }
 
 export async function deleteUserImage(imageUrl: string): Promise<void> {
+  if (isBunnyUrl(imageUrl)) return deleteFromBunny(imageUrl);
   if (!imageUrl.startsWith("/uploads/users/")) return;
   const filePath = path.join(USER_IMAGES_DIR, path.basename(imageUrl));
   try {
@@ -130,6 +156,7 @@ export async function deleteUserImage(imageUrl: string): Promise<void> {
 }
 
 export async function deletePartnerFile(fileUrl: string): Promise<void> {
+  if (isBunnyUrl(fileUrl)) return deleteFromBunny(fileUrl);
   if (!fileUrl.startsWith("/uploads/partners/")) return;
   const filePath = path.join(PARTNER_DOCS_DIR, path.basename(fileUrl));
   try {
@@ -137,4 +164,8 @@ export async function deletePartnerFile(fileUrl: string): Promise<void> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
+}
+
+export async function deleteChatImage(imageUrl: string): Promise<void> {
+  await deleteFromBunny(imageUrl);
 }

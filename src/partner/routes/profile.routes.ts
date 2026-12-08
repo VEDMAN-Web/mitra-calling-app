@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
-import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets } from "../../config/upload";
-import { getMe, updateMe, uploadPreviewVideo, uploadVideos, uploadAssets, submitVerification } from "../controllers/profile.controller";
+import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets, uploadPartnerReel } from "../../config/upload";
+import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideos, uploadAssets, uploadReel, submitVerification } from "../controllers/profile.controller";
 
 const router = Router();
 router.use(requirePartnerAuth);
@@ -59,10 +59,31 @@ router.patch("/me", uploadPartnerDocs.single("avatar"), asyncHandler(updateMe));
 
 /**
  * @openapi
+ * /partners/me:
+ *   delete:
+ *     summary: Delete my account
+ *     description: Permanently deletes the authenticated partner's account, removes their uploaded files (avatar, selfie, ID document, gallery images, preview video, videos, reels), and invalidates the bearer token used in this request. This cannot be undone.
+ *     tags: [Partner Profile]
+ *     responses:
+ *       200:
+ *         description: Account deleted
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *       404:
+ *         description: Partner not found
+ */
+router.delete("/me", asyncHandler(deleteMe));
+
+/**
+ * @openapi
  * /partners/me/preview-video:
  *   post:
  *     summary: Upload my preview video
- *     description: Uploads a short preview video clip. It is stored in this partner's folder in Google Drive and the resulting Drive link is saved as previewUrl. Any previously uploaded preview video is deleted from Drive.
+ *     description: Uploads a short preview video clip to Bunny Stream and saves the resulting playback link as previewUrl. Any previously uploaded preview video is deleted from Bunny Stream.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -86,7 +107,7 @@ router.post("/me/preview-video", uploadPartnerPreviewVideo.single("previewVideo"
  * /partners/me/videos:
  *   post:
  *     summary: Upload my profile videos (exactly 3)
- *     description: Replaces the partner's videos list with the uploaded clips, stored in this partner's folder in Google Drive. Requires exactly 3 videos, each up to 100MB. Any previously uploaded videos are deleted from Drive.
+ *     description: Replaces the partner's videos list with the uploaded clips, stored in Bunny Stream. Requires exactly 3 videos, each up to 100MB. Any previously uploaded videos are deleted from Bunny Stream.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -136,6 +157,30 @@ router.post("/me/videos", uploadPartnerVideos.array("videos", 3), asyncHandler(u
  *         description: At least 3 asset images are required, or a file is not an image, or exceeds 2MB
  */
 router.post("/me/assets", uploadPartnerAssets.array("assets", 5), asyncHandler(uploadAssets));
+
+/**
+ * @openapi
+ * /partners/me/reels:
+ *   post:
+ *     summary: Upload a reel
+ *     description: Uploads one short reel video to Bunny Stream (up to 50MB) and adds it to the partner's reels list. The local temp file is removed once the upload to Bunny Stream completes. Partners can upload any number of reels, one at a time.
+ *     tags: [Partner Profile]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [reel]
+ *             properties:
+ *               reel: { type: string, format: binary, description: "Reel video clip, up to 50MB." }
+ *     responses:
+ *       201:
+ *         description: Reel added
+ *       400:
+ *         description: reel file is required, is not a video, or exceeds 50MB
+ */
+router.post("/me/reels", uploadPartnerReel.single("reel"), asyncHandler(uploadReel));
 
 /**
  * @openapi

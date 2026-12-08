@@ -5,7 +5,7 @@ import { Partner } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
 import { notifyPartner } from "../../shared/services/notification.service";
-import { uploadPreviewVideo as uploadVideoToDrive, deleteDriveFile, extractDriveFileId } from "../../common/utils/googleDrive";
+import { uploadPreviewVideo as uploadVideoToStream, deleteStreamVideo, extractStreamVideoId } from "../../common/utils/bunnyStream";
 
 type MulterFiles = { [field: string]: Express.Multer.File[] };
 
@@ -23,17 +23,17 @@ function pickFiles(req: Request) {
   };
 }
 
-async function uploadToDriveAndCleanup(file: Express.Multer.File, partnerId: string): Promise<string> {
+async function uploadToStreamAndCleanup(file: Express.Multer.File, partnerId: string): Promise<string> {
   try {
-    return await uploadVideoToDrive(file.path, file.originalname, file.mimetype, partnerId);
+    return await uploadVideoToStream(file.path, file.originalname, file.mimetype, partnerId);
   } finally {
     await fs.promises.unlink(file.path).catch(() => {});
   }
 }
 
-async function deleteDriveUrl(url?: string): Promise<void> {
-  const fileId = url ? extractDriveFileId(url) : null;
-  if (fileId) await deleteDriveFile(fileId).catch(() => {});
+async function deleteStreamUrl(url?: string): Promise<void> {
+  const videoId = url ? extractStreamVideoId(url) : null;
+  if (videoId) await deleteStreamVideo(videoId).catch(() => {});
 }
 
 export async function listPendingPartners(_req: Request, res: Response) {
@@ -88,8 +88,8 @@ export async function createPartner(req: Request, res: Response) {
   if (!name) throw new HttpError(400, "name is required");
 
   const { avatarFile, assetFiles, previewVideoFile, videoFiles } = pickFiles(req);
-  const avatarUrl = avatarFile ? uploadedFileUrl(avatarFile.filename) : undefined;
-  const assets = assetFiles?.length ? assetFiles.map((f) => uploadedFileUrl(f.filename)) : undefined;
+  const avatarUrl = avatarFile ? await uploadedFileUrl(avatarFile) : undefined;
+  const assets = assetFiles?.length ? await Promise.all(assetFiles.map((f) => uploadedFileUrl(f))) : undefined;
 
   let partner;
   try {
@@ -112,8 +112,8 @@ export async function createPartner(req: Request, res: Response) {
 
   if (previewVideoFile || videoFiles?.length) {
     const partnerId = String(partner._id);
-    const previewUrl = previewVideoFile ? await uploadToDriveAndCleanup(previewVideoFile, partnerId) : undefined;
-    const videos = videoFiles?.length ? await Promise.all(videoFiles.map((f) => uploadToDriveAndCleanup(f, partnerId))) : undefined;
+    const previewUrl = previewVideoFile ? await uploadToStreamAndCleanup(previewVideoFile, partnerId) : undefined;
+    const videos = videoFiles?.length ? await Promise.all(videoFiles.map((f) => uploadToStreamAndCleanup(f, partnerId))) : undefined;
 
     partner = await Partner.findByIdAndUpdate(
       partner._id,
@@ -143,10 +143,10 @@ export async function updatePartner(req: Request, res: Response) {
   };
 
   const { avatarFile, assetFiles, previewVideoFile, videoFiles } = pickFiles(req);
-  const avatarUrl = avatarFile ? uploadedFileUrl(avatarFile.filename) : undefined;
-  const assets = assetFiles?.length ? assetFiles.map((f) => uploadedFileUrl(f.filename)) : undefined;
-  const previewUrl = previewVideoFile ? await uploadToDriveAndCleanup(previewVideoFile, id) : undefined;
-  const videos = videoFiles?.length ? await Promise.all(videoFiles.map((f) => uploadToDriveAndCleanup(f, id))) : undefined;
+  const avatarUrl = avatarFile ? await uploadedFileUrl(avatarFile) : undefined;
+  const assets = assetFiles?.length ? await Promise.all(assetFiles.map((f) => uploadedFileUrl(f))) : undefined;
+  const previewUrl = previewVideoFile ? await uploadToStreamAndCleanup(previewVideoFile, id) : undefined;
+  const videos = videoFiles?.length ? await Promise.all(videoFiles.map((f) => uploadToStreamAndCleanup(f, id))) : undefined;
   const normalizedEmail = email ? email.toLowerCase() : undefined;
   // Non-real partners always stay isOnline=true, regardless of what's sent.
   const resolvedIsOnline =
@@ -183,8 +183,8 @@ export async function updatePartner(req: Request, res: Response) {
 
   if (avatarFile && existing.avatarUrl) await deletePartnerFile(existing.avatarUrl);
   if (assets && existing.assets?.length) await Promise.all(existing.assets.map((url) => deletePartnerFile(url)));
-  if (previewUrl !== undefined && existing.previewUrl) await deleteDriveUrl(existing.previewUrl);
-  if (videos !== undefined && existing.videos?.length) await Promise.all(existing.videos.map((url) => deleteDriveUrl(url)));
+  if (previewUrl !== undefined && existing.previewUrl) await deleteStreamUrl(existing.previewUrl);
+  if (videos !== undefined && existing.videos?.length) await Promise.all(existing.videos.map((url) => deleteStreamUrl(url)));
 
   res.json({ partner });
 }
@@ -198,8 +198,8 @@ export async function deletePartner(req: Request, res: Response) {
 
   if (partner.avatarUrl) await deletePartnerFile(partner.avatarUrl);
   if (partner.assets?.length) await Promise.all(partner.assets.map((url) => deletePartnerFile(url)));
-  if (partner.previewUrl) await deleteDriveUrl(partner.previewUrl);
-  if (partner.videos?.length) await Promise.all(partner.videos.map((url) => deleteDriveUrl(url)));
+  if (partner.previewUrl) await deleteStreamUrl(partner.previewUrl);
+  if (partner.videos?.length) await Promise.all(partner.videos.map((url) => deleteStreamUrl(url)));
 
   res.json({ success: true });
 }

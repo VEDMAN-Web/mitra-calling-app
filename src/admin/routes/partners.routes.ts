@@ -116,8 +116,8 @@ router.get("/partners/:id", asyncHandler(getPartner));
  *               bio: { type: string, description: "Short bio shown on the partner's profile." }
  *               avatar: { type: string, format: binary, description: "Profile photo" }
  *               assets: { type: array, items: { type: string, format: binary }, description: "Gallery images, up to 5" }
- *               previewVideo: { type: string, format: binary, description: "Short preview clip, stored in Google Drive" }
- *               videos: { type: array, items: { type: string, format: binary }, description: "Profile videos, up to 3, stored in Google Drive" }
+ *               previewVideo: { type: string, format: binary, description: "Short preview clip, stored in Bunny Stream" }
+ *               videos: { type: array, items: { type: string, format: binary }, description: "Profile videos, up to 3, stored in Bunny Stream" }
  *     responses:
  *       201:
  *         description: Partner created
@@ -156,8 +156,8 @@ router.post("/partners", partnerMediaFields, asyncHandler(createPartner));
  *               isOnline: { type: boolean, description: "Admin override of the partner's online/offline status." }
  *               avatar: { type: string, format: binary, description: "Profile photo - replaces the existing one" }
  *               assets: { type: array, items: { type: string, format: binary }, description: "Gallery images, up to 5 - replaces the existing set" }
- *               previewVideo: { type: string, format: binary, description: "Short preview clip - replaces the existing one, stored in Google Drive" }
- *               videos: { type: array, items: { type: string, format: binary }, description: "Profile videos, up to 3 - replaces the existing set, stored in Google Drive" }
+ *               previewVideo: { type: string, format: binary, description: "Short preview clip - replaces the existing one, stored in Bunny Stream" }
+ *               videos: { type: array, items: { type: string, format: binary }, description: "Profile videos, up to 3 - replaces the existing set, stored in Bunny Stream" }
  *     responses:
  *       200:
  *         description: Updated partner

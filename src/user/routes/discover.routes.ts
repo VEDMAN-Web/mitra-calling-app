@@ -4,6 +4,7 @@ import { asyncHandler } from "../../common/utils/asyncHandler";
 import {
   listDiscoverFeed,
   getDiscoverProfile,
+  listReelsFeed,
   getPartnerVideos,
   getPartnerVideoFallback,
   markPartnerVideoWatched,
@@ -45,7 +46,7 @@ router.get("/", asyncHandler(listDiscoverFeed));
  * /discover/{partnerId}/videos:
  *   get:
  *     summary: Get a partner's next unwatched video, or a real video-call flag
- *     description: For a real partner (isReal=true) who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Google Drive link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
+ *     description: For a real partner (isReal=true) who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Bunny Stream link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -114,7 +115,7 @@ router.get("/:partnerId/videos/fallback", asyncHandler(getPartnerVideoFallback))
  * /discover/{partnerId}/videos/watched:
  *   post:
  *     summary: Mark one of a partner's videos as watched
- *     description: Records that the current user has watched this video (identified by its Google Drive url). Call this once the video actually plays/finishes. Watched videos stop appearing in GET /discover/{partnerId}/videos for this user.
+ *     description: Records that the current user has watched this video (identified by its Bunny Stream url). Call this once the video actually plays/finishes. Watched videos stop appearing in GET /discover/{partnerId}/videos for this user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -210,6 +211,42 @@ router.post("/:partnerId/favorite", asyncHandler(toggleFavorite));
  *                       isFavorited: { type: boolean }
  */
 router.get("/favorites", asyncHandler(listFavorites));
+
+/**
+ * @openapi
+ * /discover/reels:
+ *   get:
+ *     summary: Get a scrollable feed of partner reels (Instagram/TikTok-style)
+ *     description: Returns a shuffled batch of short videos pulled across many approved partners, one video per partner, for a vertical swipe-through feed. Each partner contributes their next video this user hasn't watched yet; partners with nothing unwatched left are skipped, so fewer than `limit` items may come back. Call POST /discover/{partnerId}/videos/watched with the returned videoUrl once a reel finishes playing so it won't repeat.
+ *     tags: [Discover]
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 10 }
+ *         description: Max number of reels to return
+ *     responses:
+ *       200:
+ *         description: A shuffled batch of reels
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 limit: { type: integer }
+ *                 reels:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       partnerId: { type: string }
+ *                       name: { type: string }
+ *                       age: { type: number }
+ *                       avatarUrl: { type: string }
+ *                       videoUrl: { type: string, description: "Pass this to POST /discover/{partnerId}/videos/watched" }
+ *                       videoIndex: { type: integer, description: "Index of this url within the partner's videos array" }
+ *                       isFavorited: { type: boolean }
+ */
+router.get("/reels", asyncHandler(listReelsFeed));
 
 /**
  * @openapi
