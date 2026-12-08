@@ -15,6 +15,9 @@ class RealCallRepository {
 
   Stream<CallSocketEvent> get events => _socket.callEvents;
 
+  /// `call:incoming`: a partner calling this user, on every connection.
+  Stream<IncomingCall> get incomingCalls => _socket.incomingCalls;
+
   /// The logged-in user's id (the Agora uid is derived from it).
   String? get userId => _tokens.userId;
 
@@ -23,6 +26,10 @@ class RealCallRepository {
 
   Future<CallStartAck> startCall(String partnerId) =>
       _socket.startCall(partnerId);
+
+  /// `call:respond {callId, accept}`: answers an incoming call.
+  Future<CallRespondAck> respondToCall(String callId, bool accept) =>
+      _socket.respondToCall(callId, accept);
 
   /// Returns the updated diamond balance when the server sends it.
   Future<int?> endCall(String callId) => _socket.endCall(callId);

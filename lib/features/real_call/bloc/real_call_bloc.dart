@@ -42,10 +42,13 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     on<RealCallRequested>(_onRequested);
     on<RealCallEndPressed>(_onEndPressed);
     on<RealCallCancelSilently>(_onCancelSilently);
+    on<RealCallAcceptPressed>(_onAcceptPressed);
+    on<RealCallDeclinePressed>(_onDeclinePressed);
     on<RealCallMuteToggled>(_onMuteToggled);
     on<RealCallCameraFlipped>((_, _) => _engine.switchCamera());
     on<_RealCallSocketEvent>(_onSocketEvent);
     on<_RealCallEngineEvent>(_onEngineEvent);
+    on<_RealCallIncoming>(_onIncoming);
     on<_RealCallTick>(
       (_, emit) => emit(state.copyWith(seconds: state.seconds + 1)),
     );
@@ -53,6 +56,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _subscriptions = [
       _repository.events.listen((e) => add(_RealCallSocketEvent(e))),
       _engine.events.listen((e) => add(_RealCallEngineEvent(e))),
+      _repository.incomingCalls.listen((c) => add(_RealCallIncoming(c))),
     ];
   }
 
@@ -178,36 +182,21 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       case 'call:accepted':
         if (state.status != RealCallStatus.ringing) return;
         _noAnswerTimer?.cancel();
-        emit(state.copyWith(status: RealCallStatus.connecting));
         final channel = '${e.event.data['channel'] ?? ''}';
-        final joinChannel = channel.isEmpty ? _channel : channel;
-        final uid = agoraUidFromId(_repository.userId ?? '');
-        ChatLog.log(
-          ChatLog.agora,
-          'call:accepted -> joining channel=$joinChannel uid=$uid '
-          'callId=$id',
-        );
-        try {
-          await _engine.join(channel: joinChannel, token: _token, uid: uid);
-          ChatLog.log(
-            ChatLog.agora,
-            'engine.join() returned normally for channel=$joinChannel',
-          );
-        } catch (err, stack) {
-          ChatLog.failure('joining the Agora channel failed', err, stack);
-          ChatLog.log(
-            ChatLog.agora,
-            'JOIN FAILED channel=$joinChannel uid=$uid error=$err',
-          );
-          await _endOnServer(id);
-          _finish(emit, AppStrings.realCallFailed);
-        }
+        ChatLog.log(ChatLog.agora, 'call:accepted callId=$id');
+        await _joinAgoraChannel(id, channel, emit);
       case 'call:declined':
         ChatLog.log(ChatLog.agora, 'call:declined callId=$id');
         _finish(emit, AppStrings.realCallDeclined);
       case 'call:missed':
         ChatLog.log(ChatLog.agora, 'call:missed callId=$id');
-        _finish(emit, AppStrings.realCallNoAnswer);
+        // While incoming (we never answered in time either): dismiss
+        // quietly, same as a call that never reached "ongoing".
+        if (state.status == RealCallStatus.incoming) {
+          _finish(emit, '', silent: true);
+        } else {
+          _finish(emit, AppStrings.realCallNoAnswer);
+        }
       case 'call:ended':
         final seconds = e.event.data['durationSeconds'];
         final reason = '${e.event.data['reason'] ?? ''}';
@@ -215,13 +204,19 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           ChatLog.agora,
           'call:ended callId=$id reason=$reason durationSeconds=$seconds',
         );
-        _finish(
-          emit,
-          _endedMessage(
-            reason,
-            seconds is num ? seconds.toInt() : state.seconds,
-          ),
-        );
+        // The caller hung up (or the ring timed out server-side) before we
+        // responded: we never joined anything, so just dismiss.
+        if (state.status == RealCallStatus.incoming) {
+          _finish(emit, '', silent: true);
+        } else {
+          _finish(
+            emit,
+            _endedMessage(
+              reason,
+              seconds is num ? seconds.toInt() : state.seconds,
+            ),
+          );
+        }
       case 'call:diamonds_deducted':
         final balance = e.event.data['diamondBalance'];
         if (balance is num) {
@@ -233,6 +228,141 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           );
           emit(state.copyWith(diamondBalance: balance.toInt()));
         }
+    }
+  }
+
+  /// Joins the Agora channel for [callId] (the caller's `call:accepted`
+  /// channel, or the callee's own `call:incoming` one when [channel] is
+  /// empty), using the token already stashed in [_token]. Ends the call on
+  /// the server and shows the failure message if the engine can't join.
+  Future<void> _joinAgoraChannel(
+    String callId,
+    String channel,
+    Emitter<RealCallState> emit,
+  ) async {
+    emit(state.copyWith(status: RealCallStatus.connecting));
+    final joinChannel = channel.isEmpty ? _channel : channel;
+    final uid = agoraUidFromId(_repository.userId ?? '');
+    ChatLog.log(
+      ChatLog.agora,
+      'joining channel=$joinChannel uid=$uid callId=$callId',
+    );
+    try {
+      await _engine.join(channel: joinChannel, token: _token, uid: uid);
+      ChatLog.log(
+        ChatLog.agora,
+        'engine.join() returned normally for channel=$joinChannel',
+      );
+    } catch (err, stack) {
+      ChatLog.failure('joining the Agora channel failed', err, stack);
+      ChatLog.log(
+        ChatLog.agora,
+        'JOIN FAILED channel=$joinChannel uid=$uid error=$err',
+      );
+      await _endOnServer(callId);
+      _finish(emit, AppStrings.realCallFailed);
+    }
+  }
+
+  /// `call:incoming`: a partner is calling this user. Already on a call
+  /// (any status but idle): declined automatically, same as the server's
+  /// own "already in a call" rule for `call:start`.
+  Future<void> _onIncoming(
+    _RealCallIncoming event,
+    Emitter<RealCallState> emit,
+  ) async {
+    final call = event.call;
+    if (state.isCallActive) {
+      ChatLog.log(
+        ChatLog.agora,
+        'call:incoming callId=${call.callId} while busy: auto-declining',
+      );
+      unawaited(_respondOnServer(call.callId, false));
+      return;
+    }
+    _cancelRequested = false;
+    _cancelSilently = false;
+    _callId = call.callId;
+    _channel = call.channel;
+    _token = '';
+    ChatLog.log(
+      'CALL_REAL',
+      'incoming: callId=${call.callId} from=${call.caller.id}',
+    );
+    ChatLog.log(
+      ChatLog.agora,
+      'call:incoming -> callId=${call.callId} channel=${call.channel} '
+      'callerId=${call.caller.id} callerName=${call.caller.name}',
+    );
+    emit(
+      RealCallState(
+        status: RealCallStatus.incoming,
+        profile: ProfileModel(
+          id: call.caller.id,
+          name: call.caller.name,
+          avatarUrl: call.caller.avatarUrl,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onAcceptPressed(
+    RealCallAcceptPressed event,
+    Emitter<RealCallState> emit,
+  ) async {
+    if (state.status != RealCallStatus.incoming) return;
+    final id = _callId;
+    if (id == null) return;
+    if (!await _ensureMediaPermissions()) {
+      ChatLog.log(
+        ChatLog.agora,
+        'incoming call accept aborted: camera/microphone permission '
+        'not granted',
+      );
+      unawaited(_respondOnServer(id, false));
+      _finish(emit, AppStrings.realCallPermissionNeeded);
+      return;
+    }
+    if (emit.isDone || state.status != RealCallStatus.incoming) return;
+    ChatLog.log(ChatLog.agora, 'call:respond accept=true callId=$id');
+    CallRespondAck ack;
+    try {
+      ack = await _repository.respondToCall(id, true);
+    } catch (e, stack) {
+      ChatLog.failure('call:respond failed', e, stack);
+      _finish(emit, AppStrings.realCallFailed);
+      return;
+    }
+    if (emit.isDone || !state.isCallActive) return;
+    final token = ack.token;
+    if (token == null || token.isEmpty) {
+      ChatLog.log(ChatLog.error, 'call:respond ack without a token');
+      unawaited(_endOnServer(id));
+      _finish(emit, AppStrings.realCallFailed);
+      return;
+    }
+    _token = token;
+    await _joinAgoraChannel(id, _channel, emit);
+  }
+
+  Future<void> _onDeclinePressed(
+    RealCallDeclinePressed event,
+    Emitter<RealCallState> emit,
+  ) async {
+    if (state.status != RealCallStatus.incoming) return;
+    final id = _callId;
+    if (id != null) await _respondOnServer(id, false);
+    if (emit.isDone || !state.isCallActive) return;
+    _finish(emit, '', silent: true);
+  }
+
+  /// `call:respond`; failures are logged, not surfaced (declining, or
+  /// auto-declining while busy, never needs to be shown as an error).
+  Future<void> _respondOnServer(String callId, bool accept) async {
+    try {
+      await _repository.respondToCall(callId, accept);
+    } catch (e, stack) {
+      ChatLog.failure('call:respond failed', e, stack);
     }
   }
 
@@ -393,8 +523,15 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       await s.cancel();
     }
     final id = _callId;
-    // Leaving while a call is on: tell the server (it stops billing).
-    if (id != null) unawaited(_endOnServer(id));
+    if (id != null) {
+      if (state.status == RealCallStatus.incoming) {
+        // Never answered: decline it, not call:end (it was never ongoing).
+        unawaited(_respondOnServer(id, false));
+      } else {
+        // Leaving while a call is on: tell the server (it stops billing).
+        unawaited(_endOnServer(id));
+      }
+    }
     // The engine is shared (owned by the app), so only leave the channel.
     await _engine.leave();
     return super.close();

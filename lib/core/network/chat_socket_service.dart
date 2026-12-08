@@ -91,6 +91,61 @@ class CallStartAck {
   final String token;
 }
 
+/// Who is calling, from `call:incoming`'s `caller` object.
+class IncomingCallCaller {
+  const IncomingCallCaller({
+    required this.id,
+    required this.name,
+    required this.avatarUrl,
+  });
+
+  final String id;
+  final String name;
+  final String avatarUrl;
+}
+
+/// `call:incoming {callId, channel, caller}`: a partner is calling this
+/// user. Fires on every connection, not only while a call screen is open.
+class IncomingCall {
+  const IncomingCall({
+    required this.callId,
+    required this.channel,
+    required this.caller,
+  });
+
+  final String callId;
+  final String channel;
+  final IncomingCallCaller caller;
+
+  /// Null when the payload is not a usable `call:incoming`.
+  static IncomingCall? fromPayload(Object? data) {
+    if (data is! Map) return null;
+    final callId = '${data['callId'] ?? ''}';
+    final channel = '${data['channel'] ?? ''}';
+    final caller = data['caller'];
+    if (callId.isEmpty || channel.isEmpty || caller is! Map) return null;
+    final callerId = '${caller['id'] ?? caller['_id'] ?? ''}';
+    if (callerId.isEmpty) return null;
+    return IncomingCall(
+      callId: callId,
+      channel: channel,
+      caller: IncomingCallCaller(
+        id: callerId,
+        name: '${caller['name'] ?? ''}',
+        avatarUrl: '${caller['avatarUrl'] ?? ''}',
+      ),
+    );
+  }
+}
+
+/// Ack of `call:respond`: `{token}` when accepting (the Agora RTC token for
+/// this call's channel); empty when declining.
+class CallRespondAck {
+  const CallRespondAck({this.token});
+
+  final String? token;
+}
+
 /// The few socket operations the chat needs (lets tests use a fake).
 abstract class ChatSocketTransport {
   bool get connected;
@@ -141,6 +196,7 @@ class ChatSocketService {
   final _statuses = StreamController<ChatSocketStatus>.broadcast();
   final _callEvents = StreamController<CallSocketEvent>.broadcast();
   final _partnerStatus = StreamController<PartnerStatusChange>.broadcast();
+  final _incomingCalls = StreamController<IncomingCall>.broadcast();
 
   ChatSocketTransport? _socket;
   String? _token;
@@ -160,6 +216,10 @@ class ChatSocketService {
   /// `call:accepted`, `call:declined`, `call:missed`, `call:ended`,
   /// `call:diamonds_deducted`.
   Stream<CallSocketEvent> get callEvents => _callEvents.stream;
+
+  /// `call:incoming`: a partner is calling this user. Listened to on every
+  /// connection, whether or not a call screen is open.
+  Stream<IncomingCall> get incomingCalls => _incomingCalls.stream;
 
   Stream<ChatSocketStatus> get statusChanges => _statuses.stream;
   ChatSocketStatus get status => _status;
@@ -199,7 +259,8 @@ class ChatSocketService {
       ..on('disconnect', (reason) => _onLost(socket, 'disconnect', reason))
       ..on('connect_error', (e) => _onLost(socket, 'connect_error', e))
       ..on('message:new', (data) => _onMessage(socket, data))
-      ..on('partner:status_changed', (data) => _onPartnerStatus(socket, data));
+      ..on('partner:status_changed', (data) => _onPartnerStatus(socket, data))
+      ..on('call:incoming', (data) => _onIncomingCall(socket, data));
     for (final event in _callEventNames) {
       socket.on(event, (data) => _onCallEvent(socket, event, data));
     }
@@ -250,6 +311,18 @@ class ChatSocketService {
     final res = await _request('call:end', {'callId': callId});
     final balance = res['diamondBalance'];
     return balance is num ? balance.toInt() : null;
+  }
+
+  /// `call:respond {callId, accept}`: answers a `call:incoming`. Ack
+  /// `{token}` (the Agora RTC token) when accepting; throws [ApiException]
+  /// with the server's reason on `{error}`.
+  Future<CallRespondAck> respondToCall(String callId, bool accept) async {
+    final res = await _request('call:respond', {
+      'callId': callId,
+      'accept': accept,
+    });
+    final token = res['token'];
+    return CallRespondAck(token: token is String ? token : null);
   }
 
   /// `call:joined {callId}`: tells the server this device's Agora join
@@ -328,6 +401,21 @@ class ChatSocketService {
       'partner ${change.partnerId} -> ${change.isOnline ? 'online' : 'offline'}',
     );
     _partnerStatus.add(change);
+  }
+
+  void _onIncomingCall(ChatSocketTransport socket, Object? data) {
+    if (!identical(socket, _socket)) return;
+    final call = IncomingCall.fromPayload(data);
+    if (call == null) {
+      ChatLog.log(ChatLog.error, 'call:incoming with an unusable payload');
+      return;
+    }
+    ChatLog.log(
+      ChatLog.agora,
+      'call:incoming callId=${call.callId} channel=${call.channel} '
+      'callerId=${call.caller.id} callerName=${call.caller.name}',
+    );
+    _incomingCalls.add(call);
   }
 
   void _onCallEvent(ChatSocketTransport socket, String event, Object? data) {
@@ -480,6 +568,7 @@ class ChatSocketService {
     await _statuses.close();
     await _callEvents.close();
     await _partnerStatus.close();
+    await _incomingCalls.close();
   }
 }
 

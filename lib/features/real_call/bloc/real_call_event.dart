@@ -30,12 +30,32 @@ class RealCallCancelSilently extends RealCallEvent {
   const RealCallCancelSilently();
 }
 
+/// Accept was pressed on an incoming call.
+class RealCallAcceptPressed extends RealCallEvent {
+  const RealCallAcceptPressed();
+}
+
+/// Decline was pressed on an incoming call.
+class RealCallDeclinePressed extends RealCallEvent {
+  const RealCallDeclinePressed();
+}
+
 class RealCallMuteToggled extends RealCallEvent {
   const RealCallMuteToggled();
 }
 
 class RealCallCameraFlipped extends RealCallEvent {
   const RealCallCameraFlipped();
+}
+
+/// A partner is calling this user (`call:incoming`).
+class _RealCallIncoming extends RealCallEvent {
+  const _RealCallIncoming(this.call);
+
+  final IncomingCall call;
+
+  @override
+  List<Object?> get props => [call.callId];
 }
 
 class _RealCallSocketEvent extends RealCallEvent {

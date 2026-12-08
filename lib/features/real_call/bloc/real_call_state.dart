@@ -1,9 +1,10 @@
 part of 'real_call_bloc.dart';
 
 /// idle: no call; starting: `call:start` sent; ringing: waiting for the
-/// partner; connecting: accepted, joining the Agora channel; active: in the
-/// channel.
-enum RealCallStatus { idle, starting, ringing, connecting, active }
+/// partner; incoming: a partner is calling this user, waiting for
+/// Accept/Decline; connecting: accepted, joining the Agora channel; active:
+/// in the channel.
+enum RealCallStatus { idle, starting, ringing, incoming, connecting, active }
 
 class RealCallState extends Equatable {
   const RealCallState({

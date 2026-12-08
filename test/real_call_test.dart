@@ -513,6 +513,109 @@ void main() {
       expect(transport.emits.where((e) => e.$1 == 'call:start'), hasLength(1));
     });
 
+    group('incoming calls (a partner calling this user)', () {
+      void ring() => transport.server('call:incoming', {
+        'callId': 'call1',
+        'channel': 'chan1',
+        'caller': {'id': 'p1', 'name': 'Meera', 'avatarUrl': '/a.jpg'},
+      });
+
+      test('shows the caller and waits for Accept/Decline', () async {
+        ring();
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.incoming);
+        expect(bloc.state.profile?.id, 'p1');
+        expect(bloc.state.profile?.name, 'Meera');
+        expect(bloc.state.profile?.avatarUrl, '/a.jpg');
+      });
+
+      test('Accept: call:respond, joins with the ack token, then '
+          'call:joined once Agora confirms', () async {
+        ring();
+        await _settle();
+        bloc.add(const RealCallAcceptPressed());
+        await _settle();
+        expect(transport.emits.last.$1, 'call:respond');
+        expect(transport.emits.last.$2, {'callId': 'call1', 'accept': true});
+        transport.acks.last({'token': 'agora-token'});
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.connecting);
+        expect(
+          engine.log.where((l) => l.startsWith('join')).single,
+          'join chan1 agora-token ${agoraUidFromId(_myId)}',
+        );
+        engine.push(const RealCallJoined());
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.active);
+        expect(transport.emits.last.$1, 'call:joined');
+        expect(transport.emits.last.$2, {'callId': 'call1'});
+      });
+
+      test('Decline: call:respond accept=false, closes with no message', () async {
+        ring();
+        await _settle();
+        bloc.add(const RealCallDeclinePressed());
+        await _settle();
+        expect(transport.emits.last.$1, 'call:respond');
+        expect(transport.emits.last.$2, {'callId': 'call1', 'accept': false});
+        transport.acks.last({'ok': true});
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.idle);
+        expect(bloc.state.profile, isNull);
+        expect(bloc.state.endNotice, 0);
+        expect(bloc.state.endMessage, isNull);
+        expect(engine.log.where((l) => l.startsWith('join')), isEmpty);
+      });
+
+      test('already on a call: auto-declined, current call untouched', () async {
+        await startAndRing();
+        ring();
+        await _settle();
+        expect(transport.emits.last.$1, 'call:respond');
+        expect(transport.emits.last.$2, {'callId': 'call1', 'accept': false});
+        expect(bloc.state.status, RealCallStatus.ringing);
+        expect(bloc.state.profile, _partner);
+      });
+
+      test('the caller gives up (call:missed) before we answer: dismissed '
+          'quietly', () async {
+        ring();
+        await _settle();
+        transport.server('call:missed', {'callId': 'call1'});
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.idle);
+        expect(bloc.state.endNotice, 0);
+        expect(bloc.state.endMessage, isNull);
+      });
+
+      test('the caller hangs up (call:ended) before we answer: dismissed '
+          'quietly', () async {
+        ring();
+        await _settle();
+        transport.server('call:ended', {
+          'callId': 'call1',
+          'reason': 'hangup',
+        });
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.idle);
+        expect(bloc.state.endNotice, 0);
+        expect(bloc.state.endMessage, isNull);
+      });
+
+      test('permission denied on Accept: declines, shows the permission '
+          'message', () async {
+        ring();
+        await _settle();
+        permissions.result = PermissionResult.denied;
+        bloc.add(const RealCallAcceptPressed());
+        await _settle();
+        expect(transport.emits.last.$1, 'call:respond');
+        expect(transport.emits.last.$2, {'callId': 'call1', 'accept': false});
+        expect(bloc.state.status, RealCallStatus.idle);
+        expect(bloc.state.endMessage, contains('permission'));
+      });
+    });
+
     group('auto-ends after realCallDuration (a real call is kept up for '
         '60 s)', () {
       // Short enough to keep the suite fast, long enough that it never

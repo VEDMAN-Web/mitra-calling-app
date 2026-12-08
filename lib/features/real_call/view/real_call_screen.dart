@@ -89,6 +89,8 @@ class RealCallScreen extends StatelessWidget {
                                         AppStrings.realCallCalling,
                                       RealCallStatus.ringing =>
                                         AppStrings.realCallWaiting,
+                                      RealCallStatus.incoming =>
+                                        AppStrings.incomingCall,
                                       RealCallStatus.connecting =>
                                         AppStrings.realCallConnecting,
                                       _ => _time(state.seconds),
@@ -104,19 +106,29 @@ class RealCallScreen extends StatelessWidget {
                         ),
                       ),
                       const Spacer(),
-                      _Controls(
-                        muted: state.isMuted,
-                        canFlip: inChannel,
-                        onMute: () => context.read<RealCallBloc>().add(
-                          const RealCallMuteToggled(),
+                      if (state.status == RealCallStatus.incoming)
+                        _IncomingControls(
+                          onAccept: () => context.read<RealCallBloc>().add(
+                            const RealCallAcceptPressed(),
+                          ),
+                          onDecline: () => context.read<RealCallBloc>().add(
+                            const RealCallDeclinePressed(),
+                          ),
+                        )
+                      else
+                        _Controls(
+                          muted: state.isMuted,
+                          canFlip: inChannel,
+                          onMute: () => context.read<RealCallBloc>().add(
+                            const RealCallMuteToggled(),
+                          ),
+                          onFlip: () => context.read<RealCallBloc>().add(
+                            const RealCallCameraFlipped(),
+                          ),
+                          onEnd: () => context.read<RealCallBloc>().add(
+                            const RealCallEndPressed(),
+                          ),
                         ),
-                        onFlip: () => context.read<RealCallBloc>().add(
-                          const RealCallCameraFlipped(),
-                        ),
-                        onEnd: () => context.read<RealCallBloc>().add(
-                          const RealCallEndPressed(),
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -145,6 +157,51 @@ class RealCallScreen extends StatelessWidget {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Decline and Accept, in the same rounded bar as the other call controls,
+/// for a `call:incoming` ringing on this device.
+class _IncomingControls extends StatelessWidget {
+  const _IncomingControls({required this.onAccept, required this.onDecline});
+
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(
+        AppDimensions.lg,
+        0,
+        AppDimensions.lg,
+        AppDimensions.lg,
+      ),
+      padding: const EdgeInsets.all(AppDimensions.md),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          _Button(
+            key: const ValueKey('real-call-decline'),
+            icon: Icons.call_end_rounded,
+            label: AppStrings.callDecline,
+            background: const Color(0xFFE53935),
+            onTap: onDecline,
+          ),
+          _Button(
+            key: const ValueKey('real-call-accept'),
+            icon: Icons.call_rounded,
+            label: AppStrings.callAccept,
+            background: AppColors.online,
+            onTap: onAccept,
+          ),
+        ],
       ),
     );
   }
