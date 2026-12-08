@@ -21,6 +21,7 @@ import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
+import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/chat_details_bloc.dart';
 import '../bloc/chat_partner_status_bloc.dart';
@@ -47,9 +48,10 @@ class ChatDetailsScreen extends StatelessWidget {
         // The header's diamond balance (this screen is opened above Home, so
         // it reads the balance itself, like Discover does from Home).
         BlocProvider(
-          create: (ctx) =>
-              DiamondBloc(repository: ctx.read<DiamondRepository>())
-                ..add(const DiamondBalanceRequested()),
+          create: (ctx) => DiamondBloc(
+            repository: ctx.read<DiamondRepository>(),
+            checkout: ctx.read<PaymentCheckout>(),
+          )..add(const DiamondBalanceRequested()),
         ),
         // The header's Online / Offline status of the partner.
         BlocProvider(
@@ -182,9 +184,7 @@ class _Header extends StatelessWidget {
                                     right: 0,
                                     bottom: 0,
                                     child: Container(
-                                      key: const ValueKey(
-                                        'chat-status-dot',
-                                      ),
+                                      key: const ValueKey('chat-status-dot'),
                                       width: 12,
                                       height: 12,
                                       decoration: BoxDecoration(

@@ -19,6 +19,8 @@ import 'package:mitra_user_app/core/widgets/mitra_logo.dart';
 import 'package:mitra_user_app/core/widgets/status_indicator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_checkout.dart';
+
 Map<String, dynamic> _profileJson(int i) => {
   'id': '6b05172000000000000000${i.toString().padLeft(2, '0')}',
   'name': 'User $i',
@@ -173,11 +175,23 @@ class _FakeApiService extends Fake implements ApiService {
     Options? options,
     CancelToken? cancelToken,
   }) async {
-    if (path == '/api/diamonds/purchase') {
+    if (path == '/api/diamonds/razorpay/order') {
       diamondPurchaseBodies.add(data);
       await Future<void>.delayed(purchaseDelay);
       if (diamondPurchaseError != null) throw diamondPurchaseError!;
       final id = (data as Map)['packageId'];
+      return ApiResponse(
+        statusCode: 201,
+        data: {
+          'keyId': 'rzp_test_key',
+          'orderId': 'order_$id',
+          'amount': 10000,
+          'currency': 'INR',
+        },
+      );
+    }
+    if (path == '/api/diamonds/razorpay/verify') {
+      final id = ((data as Map)['razorpayOrderId'] as String).substring(6);
       final pack = diamondPackages.firstWhere((p) => p['_id'] == id);
       diamondBalance += pack['diamonds'] as int;
       return ApiResponse(
@@ -485,6 +499,7 @@ Future<_Harness> _openLogin(
       apiService: fakeApi,
       permissionService: permissionService,
       imagePickerService: picker,
+      paymentCheckout: FakeCheckout(),
       startupPopups: StartupPopups(
         showPurchaseDialog: purchaseDialog,
         profileVideo: false,
@@ -608,7 +623,9 @@ void main() {
       ); // dialog + Coins tab
       expect(h.api.packageCalls, 0); // old coins API not used
       expect(find.text('8,820'), findsOneWidget);
-      expect(find.text('Get Free'), findsNWidgets(3));
+      expect(find.text('₹100'), findsOneWidget);
+      expect(find.text('₹199'), findsOneWidget);
+      expect(find.text('₹49'), findsOneWidget);
       expect(find.text('60% Off'), findsOneWidget);
 
       // Close it: the permissions sheet follows, never overlapping, and
@@ -649,29 +666,28 @@ void main() {
       },
     );
 
-    testWidgets(
-      'a failed balance check falls back to showing the dialog',
-      (tester) async {
-        tester.view.devicePixelRatio = 3;
-        tester.view.physicalSize = const Size(1230, 2520);
-        addTearDown(tester.view.reset);
-        final api = _FakeApiService()
-          ..diamondBalance = 5
-          ..diamondBalanceError = const ApiException(
-            'No internet connection.',
-            type: ApiErrorType.noConnection,
-          );
-        await _openLogin(tester, api: api, purchaseDialog: true);
-        await tester.tap(find.text('Quick Login'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Agree and continue'));
-        await tester.pump(const Duration(milliseconds: 400));
-        await tester.pump(const Duration(milliseconds: 600));
-        await tester.pump(const Duration(seconds: 1));
+    testWidgets('a failed balance check falls back to showing the dialog', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(1230, 2520);
+      addTearDown(tester.view.reset);
+      final api = _FakeApiService()
+        ..diamondBalance = 5
+        ..diamondBalanceError = const ApiException(
+          'No internet connection.',
+          type: ApiErrorType.noConnection,
+        );
+      await _openLogin(tester, api: api, purchaseDialog: true);
+      await tester.tap(find.text('Quick Login'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Agree and continue'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(seconds: 1));
 
-        expect(dialog, findsOneWidget);
-      },
-    );
+      expect(dialog, findsOneWidget);
+    });
 
     testWidgets('fits on a small screen without overflow', (tester) async {
       await loginWithDialog(tester);
@@ -920,24 +936,27 @@ void main() {
         await _openLogin(tester);
         expect(find.text('CRUSH CALLS'), findsOneWidget);
         expect(find.text('Mitra'), findsNothing);
-      expect(find.textContaining('Meet new people'), findsNothing);
-      expect(find.byIcon(Icons.bolt_rounded), findsNothing);
-      // The whole logo (text + heart) is centered on the full screen.
-      final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-      final logo = tester.getRect(find.byType(MitraLogo));
-      expect(logo.center.dx, closeTo(screen.width / 2, 1));
-      expect(logo.center.dy, closeTo(screen.height / 2, 1));
+        expect(find.textContaining('Meet new people'), findsNothing);
+        expect(find.byIcon(Icons.bolt_rounded), findsNothing);
+        // The whole logo (text + heart) is centered on the full screen.
+        final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+        final logo = tester.getRect(find.byType(MitraLogo));
+        expect(logo.center.dx, closeTo(screen.width / 2, 1));
+        expect(logo.center.dy, closeTo(screen.height / 2, 1));
 
-      await tester.tap(find.text('Quick Login'));
-      await tester.pumpAndSettle();
-      // A centered dialog (not a bottom sheet) with the button above the links.
-      expect(find.byType(Dialog), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
-      final title = tester.getTopLeft(find.text(_agreeTitle)).dy;
-      final button = tester.getTopLeft(find.text('Agree and continue')).dy;
-      final links = tester.getTopLeft(find.textContaining('User agreement')).dy;
-      expect(title < button && button < links, isTrue);
-    });
+        await tester.tap(find.text('Quick Login'));
+        await tester.pumpAndSettle();
+        // A centered dialog (not a bottom sheet) with the button above the links.
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.byType(BottomSheet), findsNothing);
+        final title = tester.getTopLeft(find.text(_agreeTitle)).dy;
+        final button = tester.getTopLeft(find.text('Agree and continue')).dy;
+        final links = tester
+            .getTopLeft(find.textContaining('User agreement'))
+            .dy;
+        expect(title < button && button < links, isTrue);
+      },
+    );
 
     testWidgets('Agree and continue calls the API at once; permissions come '
         'later, on Home', (tester) async {
@@ -1542,7 +1561,9 @@ void main() {
         expect(find.text('8,820'), findsOneWidget);
         expect(find.text('1,200'), findsOneWidget);
         expect(find.text('500'), findsOneWidget);
-        expect(find.text('Get Free'), findsNWidgets(3));
+        expect(find.text('₹100'), findsOneWidget);
+        expect(find.text('₹199'), findsOneWidget);
+        expect(find.text('₹49'), findsOneWidget);
         expect(find.text('₹250'), findsOneWidget);
         expect(find.text('60% Off'), findsOneWidget);
         // Worked out from originalPrice when the API sends no percent.
@@ -2214,25 +2235,24 @@ void main() {
         expect(find.text('About Me'), findsOneWidget);
       });
 
-      testWidgets(
-        'the more button opens Report / Block for this partner',
-        (tester) async {
-          await openDetails(tester, _FakeApiService());
+      testWidgets('the more button opens Report / Block for this partner', (
+        tester,
+      ) async {
+        await openDetails(tester, _FakeApiService());
 
-          await tester.tap(find.byKey(const ValueKey('details-more')));
-          await tester.pumpAndSettle();
-          expect(
-            find.byKey(const ValueKey('partner-safety-sheet')),
-            findsOneWidget,
-          );
-          expect(find.text('Report'), findsOneWidget);
-          expect(find.text('Block'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('details-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('partner-safety-sheet')),
+          findsOneWidget,
+        );
+        expect(find.text('Report'), findsOneWidget);
+        expect(find.text('Block'), findsOneWidget);
 
-          await tester.tap(find.byKey(const ValueKey('partner-safety-report')));
-          await tester.pumpAndSettle();
-          expect(find.text('Report User 1?'), findsOneWidget);
-        },
-      );
+        await tester.tap(find.byKey(const ValueKey('partner-safety-report')));
+        await tester.pumpAndSettle();
+        expect(find.text('Report User 1?'), findsOneWidget);
+      });
 
       testWidgets('favorite flips at once, toasts, and syncs to the grid', (
         tester,

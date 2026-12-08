@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mitra_user_app/core/payments/payment_checkout.dart';
 import 'package:mitra_user_app/core/constants/app_colors.dart';
 import 'package:mitra_user_app/core/constants/app_dimensions.dart';
 import 'package:mitra_user_app/core/media/image_picker_service.dart';
@@ -26,6 +27,8 @@ import 'package:mitra_user_app/features/chat_details/bloc/chat_details_bloc.dart
 import 'package:mitra_user_app/features/chat_details/view/chat_details_screen.dart';
 import 'package:mitra_user_app/features/home/home_actions.dart';
 import 'package:mitra_user_app/features/wallet/bloc/wallet_bloc.dart';
+
+import 'support/fake_checkout.dart';
 
 /// Server with [total] messages m0 (oldest) .. m{total-1} (newest), paged
 /// like the API: page 1 = newest, oldest first within a page.
@@ -533,6 +536,7 @@ void main() {
             RepositoryProvider<ChatRepository>.value(value: repo),
             RepositoryProvider<DiscoverRepository>.value(value: discover),
             RepositoryProvider<DiamondRepository>.value(value: diamonds),
+            RepositoryProvider<PaymentCheckout>.value(value: FakeCheckout()),
             RepositoryProvider<ImagePickerService>.value(
               value: picker ?? _FakeImagePicker(),
             ),
@@ -591,27 +595,26 @@ void main() {
       },
     );
 
-    testWidgets(
-      'the more button opens Report / Block for this partner',
-      (tester) async {
-        final repo = _FakeChatRepo(total: 1);
-        await pump(tester, repo);
-        await tester.pumpAndSettle();
+    testWidgets('the more button opens Report / Block for this partner', (
+      tester,
+    ) async {
+      final repo = _FakeChatRepo(total: 1);
+      await pump(tester, repo);
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('chat-more')));
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('partner-safety-sheet')),
-          findsOneWidget,
-        );
-        expect(find.text('Report'), findsOneWidget);
-        expect(find.text('Block'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat-more')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('partner-safety-sheet')),
+        findsOneWidget,
+      );
+      expect(find.text('Report'), findsOneWidget);
+      expect(find.text('Block'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('partner-safety-report')));
-        await tester.pumpAndSettle();
-        expect(find.text('Report Niharika?'), findsOneWidget);
-      },
-    );
+      await tester.tap(find.byKey(const ValueKey('partner-safety-report')));
+      await tester.pumpAndSettle();
+      expect(find.text('Report Niharika?'), findsOneWidget);
+    });
 
     testWidgets('the more button: Block confirms and calls the API', (
       tester,
@@ -705,6 +708,7 @@ void main() {
             RepositoryProvider<ChatRepository>.value(value: repo),
             RepositoryProvider<DiscoverRepository>.value(value: discover),
             RepositoryProvider<DiamondRepository>.value(value: diamonds),
+            RepositoryProvider<PaymentCheckout>.value(value: FakeCheckout()),
           ],
           child: BlocProvider(
             create: (_) => WalletBloc(repository: _FakeWalletRepo()),
@@ -876,6 +880,7 @@ void main() {
               value: discoverNoConvo,
             ),
             RepositoryProvider<DiamondRepository>.value(value: diamondsNoConvo),
+            RepositoryProvider<PaymentCheckout>.value(value: FakeCheckout()),
             RepositoryProvider<ImagePickerService>.value(
               value: _FakeImagePicker(path: file.path),
             ),

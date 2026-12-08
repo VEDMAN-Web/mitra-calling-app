@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/payments/payment_checkout.dart';
 import '../../../data/models/diamond_package_model.dart';
 import '../../../data/models/purchase_notice.dart';
 import '../../../data/repositories/diamond_repository.dart';
@@ -12,9 +13,12 @@ part 'diamond_state.dart';
 
 /// Diamond balance, packs and purchase for the Coins (wallet) screen.
 class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
-  DiamondBloc({required DiamondRepository repository})
-    : _repository = repository,
-      super(const DiamondState()) {
+  DiamondBloc({
+    required DiamondRepository repository,
+    PaymentCheckout? checkout,
+  }) : _repository = repository,
+       _checkout = checkout ?? RazorpayPaymentCheckout(),
+       super(const DiamondState()) {
     on<DiamondBalanceRequested>(_onBalanceRequested);
     on<DiamondPackagesRequested>(_onPackagesRequested);
     on<DiamondPackSelected>(_onPackSelected);
@@ -23,6 +27,7 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
   }
 
   final DiamondRepository _repository;
+  final PaymentCheckout _checkout;
   int _noticeCounter = 0;
 
   static String _messageOf(Object e) =>
@@ -102,8 +107,10 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     );
   }
 
-  /// Buys the selected pack. One purchase at a time; the server's returned
-  /// balance is the truth (fetched again if the response has none).
+  /// Buys the selected pack with Razorpay: the server creates the order,
+  /// Razorpay Checkout takes the payment, the server verifies it and adds
+  /// the diamonds. One purchase at a time; the server's returned balance is
+  /// the truth (fetched again if the response has none).
   Future<void> _onPurchaseRequested(
     DiamondPurchaseRequested event,
     Emitter<DiamondState> emit,
@@ -112,7 +119,44 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     if (state.isPurchasing || pack == null) return;
     emit(state.copyWith(purchasingId: pack.id));
     try {
-      final response = await _repository.purchase(pack.id);
+      final order = await _repository.createRazorpayOrder(pack.id);
+      final result = await _checkout.open(
+        order,
+        description:
+            '${DiamondPackageModel.groupThousands('${pack.diamonds}')} diamonds',
+      );
+      if (result is CheckoutCancelled) {
+        emit(
+          state.copyWith(
+            clearPurchasing: true,
+            notice: PurchaseNotice(
+              id: ++_noticeCounter,
+              message: 'Payment cancelled',
+              isError: true,
+            ),
+          ),
+        );
+        return;
+      }
+      if (result is CheckoutFailed) {
+        emit(
+          state.copyWith(
+            clearPurchasing: true,
+            notice: PurchaseNotice(
+              id: ++_noticeCounter,
+              message: result.message,
+              isError: true,
+            ),
+          ),
+        );
+        return;
+      }
+      final paid = result as CheckoutSuccess;
+      final response = await _repository.verifyRazorpayPayment(
+        orderId: paid.orderId,
+        paymentId: paid.paymentId,
+        signature: paid.signature,
+      );
       var balance = response.diamondBalance;
       if (balance == null) {
         try {

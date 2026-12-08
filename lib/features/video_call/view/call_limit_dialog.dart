@@ -11,6 +11,7 @@ import '../../../core/widgets/shimmer.dart';
 import '../../../data/models/diamond_package_model.dart';
 import '../../../data/models/purchase_notice.dart';
 import '../../../data/repositories/diamond_repository.dart';
+import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 
 /// "Buy Diamonds" dialog (the Diamond Purchase Dialog). Packs come from
@@ -21,9 +22,10 @@ Future<void> showDiamondPurchaseDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
     builder: (_) => BlocProvider(
-      create: (ctx) =>
-          DiamondBloc(repository: ctx.read<DiamondRepository>())
-            ..add(const DiamondPackagesRequested()),
+      create: (ctx) => DiamondBloc(
+        repository: ctx.read<DiamondRepository>(),
+        checkout: ctx.read<PaymentCheckout>(),
+      )..add(const DiamondPackagesRequested()),
       child: const _CallLimitDialog(),
     ),
   );

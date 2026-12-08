@@ -1,3 +1,5 @@
+import 'core/payments/payment_checkout.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -54,6 +56,7 @@ class MitraApp extends StatelessWidget {
     this.apiService,
     this.permissionService,
     this.imagePickerService,
+    this.paymentCheckout,
     this.startupPopups = const StartupPopups(),
   });
 
@@ -67,6 +70,9 @@ class MitraApp extends StatelessWidget {
 
   /// Optional override (used by tests).
   final ImagePickerService? imagePickerService;
+
+  /// Optional override (used by tests).
+  final PaymentCheckout? paymentCheckout;
 
   /// Which popups Home opens with (tests can switch them off).
   final StartupPopups startupPopups;
@@ -177,9 +183,11 @@ class _AppBody extends StatelessWidget {
           create: (ctx) =>
               DiamondRepository(apiService: ctx.read<ApiService>()),
         ),
+        RepositoryProvider<PaymentCheckout>(
+          create: (_) => paymentCheckout ?? RazorpayPaymentCheckout(),
+        ),
         RepositoryProvider(
-          create: (ctx) =>
-              SafetyRepository(apiService: ctx.read<ApiService>()),
+          create: (ctx) => SafetyRepository(apiService: ctx.read<ApiService>()),
         ),
       ],
       child: BlocProvider(

@@ -27,6 +27,7 @@ import '../../discover/view/partner_offline_dialog.dart';
 import '../../home/home_actions.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../video_call/view/call_limit_dialog.dart';
+import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/profile_details_bloc.dart';
 import 'profile_media_carousel.dart';
@@ -161,8 +162,10 @@ class _AppHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (ctx) => DiamondBloc(repository: ctx.read<DiamondRepository>())
-        ..add(const DiamondBalanceRequested()),
+      create: (ctx) => DiamondBloc(
+        repository: ctx.read<DiamondRepository>(),
+        checkout: ctx.read<PaymentCheckout>(),
+      )..add(const DiamondBalanceRequested()),
       child: Container(
         decoration: const BoxDecoration(gradient: AppColors.headerGradient),
         child: SafeArea(
@@ -170,9 +173,7 @@ class _AppHeader extends StatelessWidget {
           child: SizedBox(
             height: AppDimensions.headerHeight,
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppDimensions.lg,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
