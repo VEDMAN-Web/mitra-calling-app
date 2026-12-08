@@ -41,9 +41,11 @@ function startRingTimer(io: Server, callId: string, callerId: string, partnerId:
       if (!missed) return;
       io.to(room("user", callerId)).emit("call:missed", { callId });
       io.to(room("partner", partnerId)).emit("call:missed", { callId });
-      await postCallOutcomeMessage(io, callerId, partnerId, "missed");
-      const caller = await User.findById(callerId).select("name");
-      await notifyPartner(partnerId, "call_missed", "Missed call", `${caller?.name ?? "A user"} tried to call you.`, { callId, userId: callerId });
+      await postCallOutcomeMessage(io, callerId, partnerId, "missed", missed.initiatedBy);
+      if (missed.initiatedBy === "user") {
+        const caller = await User.findById(callerId).select("name");
+        await notifyPartner(partnerId, "call_missed", "Missed call", `${caller?.name ?? "A user"} tried to call you.`, { callId, userId: callerId });
+      }
     } catch (err) {
       console.error(`Calls: failed to mark call ${callId} as missed`, err);
     }
@@ -80,51 +82,109 @@ async function assertPartnerCallable(
   }
 }
 
+async function assertUserCallable(
+  user: { _id: Types.ObjectId; diamondBalance: number },
+  partnerId: Types.ObjectId
+): Promise<void> {
+  if (await isBlocked(String(partnerId), String(user._id))) throw new HttpError(403, "User is not available");
+  if (await isBlockedByUser(String(partnerId), String(user._id))) throw new HttpError(403, "User is not available");
+  if (await CallLog.exists({ callerId: user._id, status: { $in: ACTIVE_CALL_STATUSES } })) {
+    throw new HttpError(409, "User is busy");
+  }
+  if (await CallLog.exists({ partnerId, status: { $in: ACTIVE_CALL_STATUSES } })) {
+    throw new HttpError(409, "You are already in a call");
+  }
+  const ratePerMinute = await getRatePerMinute();
+  if (user.diamondBalance < ratePerMinute) {
+    throw new HttpError(402, "User does not have enough diamonds for a call");
+  }
+}
+
 export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
-  socket.on("call:start", async (payload: { partnerId?: string }, ack?: Ack) => {
+  socket.on("call:start", async (payload: { partnerId?: string; userId?: string }, ack?: Ack) => {
     try {
-      if (actor.role !== "user") throw new HttpError(403, "Only users can start calls");
+      if (actor.role === "user") {
+        const { partnerId } = payload || {};
+        if (!partnerId || !Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
 
-      const { partnerId } = payload || {};
-      if (!partnerId || !Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
+        const partner = await Partner.findById(partnerId);
+        if (!partner) throw new HttpError(404, "Partner not found");
 
-      const partner = await Partner.findById(partnerId);
-      if (!partner) throw new HttpError(404, "Partner not found");
+        const caller = await User.findById(actor.id);
+        if (!caller) throw new HttpError(404, "User not found");
+        const ratePerMinute = await getRatePerMinute();
+        if (caller.diamondBalance < ratePerMinute) {
+          throw new HttpError(402, "Insufficient diamond balance to start a call");
+        }
+        await assertPartnerCallable(partner, caller._id);
 
-      const caller = await User.findById(actor.id);
-      if (!caller) throw new HttpError(404, "User not found");
-      const ratePerMinute = await getRatePerMinute();
-      if (caller.diamondBalance < ratePerMinute) {
-        throw new HttpError(402, "Insufficient diamond balance to start a call");
+        const call = await CallLog.create({
+          callerId: caller._id,
+          partnerId: partner._id,
+          type: "video",
+          status: "pending",
+          initiatedBy: "user",
+          requestedAt: new Date(),
+        });
+
+        const channel = String(call._id);
+        const callerToken = generateAgoraToken(channel, uidFromId(String(caller._id)));
+
+        io.to(room("partner", String(partner._id))).emit("call:incoming", {
+          callId: call._id,
+          channel,
+          caller: { id: caller._id, name: caller.name, avatarUrl: caller.avatarUrl },
+        });
+        console.log(`Calls: user ${caller._id} started call ${call._id} to partner ${partner._id}`);
+        void sendPushToPartner(String(partner._id), {
+          title: "Incoming call",
+          body: `${caller.name} is calling`,
+          data: { type: "call_incoming", callId: String(call._id), channel, caller: { id: String(caller._id), name: caller.name } },
+          highPriority: true,
+        });
+        startRingTimer(io, channel, String(caller._id), String(partner._id));
+
+        ack?.({ call, channel, token: callerToken });
+        return;
       }
-      await assertPartnerCallable(partner, caller._id);
 
-      const call = await CallLog.create({
-        callerId: caller._id,
-        partnerId: partner._id,
-        type: "video",
-        status: "pending",
-        requestedAt: new Date(),
-      });
+      if (actor.role === "partner") {
+        const { userId } = payload || {};
+        if (!userId || !Types.ObjectId.isValid(userId)) throw new HttpError(400, "Valid userId is required");
 
-      const channel = String(call._id);
-      const callerToken = generateAgoraToken(channel, uidFromId(String(caller._id)));
+        const partner = await Partner.findById(actor.id);
+        if (!partner) throw new HttpError(404, "Partner not found");
+        if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not approved to make calls");
 
-      io.to(room("partner", String(partner._id))).emit("call:incoming", {
-        callId: call._id,
-        channel,
-        caller: { id: caller._id, name: caller.name, avatarUrl: caller.avatarUrl },
-      });
-      console.log(`Calls: user ${caller._id} started call ${call._id} to partner ${partner._id}`);
-      void sendPushToPartner(String(partner._id), {
-        title: "Incoming call",
-        body: `${caller.name} is calling`,
-        data: { type: "call_incoming", callId: String(call._id), channel, caller: { id: String(caller._id), name: caller.name } },
-        highPriority: true,
-      });
-      startRingTimer(io, channel, String(caller._id), String(partner._id));
+        const callee = await User.findById(userId);
+        if (!callee) throw new HttpError(404, "User not found");
+        await assertUserCallable(callee, partner._id);
 
-      ack?.({ call, channel, token: callerToken });
+        const call = await CallLog.create({
+          callerId: callee._id,
+          partnerId: partner._id,
+          type: "video",
+          status: "pending",
+          initiatedBy: "partner",
+          requestedAt: new Date(),
+        });
+
+        const channel = String(call._id);
+        const partnerToken = generateAgoraToken(channel, uidFromId(String(partner._id)));
+
+        io.to(room("user", String(callee._id))).emit("call:incoming", {
+          callId: call._id,
+          channel,
+          caller: { id: partner._id, name: partner.name, avatarUrl: partner.avatarUrl },
+        });
+        console.log(`Calls: partner ${partner._id} started call ${call._id} to user ${callee._id}`);
+        startRingTimer(io, channel, String(callee._id), String(partner._id));
+
+        ack?.({ call, channel, token: partnerToken });
+        return;
+      }
+
+      throw new HttpError(403, "Only users and partners can start calls");
     } catch (err) {
       ack?.({ error: err instanceof HttpError ? err.message : "Failed to start call" });
     }
@@ -132,16 +192,21 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
   socket.on("call:respond", async (payload: { callId?: string; accept?: boolean }, ack?: Ack) => {
     try {
-      if (actor.role !== "partner") throw new HttpError(403, "Only partners can respond to calls");
-
       const { callId, accept } = payload || {};
       if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
 
       const call = await CallLog.findById(callId);
       if (!call) throw new HttpError(404, "Call not found");
-      if (String(call.partnerId) !== actor.id) throw new HttpError(403, "Not the callee of this call");
+
+      // The callee is whichever side didn't initiate the call.
+      const isCallee =
+        (call.initiatedBy === "user" && actor.role === "partner" && String(call.partnerId) === actor.id) ||
+        (call.initiatedBy === "partner" && actor.role === "user" && String(call.callerId) === actor.id);
+      if (!isCallee) throw new HttpError(403, "Not the callee of this call");
       if (call.status !== "pending") throw new HttpError(400, "Call is not pending");
       clearRingTimer(String(call._id));
+
+      const callerRoom = call.initiatedBy === "user" ? room("user", String(call.callerId)) : room("partner", String(call.partnerId));
 
       if (accept) {
         call.status = "ongoing";
@@ -149,15 +214,15 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         await call.save();
 
         const channel = String(call._id);
-        const partnerToken = generateAgoraToken(channel, uidFromId(actor.id));
+        const calleeToken = generateAgoraToken(channel, uidFromId(actor.id));
 
-        io.to(room("user", String(call.callerId))).emit("call:accepted", { callId: call._id, channel });
-        ack?.({ call, channel, token: partnerToken });
+        io.to(callerRoom).emit("call:accepted", { callId: call._id, channel });
+        ack?.({ call, channel, token: calleeToken });
       } else {
         call.status = "declined";
         await call.save();
-        io.to(room("user", String(call.callerId))).emit("call:declined", { callId: call._id });
-        await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "declined");
+        io.to(callerRoom).emit("call:declined", { callId: call._id });
+        await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "declined", call.initiatedBy);
         ack?.({ call });
       }
     } catch (err) {
@@ -212,7 +277,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         await call.save();
         io.to(room("partner", String(call.partnerId))).emit("call:ended", { callId: call._id });
         io.to(room("user", String(call.callerId))).emit("call:ended", { callId: call._id });
-        await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "missed");
+        await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "missed", call.initiatedBy);
         ack?.({ call });
         return;
       }

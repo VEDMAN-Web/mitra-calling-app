@@ -8,11 +8,13 @@ import callsRoutes from "./calls.routes";
 import chatRoutes from "./chat.routes";
 import notificationsRoutes from "./notifications.routes";
 import safetyRoutes from "./safety.routes";
+import usersRoutes from "./users.routes";
 
 const router = Router();
 
 router.use("/auth", authRoutes);
 router.use("/", profileRoutes);
+router.use("/", usersRoutes);
 router.use("/", attendanceRoutes);
 router.use("/", earningsRoutes);
 router.use("/", walletRoutes);

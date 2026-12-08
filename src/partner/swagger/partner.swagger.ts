@@ -49,6 +49,9 @@ Sending via \`POST /partners/chats/{conversationId}/messages\` also triggers a \
     `${routesDir}/wallet.routes.{ts,js}`,
     `${routesDir}/calls.routes.{ts,js}`,
     `${routesDir}/chat.routes.{ts,js}`,
+    `${routesDir}/notifications.routes.{ts,js}`,
+    `${routesDir}/safety.routes.{ts,js}`,
+    `${routesDir}/users.routes.{ts,js}`,
   ],
 });
 

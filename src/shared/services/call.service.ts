@@ -61,10 +61,11 @@ export async function postCallOutcomeMessage(
   userId: string,
   partnerId: string,
   status: CallMessageStatus,
+  callerRole: "user" | "partner",
   durationSeconds?: number
 ): Promise<void> {
   try {
-    const { conversation, message } = await postSystemCallMessage(userId, partnerId, status, durationSeconds);
+    const { conversation, message } = await postSystemCallMessage(userId, partnerId, status, callerRole, durationSeconds);
     const payload = { conversationId: String(conversation._id), message };
     io.to(room("user", userId)).emit("message:new", payload);
     io.to(room("partner", partnerId)).emit("message:new", payload);
@@ -107,7 +108,7 @@ export async function endOngoingCall(
 
   io.to(room("partner", String(claimed.partnerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
   io.to(room("user", String(claimed.callerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
-  await postCallOutcomeMessage(io, String(claimed.callerId), String(claimed.partnerId), "answered", durationSeconds);
+  await postCallOutcomeMessage(io, String(claimed.callerId), String(claimed.partnerId), "answered", claimed.initiatedBy, durationSeconds);
 
   return { call, diamondBalance };
 }
