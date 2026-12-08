@@ -17,6 +17,11 @@ export async function listPackages(_req: Request, res: Response) {
 }
 
 export async function purchasePackage(req: Request, res: Response) {
+  // Free "Get Free" diamonds stay on until paid purchases are live. Set
+  // FREE_DIAMONDS_ENABLED=false once the Razorpay app version is out.
+  if (process.env.FREE_DIAMONDS_ENABLED === "false") {
+    throw new HttpError(403, "Free diamonds are no longer available. Please buy a package.");
+  }
   const { packageId } = req.body as { packageId?: string };
   if (!packageId || !Types.ObjectId.isValid(packageId)) throw new HttpError(400, "Invalid packageId");
 

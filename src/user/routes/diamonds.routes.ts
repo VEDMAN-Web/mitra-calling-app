@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { getBalance, listPackages, purchasePackage, listTransactions } from "../controllers/diamonds.controller";
+import { createRazorpayOrder, verifyRazorpayPayment } from "../controllers/razorpay.controller";
 
 const router = Router();
 router.use(requireUserAuth);
@@ -91,5 +92,81 @@ router.post("/purchase", asyncHandler(purchasePackage));
  *         description: Page of transactions
  */
 router.get("/transactions", asyncHandler(listTransactions));
+
+/**
+ * @openapi
+ * /diamonds/razorpay/order:
+ *   post:
+ *     summary: Start a real Razorpay purchase of a diamond package
+ *     description: Creates a Razorpay order for the package. The price comes from the server's package, never from the app. Open Razorpay Checkout with the returned keyId, orderId, amount and currency, then call POST /diamonds/razorpay/verify with the checkout result.
+ *     tags: [Diamonds]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [packageId]
+ *             properties:
+ *               packageId: { type: string, description: "The package's _id, as returned by GET /diamonds/packages" }
+ *     responses:
+ *       201:
+ *         description: Order created
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 keyId: { type: string }
+ *                 orderId: { type: string }
+ *                 amount: { type: integer, description: "In paise" }
+ *                 currency: { type: string, example: "INR" }
+ *                 packageId: { type: string }
+ *                 diamonds: { type: integer }
+ *                 prefill: { type: object, properties: { email: { type: string }, name: { type: string } } }
+ *       400:
+ *         description: Invalid packageId
+ *       503:
+ *         description: Payments are not configured on the server
+ */
+router.post("/razorpay/order", asyncHandler(createRazorpayOrder));
+
+/**
+ * @openapi
+ * /diamonds/razorpay/verify:
+ *   post:
+ *     summary: Confirm a Razorpay payment and add the diamonds
+ *     description: Send the three values Razorpay Checkout returns on success. The server checks the signature and the payment with Razorpay, then adds the package's diamonds once. Calling it again for the same order is safe and just returns the balance.
+ *     tags: [Diamonds]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [razorpayOrderId, razorpayPaymentId, razorpaySignature]
+ *             properties:
+ *               razorpayOrderId: { type: string }
+ *               razorpayPaymentId: { type: string }
+ *               razorpaySignature: { type: string }
+ *     responses:
+ *       200:
+ *         description: Diamonds added (or already added), new balance returned
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 diamondBalance: { type: integer }
+ *                 diamondsAdded: { type: integer }
+ *                 message: { type: string }
+ *       400:
+ *         description: Signature or payment does not match
+ *       402:
+ *         description: Payment is not complete
+ *       404:
+ *         description: Order not found for this user
+ */
+router.post("/razorpay/verify", asyncHandler(verifyRazorpayPayment));
 
 export default router;

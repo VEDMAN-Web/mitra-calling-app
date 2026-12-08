@@ -9,8 +9,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "test:e2e": "tsx tests/e2e-partner.ts",
-    "test:unit": "tsx tests/push.unit.ts && tsx tests/google.unit.ts",
-    "migrate:bunny": "tsx scripts/migrate-media-to-bunny.ts"
+    "test:unit": "tsx tests/push.unit.ts && tsx tests/google.unit.ts && tsx tests/razorpay.unit.ts"
   },
   "keywords": [],
   "author": "",

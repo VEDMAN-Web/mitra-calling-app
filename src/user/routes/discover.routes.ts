@@ -4,6 +4,7 @@ import { asyncHandler } from "../../common/utils/asyncHandler";
 import {
   listDiscoverFeed,
   getDiscoverProfile,
+  listReelsFeed,
   getPartnerVideos,
   getPartnerVideoFallback,
   markPartnerVideoWatched,
@@ -210,6 +211,42 @@ router.post("/:partnerId/favorite", asyncHandler(toggleFavorite));
  *                       isFavorited: { type: boolean }
  */
 router.get("/favorites", asyncHandler(listFavorites));
+
+/**
+ * @openapi
+ * /discover/reels:
+ *   get:
+ *     summary: Get a scrollable feed of partner reels (Instagram/TikTok-style)
+ *     description: Returns a shuffled batch of short videos pulled across many approved partners, one video per partner, for a vertical swipe-through feed. Each partner contributes their next video this user hasn't watched yet; partners with nothing unwatched left are skipped, so fewer than `limit` items may come back. Call POST /discover/{partnerId}/videos/watched with the returned videoUrl once a reel finishes playing so it won't repeat.
+ *     tags: [Discover]
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 10 }
+ *         description: Max number of reels to return
+ *     responses:
+ *       200:
+ *         description: A shuffled batch of reels
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 limit: { type: integer }
+ *                 reels:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       partnerId: { type: string }
+ *                       name: { type: string }
+ *                       age: { type: number }
+ *                       avatarUrl: { type: string }
+ *                       videoUrl: { type: string, description: "Pass this to POST /discover/{partnerId}/videos/watched" }
+ *                       videoIndex: { type: integer, description: "Index of this url within the partner's videos array" }
+ *                       isFavorited: { type: boolean }
+ */
+router.get("/reels", asyncHandler(listReelsFeed));
 
 /**
  * @openapi

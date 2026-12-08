@@ -40,17 +40,20 @@ export async function uploadPreviewVideo(
   partnerId: string
 ): Promise<string> {
   const videoId = await createVideo(`${partnerId}/${fileName}`);
-  const buffer = await fs.promises.readFile(localFilePath);
 
-  const res = await fetch(videosUrl(`/${videoId}`), {
-    method: "PUT",
-    headers: authHeaders({ "Content-Type": "application/octet-stream" }),
-    body: buffer,
-  });
-  if (!res.ok) {
-    const message = await res.text();
+  try {
+    const buffer = await fs.promises.readFile(localFilePath);
+    const res = await fetch(videosUrl(`/${videoId}`), {
+      method: "PUT",
+      headers: authHeaders({ "Content-Type": "application/octet-stream" }),
+      body: buffer,
+    });
+    if (!res.ok) throw new HttpError(502, `Bunny Stream upload failed (${res.status}): ${await res.text()}`);
+  } catch (err) {
+    // Clean up the empty video record on ANY failure, including a thrown network error
+    // (e.g. "fetch failed"), not just a non-ok response - otherwise it's orphaned forever.
     await deleteStreamVideo(videoId).catch(() => {});
-    throw new HttpError(502, `Bunny Stream upload failed (${res.status}): ${message}`);
+    throw err;
   }
 
   return playbackUrl(videoId);

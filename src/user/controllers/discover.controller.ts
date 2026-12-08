@@ -132,6 +132,64 @@ export async function getDiscoverProfile(req: Request, res: Response) {
   });
 }
 
+export async function listReelsFeed(req: Request, res: Response) {
+  const limit = Math.min(50, Number(req.query.limit) || 10);
+
+  const me = await User.findById(req.userId).select("favorites");
+  const favorites = new Set((me?.favorites || []).map((id) => String(id)));
+
+  const blockedPartnerIds = await blockedPartnerIdsOf(String(req.userId));
+
+  const filter: Record<string, unknown> = {
+    verificationStatus: "approved",
+    videos: { $exists: true, $not: { $size: 0 } },
+  };
+  if (blockedPartnerIds.length) filter._id = { $nin: blockedPartnerIds };
+
+  // Oversample since some sampled partners may have nothing left unwatched for this user.
+  const candidates = await Partner.aggregate([
+    { $match: filter },
+    { $sample: { size: limit * 3 } },
+    { $project: { name: 1, age: 1, avatarUrl: 1, videos: 1 } },
+  ]);
+
+  const views = await PartnerVideoView.find({
+    userId: req.userId,
+    partnerId: { $in: candidates.map((p) => p._id) },
+  }).select("partnerId watchedUrls");
+  const watchedByPartner = new Map(views.map((v) => [String(v.partnerId), new Set(v.watchedUrls)]));
+
+  const reels: {
+    partnerId: unknown;
+    name: string;
+    age?: number;
+    avatarUrl?: string;
+    videoUrl: string;
+    videoIndex: number;
+    isFavorited: boolean;
+  }[] = [];
+
+  for (const partner of candidates) {
+    if (reels.length >= limit) break;
+    const watched = watchedByPartner.get(String(partner._id));
+    const videos = partner.videos as string[];
+    const videoIndex = videos.findIndex((url) => !watched?.has(url));
+    if (videoIndex === -1) continue;
+
+    reels.push({
+      partnerId: partner._id,
+      name: partner.name,
+      age: partner.age,
+      avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl),
+      videoUrl: videos[videoIndex],
+      videoIndex,
+      isFavorited: favorites.has(String(partner._id)),
+    });
+  }
+
+  res.json({ limit, reels });
+}
+
 async function nextUnwatchedVideo(userId: string, partnerId: string, videos?: string[]) {
   const view = await PartnerVideoView.findOne({ userId, partnerId }).select("watchedUrls");
   const watched = new Set(view?.watchedUrls || []);
