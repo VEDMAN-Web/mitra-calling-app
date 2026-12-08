@@ -106,21 +106,22 @@ export async function postMessageAs(
   return { conversation, message };
 }
 
-// System message for a finished call. Posted as the caller (user). It does not move any read marker,
-// so the partner sees it as unread.
+// System message for a finished call. Posted as whichever side placed the call. It does not move
+// any read marker, so the other side sees it as unread.
 export async function postSystemCallMessage(
   userId: string,
   partnerId: string,
   status: CallMessageStatus,
+  callerRole: "user" | "partner",
   durationSeconds?: number
 ): Promise<{ conversation: IConversation; message: IMessage }> {
   const conversation = await getOrCreateConversation(userId, partnerId);
 
   const message = await Message.create({
     conversationId: conversation._id,
-    senderRole: "user",
+    senderRole: callerRole,
     type: "call",
-    call: status === "answered" ? { status, callerRole: "user", durationSeconds } : { status, callerRole: "user" },
+    call: status === "answered" ? { status, callerRole, durationSeconds } : { status, callerRole },
   });
 
   const summaryText =
@@ -129,7 +130,7 @@ export async function postSystemCallMessage(
       : status === "missed"
         ? "Missed call"
         : "Call declined";
-  conversation.lastMessage = { text: summaryText, senderRole: "user", createdAt: message.createdAt };
+  conversation.lastMessage = { text: summaryText, senderRole: callerRole, createdAt: message.createdAt };
   await conversation.save();
 
   return { conversation, message };

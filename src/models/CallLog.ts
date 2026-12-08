@@ -2,6 +2,7 @@ import { Schema, model, Document, Types } from "mongoose";
 
 export type CallType = "video";
 export type CallStatus = "pending" | "ongoing" | "declined" | "completed" | "missed";
+export type CallInitiator = "user" | "partner";
 
 export interface ICallLog extends Document {
   _id: Types.ObjectId;
@@ -9,6 +10,7 @@ export interface ICallLog extends Document {
   partnerId: Types.ObjectId;
   type: CallType;
   status: CallStatus;
+  initiatedBy: CallInitiator;
   requestedAt: Date;
   acceptedAt?: Date;
   endedAt?: Date;
@@ -22,6 +24,7 @@ const callLogSchema = new Schema<ICallLog>({
   partnerId: { type: Schema.Types.ObjectId, ref: "Partner", required: true },
   type: { type: String, enum: ["video"], required: true },
   status: { type: String, enum: ["pending", "ongoing", "declined", "completed", "missed"], required: true, default: "pending" },
+  initiatedBy: { type: String, enum: ["user", "partner"], required: true, default: "user" },
   requestedAt: { type: Date, required: true, default: Date.now },
   acceptedAt: { type: Date },
   endedAt: { type: Date },

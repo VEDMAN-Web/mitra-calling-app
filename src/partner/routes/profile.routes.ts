@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets, uploadPartnerReel } from "../../config/upload";
-import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideos, uploadAssets, uploadReel, submitVerification } from "../controllers/profile.controller";
+import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideos, uploadAsset, deleteAsset, uploadReel, submitVerification } from "../controllers/profile.controller";
 
 const router = Router();
 router.use(requirePartnerAuth);
@@ -134,8 +134,8 @@ router.post("/me/videos", uploadPartnerVideos.array("videos", 3), asyncHandler(u
  * @openapi
  * /partners/me/assets:
  *   post:
- *     summary: Upload my profile gallery images (3 to 5)
- *     description: Replaces the partner's gallery with the uploaded images. Requires at least 3 and at most 5 images, each an image file up to 2MB. Any previously uploaded gallery images are deleted.
+ *     summary: Upload one gallery image
+ *     description: Adds one image to the partner's gallery (up to 5 total, each up to 2MB). Upload one at a time; call this repeatedly to build up the gallery.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -143,20 +143,38 @@ router.post("/me/videos", uploadPartnerVideos.array("videos", 3), asyncHandler(u
  *         multipart/form-data:
  *           schema:
  *             type: object
- *             required: [assets]
+ *             required: [asset]
  *             properties:
- *               assets:
- *                 type: array
- *                 items: { type: string, format: binary }
- *                 minItems: 3
- *                 maxItems: 5
+ *               asset: { type: string, format: binary, description: "One gallery image, up to 2MB." }
  *     responses:
  *       201:
- *         description: Gallery uploaded
+ *         description: Gallery image added
  *       400:
- *         description: At least 3 asset images are required, or a file is not an image, or exceeds 2MB
+ *         description: asset file is required, already has 5 gallery images, is not an image, or exceeds 2MB
  */
-router.post("/me/assets", uploadPartnerAssets.array("assets", 5), asyncHandler(uploadAssets));
+router.post("/me/assets", uploadPartnerAssets.single("asset"), asyncHandler(uploadAsset));
+
+/**
+ * @openapi
+ * /partners/me/assets/{index}:
+ *   delete:
+ *     summary: Delete one gallery image
+ *     description: Removes the gallery image at the given position (0-based, in upload order). Requires at least 3 gallery images to remain.
+ *     tags: [Partner Profile]
+ *     parameters:
+ *       - in: path
+ *         name: index
+ *         required: true
+ *         schema: { type: integer, minimum: 0 }
+ *     responses:
+ *       200:
+ *         description: Gallery image deleted
+ *       400:
+ *         description: Invalid asset index, or at least 3 gallery images are required
+ *       404:
+ *         description: Partner or asset not found
+ */
+router.delete("/me/assets/:index", asyncHandler(deleteAsset));
 
 /**
  * @openapi

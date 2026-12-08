@@ -78,6 +78,7 @@ export const schemas = {
       partnerId: { type: "string" },
       type: { type: "string", enum: ["video"] },
       status: { type: "string", enum: ["pending", "ongoing", "declined", "completed"] },
+      initiatedBy: { type: "string", enum: ["user", "partner"] },
       requestedAt: { type: "string", format: "date-time" },
       acceptedAt: { type: "string", format: "date-time" },
       endedAt: { type: "string", format: "date-time" },
