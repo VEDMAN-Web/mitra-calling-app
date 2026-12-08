@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 
 /// Response of `GET /api/coins/balance`: `{ "coinBalance": 100 }`.
@@ -10,8 +11,8 @@ class CoinBalanceResponse extends Equatable {
 
   factory CoinBalanceResponse.fromJson(Object? json) {
     if (json is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }
@@ -20,8 +21,8 @@ class CoinBalanceResponse extends Equatable {
         ? v.toInt()
         : (v is String ? int.tryParse(v) : null);
     if (balance == null) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

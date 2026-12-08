@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../data/models/diamond_package_model.dart';
 import '../../../data/models/purchase_notice.dart';
@@ -25,7 +26,7 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
   int _noticeCounter = 0;
 
   static String _messageOf(Object e) =>
-      e is ApiException ? e.message : 'Something went wrong. Please try again.';
+      e is ApiException ? e.message : AppStrings.somethingWentWrong;
 
   Future<void> _onBalanceRequested(
     DiamondBalanceRequested event,

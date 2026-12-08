@@ -61,10 +61,10 @@ class _AgreementDialog extends StatelessWidget {
                 ),
               ),
             ),
-            const Text(
+            Text(
               AppStrings.agreeTitle,
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
                 color: AppColors.heading,

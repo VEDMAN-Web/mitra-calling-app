@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 import 'profile_model.dart';
 
@@ -15,15 +16,15 @@ class PartnerDetailsResponse extends Equatable {
   factory PartnerDetailsResponse.fromJson(Object? json) {
     final profile = json is Map ? json['profile'] : null;
     if (profile is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }
     final parsed = ProfileModel.fromJson(Map<String, dynamic>.from(profile));
     if (parsed.id.isEmpty) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

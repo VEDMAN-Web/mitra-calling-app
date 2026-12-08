@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 
 /// Response of `GET /api/diamonds/balance`: `{ "diamondBalance": 120 }`.
@@ -11,8 +12,8 @@ class DiamondBalanceResponse extends Equatable {
   factory DiamondBalanceResponse.fromJson(Object? json) {
     final balance = readDiamondBalance(json);
     if (balance == null) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

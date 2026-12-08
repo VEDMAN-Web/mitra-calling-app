@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/permissions/permission_service.dart';
 import '../models/permission_item.dart';
 
@@ -17,21 +18,21 @@ class PermissionRepository {
   final PermissionService _service;
   final SharedPreferences _prefs;
 
-  List<PermissionItem> getPermissions() => const [
+  List<PermissionItem> getPermissions() => [
     PermissionItem(
       type: PermissionType.camera,
-      title: 'Camera',
-      description: 'For video calls',
+      title: AppStrings.permissionCamera,
+      description: AppStrings.permissionCameraDesc,
     ),
     PermissionItem(
       type: PermissionType.microphone,
-      title: 'Microphone',
-      description: 'For voice calls',
+      title: AppStrings.permissionMicrophone,
+      description: AppStrings.permissionMicrophoneDesc,
     ),
     PermissionItem(
       type: PermissionType.notifications,
-      title: 'Notifications',
-      description: 'Chat and call updates',
+      title: AppStrings.permissionNotifications,
+      description: AppStrings.permissionNotificationsDesc,
       enabled: true,
     ),
   ];

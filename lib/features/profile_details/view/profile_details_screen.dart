@@ -443,7 +443,7 @@ class _AboutSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionTitle(
+        _SectionTitle(
           icon: Icons.person_rounded,
           title: AppStrings.aboutMe,
         ),
@@ -483,7 +483,7 @@ class _LanguagesSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionTitle(
+        _SectionTitle(
           icon: Icons.translate_rounded,
           title: AppStrings.languages,
         ),
@@ -529,7 +529,7 @@ class _CallRateSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionTitle(
+        _SectionTitle(
           icon: Icons.videocam_rounded,
           title: AppStrings.callAvailability,
         ),
@@ -543,8 +543,10 @@ class _CallRateSection extends StatelessWidget {
                 unit: AppStrings.minutesUnit,
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppDimensions.sm),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppDimensions.sm,
+              ),
               child: Text(AppStrings.forLabel, style: AppTypography.caption),
             ),
             Expanded(
@@ -684,7 +686,7 @@ class _ContentError extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _SectionTitle(
+          _SectionTitle(
             icon: Icons.error_outline_rounded,
             title: AppStrings.partnerDetailsLoadFailed,
           ),

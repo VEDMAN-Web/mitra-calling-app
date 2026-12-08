@@ -411,7 +411,7 @@ class _PackCard extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       child: Text(
                         pack.priceLabel == 'Free'
-                            ? 'Get Free'
+                            ? AppStrings.getFree
                             : pack.priceLabel,
                         style: AppTypography.bodyBold.copyWith(
                           color: Colors.white,

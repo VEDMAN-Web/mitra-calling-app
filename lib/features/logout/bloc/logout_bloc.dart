@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../data/repositories/auth_repository.dart';
 
@@ -37,7 +38,7 @@ class LogoutBloc extends Bloc<LogoutEvent, LogoutState> {
           status: LogoutStatus.failure,
           errorMessage: e is ApiException
               ? e.message
-              : 'Could not log out. Please try again.',
+              : AppStrings.logoutFailed,
         ),
       );
     }

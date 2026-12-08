@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../constants/app_strings.dart';
 import 'api_endpoints.dart';
 import 'api_exception.dart';
 import 'token_manager.dart';
@@ -212,25 +213,25 @@ class ErrorInterceptor extends Interceptor {
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
       case DioExceptionType.transformTimeout:
-        return const ApiException(
-          'The request timed out. Please try again.',
+        return ApiException(
+          AppStrings.networkTimeout,
           type: ApiErrorType.timeout,
         );
       case DioExceptionType.connectionError:
-        return const ApiException(
-          'No internet connection. Please check your network.',
+        return ApiException(
+          AppStrings.noInternetConnection,
           type: ApiErrorType.noConnection,
         );
       case DioExceptionType.cancel:
-        return const ApiException(
-          'Request was cancelled.',
+        return ApiException(
+          AppStrings.requestCancelled,
           type: ApiErrorType.cancelled,
         );
       case DioExceptionType.badResponse:
         return _fromStatus(e.response);
       case DioExceptionType.badCertificate:
       case DioExceptionType.unknown:
-        return const ApiException('Something went wrong. Please try again.');
+        return ApiException(AppStrings.somethingWentWrong);
     }
   }
 
@@ -240,20 +241,20 @@ class ErrorInterceptor extends Interceptor {
 
     if (status == 401) {
       return ApiException(
-        serverMessage ?? 'Your session has expired. Please log in again.',
+        serverMessage ?? AppStrings.sessionExpired,
         type: ApiErrorType.unauthorized,
         statusCode: status,
       );
     }
     if (status != null && status >= 500) {
       return ApiException(
-        'Server error. Please try again later.',
+        AppStrings.serverError,
         type: ApiErrorType.server,
         statusCode: status,
       );
     }
     return ApiException(
-      serverMessage ?? 'Request failed${status == null ? '' : ' ($status)'}.',
+      serverMessage ?? AppStrings.requestFailed(status),
       type: ApiErrorType.client,
       statusCode: status,
     );

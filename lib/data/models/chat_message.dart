@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../../core/network/api_config.dart';
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 
 /// Kind of one chat message.
@@ -100,8 +101,8 @@ class ChatMessagesResponse extends Equatable {
 
   factory ChatMessagesResponse.fromJson(Object? json) {
     if (json is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

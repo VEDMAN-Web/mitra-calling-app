@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../constants/app_strings.dart';
 import 'api_exception.dart';
 import 'api_response.dart';
 import 'dio_client.dart';
@@ -101,7 +102,7 @@ class ApiService {
       final error = e.error;
       throw error is ApiException
           ? error
-          : const ApiException('Something went wrong. Please try again.');
+          : ApiException(AppStrings.somethingWentWrong);
     }
   }
 }

@@ -1,3 +1,4 @@
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
@@ -111,8 +112,8 @@ class DiscoverRepository {
     final data = response.data;
     final isFavorited = data is Map ? data['isFavorited'] : null;
     if (isFavorited is! bool) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 import 'diamond_package_model.dart';
 
@@ -14,8 +15,8 @@ class DiamondPackagesResponse extends Equatable {
     final raw = _findList(json);
     if (raw == null) {
       if (json is Map) return const DiamondPackagesResponse();
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

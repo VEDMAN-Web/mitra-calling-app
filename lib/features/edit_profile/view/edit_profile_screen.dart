@@ -108,9 +108,9 @@ class _EditProfileViewState extends State<_EditProfileView> {
         backgroundColor: AppColors.background,
         body: Column(
           children: [
-            const BackHeader(
+            BackHeader(
               title: AppStrings.editProfileTitle,
-              backKey: ValueKey('edit-back'),
+              backKey: const ValueKey('edit-back'),
             ),
             Expanded(
               child: SingleChildScrollView(
@@ -246,7 +246,7 @@ class _PhotoPicker extends StatelessWidget {
           },
         ),
         const SizedBox(height: AppDimensions.md),
-        const Text(AppStrings.changePhoto, style: AppTypography.caption),
+        Text(AppStrings.changePhoto, style: AppTypography.caption),
       ],
     );
   }

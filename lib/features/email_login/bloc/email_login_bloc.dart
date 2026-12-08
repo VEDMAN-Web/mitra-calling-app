@@ -91,7 +91,7 @@ class EmailLoginBloc extends Bloc<EmailLoginEvent, EmailLoginState> {
       emit(
         state.copyWith(
           status: EmailLoginStatus.failure,
-          errorMessage: 'Something went wrong. Please try again.',
+          errorMessage: AppStrings.somethingWentWrong,
         ),
       );
     }

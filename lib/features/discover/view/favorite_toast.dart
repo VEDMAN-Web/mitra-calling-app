@@ -33,7 +33,7 @@ void showFavoriteToast(
     case FavoriteToastType.failed:
       AppToast.show(
         context,
-        message: toast.message ?? 'Something went wrong. Please try again.',
+        message: toast.message ?? AppStrings.somethingWentWrong,
         icon: Icons.sentiment_dissatisfied_rounded,
         iconColor: AppColors.textSecondary,
         iconBackground: AppColors.divider,

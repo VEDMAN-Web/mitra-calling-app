@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/notifications/message_notification_service.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
@@ -13,7 +14,7 @@ part 'message_notification_state.dart';
 
 /// Fake "new message" notifications while Home is open: every 60 s a random
 /// Exclusive partner (from the Discover list already loaded, no extra API
-/// call) "sends" a random Hindi message.
+/// call) "sends" a random message, in the current app language.
 ///
 /// - Only one timer exists at a time, and each notice is emitted once.
 /// - Nothing is shown while a call is ringing, connecting or on screen:
@@ -67,16 +68,9 @@ class MessageNotificationBloc
   /// Time between two notifications.
   static const Duration interval = Duration(seconds: 60);
 
-  /// Messages a partner may send (picked at random).
-  static const List<String> messages = [
-    'Hello, kaise ho?',
-    'Kya aap free ho? Mujhse baat karo.',
-    'Aapki yaad aa rahi hai.',
-    'Aap abhi kya kar rahe ho?',
-    'Mujhe aapse baat karni hai.',
-    'Kab miloge mujhse?',
-    'Aap online ho kya?',
-  ];
+  /// Messages a partner may send (picked at random), in the current
+  /// language.
+  static List<String> get messages => AppStrings.simulatedPartnerMessages;
 
   /// The Exclusive partners currently loaded.
   final List<ProfileModel> Function() _partners;

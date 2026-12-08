@@ -1,284 +1,555 @@
+import '../localization/app_language.dart';
+
+/// Every user-facing string in the app, in English and Hindi. Reading any
+/// member here returns text in the current [language] - set once at startup
+/// (restored from storage) and again whenever the user picks a language in
+/// the language sheet. Works from anywhere, including Blocs and other code
+/// with no BuildContext.
 class AppStrings {
   AppStrings._();
 
+  static AppLanguage _language = AppLanguage.en;
+
+  static AppLanguage get language => _language;
+
+  static bool get isHindi => _language == AppLanguage.hi;
+
+  /// Set by [LocaleBloc]. Not for use elsewhere.
+  static void setLanguage(AppLanguage language) {
+    _language = language;
+  }
+
+  static String _t(String en, String hi) => isHindi ? hi : en;
+
+  // Brand names stay as written in every language.
   static const String appName = 'Crush Calls';
   static const String loginAppName = 'CRUSH CALLS';
-  static const String quickLogin = 'Quick Login';
-  static const String termsCheckbox = 'I agree to the Terms & Conditions';
-  static const String agreeTitle =
-      'Please read and agree to the following terms';
-  static const String userAgreement = 'User agreement';
-  static const String privacyPolicy = 'Privacy Policy';
-  static const String and = 'and';
-  static const String agreeAndContinue = 'Agree and continue';
-  static const String moreLoginOptions = 'More login options';
-  static const String consentNote = '18+ · Respect and consent first';
 
-  static const String permissionsTitle = 'Permissions needed';
-  static const String continueLabel = 'Continue';
-  static const String notNow = 'Not now';
+  static String get quickLogin => _t('Quick Login', 'त्वरित लॉगिन');
+  static String get termsCheckbox =>
+      _t('I agree to the Terms & Conditions', 'मैं नियम और शर्तों से सहमत हूं');
+  static String get agreeTitle => _t(
+    'Please read and agree to the following terms',
+    'कृपया निम्नलिखित शर्तें पढ़ें और सहमति दें',
+  );
+  static String get userAgreement => _t('User agreement', 'उपयोगकर्ता समझौता');
+  static String get privacyPolicy => _t('Privacy Policy', 'गोपनीयता नीति');
+  static String get and => _t('and', 'और');
+  static String get agreeAndContinue =>
+      _t('Agree and continue', 'सहमत हों और जारी रखें');
+  static String get moreLoginOptions =>
+      _t('More login options', 'अधिक लॉगिन विकल्प');
+  static String get consentNote =>
+      _t('18+ · Respect and consent first', '18+ · सम्मान और सहमति पहले');
 
-  static const String sayHello = 'Say hello';
-  static const String incomingCall = 'Incoming call';
-  static const String callAccept = 'Accept';
-  static const String callDecline = 'Decline';
-  static const String videoCallLabel = 'Crush Calls video call';
-  static const String videoCallConnecting = 'Connecting…';
-  static const String videoCallVideoUnavailable =
-      "Partner's video is unavailable";
-  static const String videoCallCameraOff = 'Camera off';
-  static const String callMute = 'Mute';
-  static const String callUnmute = 'Unmute';
-  static const String callSpeaker = 'Speaker';
-  static const String callFlip = 'Flip';
-  static const String callEnd = 'End';
-  static const String callMicUnavailable = "Couldn't turn on the microphone";
-  static const String buyDiamondsTitle = 'Buy Diamonds';
-  static const String buyDiamondsSubtitle =
-      'Get diamonds to make video calls, chat and unlock premium features.';
-  static const String buyDiamondsUnit = 'Diamonds';
-  static const String buyDiamondsBestValue = 'Best value';
-  static const String buyDiamondsOffSuffix = '% Off';
-  static const String buyDiamondsContinue = 'Continue';
+  static String get permissionsTitle =>
+      _t('Permissions needed', 'अनुमतियां आवश्यक हैं');
+  static String get continueLabel => _t('Continue', 'जारी रखें');
+  static String get notNow => _t('Not now', 'अभी नहीं');
+
+  static String get sayHello => _t('Say hello', 'नमस्ते कहें');
+  static String get incomingCall => _t('Incoming call', 'आने वाली कॉल');
+  static String get callAccept => _t('Accept', 'स्वीकार करें');
+  static String get callDecline => _t('Decline', 'अस्वीकार करें');
+  static String get videoCallLabel =>
+      _t('Crush Calls video call', 'Crush Calls वीडियो कॉल');
+  static String get videoCallConnecting =>
+      _t('Connecting…', 'कनेक्ट हो रहा है…');
+  static String get videoCallVideoUnavailable => _t(
+    "Partner's video is unavailable",
+    'पार्टनर का वीडियो उपलब्ध नहीं है',
+  );
+  static String get videoCallCameraOff => _t('Camera off', 'कैमरा बंद है');
+  static String get callMute => _t('Mute', 'म्यूट करें');
+  static String get callUnmute => _t('Unmute', 'अनम्यूट करें');
+  static String get callSpeaker => _t('Speaker', 'स्पीकर');
+  static String get callFlip => _t('Flip', 'कैमरा बदलें');
+  static String get callEnd => _t('End', 'समाप्त करें');
+  static String get callMicUnavailable => _t(
+    "Couldn't turn on the microphone",
+    'माइक्रोफ़ोन चालू नहीं हो सका',
+  );
+  static String get buyDiamondsTitle => _t('Buy Diamonds', 'डायमंड खरीदें');
+  static String get buyDiamondsSubtitle => _t(
+    'Get diamonds to make video calls, chat and unlock premium features.',
+    'वीडियो कॉल करने, चैट करने और प्रीमियम सुविधाओं को अनलॉक करने के लिए '
+        'डायमंड प्राप्त करें।',
+  );
+  static String get buyDiamondsUnit => _t('Diamonds', 'डायमंड');
+  static String get buyDiamondsBestValue =>
+      _t('Best value', 'सर्वश्रेष्ठ मूल्य');
+  static String get buyDiamondsOffSuffix => _t('% Off', '% छूट');
+  static String get buyDiamondsContinue => _t('Continue', 'जारी रखें');
 
   // "Diamonds ran out" dialog (after the free video call).
-  static const String diamondsRanOutTitle = 'Your Diamonds Ran Out!';
-  static const String diamondsRanOutSubtitle =
-      "Your call is paused. Choose how you'd like to continue.";
-  static const String diamondsRanOutBuy = 'Buy Diamonds & Continue';
-  static const String diamondsRanOutBuyHint =
-      'Recharge to keep chatting without trouble.';
-  static const String diamondsRanOutAd = 'Watch Ad to Continue';
-  static const String diamondsRanOutAdHint = 'Get 1 extra minute of call time';
-  static const String diamondsRanOutFree = 'FREE';
-  static const String diamondsRanOutLater = 'Talk Tomorrow';
-  static const String diamondsRanOutLaterHint =
-      'End this call and come back later.';
+  static String get diamondsRanOutTitle =>
+      _t('Your Diamonds Ran Out!', 'आपके डायमंड खत्म हो गए!');
+  static String get diamondsRanOutSubtitle => _t(
+    "Your call is paused. Choose how you'd like to continue.",
+    'आपकी कॉल रोक दी गई है। चुनें कि आप कैसे जारी रखना चाहते हैं।',
+  );
+  static String get diamondsRanOutBuy =>
+      _t('Buy Diamonds & Continue', 'डायमंड खरीदें और जारी रखें');
+  static String get diamondsRanOutBuyHint => _t(
+    'Recharge to keep chatting without trouble.',
+    'बिना किसी परेशानी के चैट जारी रखने के लिए रिचार्ज करें।',
+  );
+  static String get diamondsRanOutAd =>
+      _t('Watch Ad to Continue', 'जारी रखने के लिए विज्ञापन देखें');
+  static String get diamondsRanOutAdHint => _t(
+    'Get 1 extra minute of call time',
+    '1 अतिरिक्त मिनट का कॉल टाइम पाएं',
+  );
+  static String get diamondsRanOutFree => _t('FREE', 'मुफ़्त');
+  static String get diamondsRanOutLater => _t('Talk Tomorrow', 'कल बात करें');
+  static String get diamondsRanOutLaterHint => _t(
+    'End this call and come back later.',
+    'यह कॉल समाप्त करें और बाद में वापस आएं।',
+  );
 
   // Same dialog, shown with the `check-eligibility` API's answer: on
   // accepting an incoming call, or when a call ends / is disconnected and
   // may continue. "Buy Diamonds & Continue" (not enough diamonds) reuses
   // the strings above; "Watch Ad to Continue" above also reuses as "Watch
   // Reward Ad" here.
-  static const String eligibilityTitle = 'Want to continue the call?';
-  static const String eligibilitySubtitle =
-      "Your call paused when your diamonds ran out. Choose how you'd like "
-      'to continue.';
-  static const String eligibilitySpend = 'Spend Diamonds & Continue';
-  static const String eligibilitySpendHint = 'Resume your call using diamonds.';
-  static const String eligibilityAd = 'Watch Reward Ad';
-  static const String eligibilityAdHint =
-      'Watch an ad & get 1 extra min of call.';
+  static String get eligibilityTitle =>
+      _t('Want to continue the call?', 'क्या आप कॉल जारी रखना चाहते हैं?');
+  static String get eligibilitySubtitle => _t(
+    "Your call paused when your diamonds ran out. Choose how you'd like "
+        'to continue.',
+    'आपके डायमंड खत्म होने पर आपकी कॉल रुक गई। चुनें कि आप कैसे जारी रखना '
+        'चाहते हैं।',
+  );
+  static String get eligibilitySpend =>
+      _t('Spend Diamonds & Continue', 'डायमंड खर्च करें और जारी रखें');
+  static String get eligibilitySpendHint => _t(
+    'Resume your call using diamonds.',
+    'डायमंड का उपयोग करके अपनी कॉल फिर से शुरू करें।',
+  );
+  static String get eligibilityAd => _t('Watch Reward Ad', 'रिवॉर्ड विज्ञापन देखें');
+  static String get eligibilityAdHint => _t(
+    'Watch an ad & get 1 extra min of call.',
+    'एक विज्ञापन देखें और 1 अतिरिक्त मिनट की कॉल पाएं।',
+  );
 
   // "The Host is Busy" dialog (the partner has no video to play).
-  static const String hostBusyTitle = 'The Host is Busy';
-  static const String hostBusySubtitle =
-      "The host is currently on another call.\nHere's how you can connect.";
-  static const String hostBusyGet = 'Get This Host';
-  static const String hostBusyGetHint =
-      'Use 1,000 diamonds to request access to this host.';
+  static String get hostBusyTitle => _t('The Host is Busy', 'होस्ट व्यस्त है');
+  static String get hostBusySubtitle => _t(
+    "The host is currently on another call.\nHere's how you can connect.",
+    'होस्ट अभी किसी और कॉल पर है।\nयहां बताया गया है कि आप कैसे जुड़ सकते हैं।',
+  );
+  static String get hostBusyGet => _t('Get This Host', 'इस होस्ट को पाएं');
+  static String get hostBusyGetHint => _t(
+    'Use 1,000 diamonds to request access to this host.',
+    'इस होस्ट तक पहुंच के लिए 1,000 डायमंड का उपयोग करें।',
+  );
   static const String hostBusyPrice = '1,000';
-  static const String hostBusyUseDiamonds = 'Use Diamonds';
-  static const String hostBusyOther = 'Choose another Host';
-  static const String hostBusyOtherHint =
-      'Explore other hosts who are available now.';
-  static String favoriteAdded(String name) => 'Added $name to favorites';
-  static String favoriteRemoved(String name) => 'Removed $name from favorites';
-  static const String noProfiles = 'No profiles yet';
-  static const String noProfilesHint = 'Pull down to refresh';
-  static const String noPacks = 'No coin packs available';
-  static const String noPacksHint = 'Please check back soon';
-  static const String tapToRetry = 'Tap to retry';
-  static const String purchaseTitle = 'Get more diamonds';
-  static const String purchaseBalance = 'diamonds';
-  static const String bestValueBadge = 'BEST VALUE';
-  static const String maybeLater = 'Maybe later';
-  static const String retry = 'Retry';
+  static String get hostBusyUseDiamonds =>
+      _t('Use Diamonds', 'डायमंड का उपयोग करें');
+  static String get hostBusyOther => _t('Choose another Host', 'दूसरा होस्ट चुनें');
+  static String get hostBusyOtherHint => _t(
+    'Explore other hosts who are available now.',
+    'अभी उपलब्ध अन्य होस्ट देखें।',
+  );
+  static String favoriteAdded(String name) =>
+      _t('Added $name to favorites', '$name को पसंदीदा में जोड़ा गया');
+  static String favoriteRemoved(String name) =>
+      _t('Removed $name from favorites', '$name को पसंदीदा से हटाया गया');
+  static String get noProfiles => _t('No profiles yet', 'अभी तक कोई प्रोफ़ाइल नहीं');
+  static String get noProfilesHint =>
+      _t('Pull down to refresh', 'रीफ्रेश करने के लिए नीचे खींचें');
+  static String get noPacks =>
+      _t('No coin packs available', 'कोई कॉइन पैक उपलब्ध नहीं है');
+  static String get noPacksHint =>
+      _t('Please check back soon', 'कृपया जल्द ही फिर से देखें');
+  static String get tapToRetry =>
+      _t('Tap to retry', 'पुनः प्रयास करने के लिए टैप करें');
+  static String get purchaseTitle => _t('Get more diamonds', 'और डायमंड प्राप्त करें');
+  static String get purchaseBalance => _t('diamonds', 'डायमंड');
+  static String get bestValueBadge => _t('BEST VALUE', 'सर्वश्रेष्ठ मूल्य');
+  static String get maybeLater => _t('Maybe later', 'शायद बाद में');
+  static String get retry => _t('Retry', 'पुनः प्रयास करें');
 
   // Email login (More login options).
-  static const String emailLoginTitle = 'Login with Email';
-  static const String emailLoginSubtitle =
-      "Enter your email and we'll send you a 6-digit code";
-  static const String emailLabel = 'Email address';
+  static String get emailLoginTitle => _t('Login with Email', 'ईमेल से लॉगिन करें');
+  static String get emailLoginSubtitle => _t(
+    "Enter your email and we'll send you a 6-digit code",
+    'अपना ईमेल दर्ज करें और हम आपको 6 अंकों का कोड भेजेंगे',
+  );
+  static String get emailLabel => _t('Email address', 'ईमेल पता');
   static const String emailHint = 'you@example.com';
-  static const String emailRequired = 'Please enter your email address';
-  static const String emailInvalid = 'Enter a valid email address';
-  static const String sendOtp = 'Send OTP';
-  static const String otpTitle = 'Verify your email';
-  static String otpSubtitle(String email) =>
-      'Enter the 6-digit code sent to $email';
-  static const String verifyOtp = 'Verify OTP';
-  static const String otpIncomplete = 'Enter all 6 digits';
-  static const String otpDidntGet = "Didn't get the code?";
-  static const String resendOtp = 'Resend OTP';
-  static const String otpResent = 'A new code was sent';
-  static const String useAnotherEmail = 'Use a different email';
+  static String get emailRequired =>
+      _t('Please enter your email address', 'कृपया अपना ईमेल पता दर्ज करें');
+  static String get emailInvalid =>
+      _t('Enter a valid email address', 'एक मान्य ईमेल पता दर्ज करें');
+  static String get sendOtp => _t('Send OTP', 'ओटीपी भेजें');
+  static String get otpTitle => _t('Verify your email', 'अपना ईमेल सत्यापित करें');
+  static String otpSubtitle(String email) => _t(
+    'Enter the 6-digit code sent to $email',
+    '$email पर भेजा गया 6 अंकों का कोड दर्ज करें',
+  );
+  static String get verifyOtp => _t('Verify OTP', 'ओटीपी सत्यापित करें');
+  static String get otpIncomplete => _t('Enter all 6 digits', 'सभी 6 अंक दर्ज करें');
+  static String get otpDidntGet => _t("Didn't get the code?", 'कोड नहीं मिला?');
+  static String get resendOtp => _t('Resend OTP', 'ओटीपी फिर से भेजें');
+  static String get otpResent => _t('A new code was sent', 'एक नया कोड भेजा गया');
+  static String get useAnotherEmail =>
+      _t('Use a different email', 'एक अलग ईमेल का उपयोग करें');
 
   // Real video calls (Agora).
-  static const String realCallCalling = 'Calling…';
-  static const String realCallWaiting = 'Waiting for an answer';
-  static const String realCallConnecting = 'Connecting…';
-  static const String realCallEnded = 'Call ended';
-  static const String realCallCancelled = 'Call cancelled';
-  static const String realCallDeclined = 'The host declined the call';
-  static const String realCallNoAnswer = 'The host did not answer';
-  static const String realCallFailed = "Couldn't start the call. Try again.";
-  static const String realCallPermissionNeeded =
-      'Camera and microphone permission is needed for video calls';
-  static const String realCallOutOfDiamonds =
-      'Your diamonds ran out. The call ended.';
-  static const String realCallConnectionLost = 'Call ended: connection lost';
+  static String get realCallCalling => _t('Calling…', 'कॉल हो रही है…');
+  static String get realCallWaiting =>
+      _t('Waiting for an answer', 'जवाब का इंतज़ार है');
+  static String get realCallConnecting => _t('Connecting…', 'कनेक्ट हो रहा है…');
+  static String get realCallEnded => _t('Call ended', 'कॉल समाप्त हुई');
+  static String get realCallCancelled => _t('Call cancelled', 'कॉल रद्द की गई');
+  static String get realCallDeclined =>
+      _t('The host declined the call', 'होस्ट ने कॉल अस्वीकार कर दी');
+  static String get realCallNoAnswer =>
+      _t('The host did not answer', 'होस्ट ने जवाब नहीं दिया');
+  static String get realCallFailed => _t(
+    "Couldn't start the call. Try again.",
+    'कॉल शुरू नहीं हो सकी। फिर से प्रयास करें।',
+  );
+  static String get realCallPermissionNeeded => _t(
+    'Camera and microphone permission is needed for video calls',
+    'वीडियो कॉल के लिए कैमरा और माइक्रोफ़ोन की अनुमति आवश्यक है',
+  );
+  static String get realCallOutOfDiamonds => _t(
+    'Your diamonds ran out. The call ended.',
+    'आपके डायमंड खत्म हो गए। कॉल समाप्त हो गई।',
+  );
+  static String get realCallConnectionLost =>
+      _t('Call ended: connection lost', 'कॉल समाप्त हुई: कनेक्शन टूट गया');
 
   // Logout (Profile menu).
-  static const String logoutMenu = 'Logout';
-  static const String logoutTitle = 'Logout?';
-  static const String logoutMessage =
-      'Are you sure you want to logout? You will need to log in again to '
-      'continue.';
-  static const String logoutCancel = 'Cancel';
-  static const String logoutConfirm = 'Logout';
+  static String get logoutMenu => _t('Logout', 'लॉगआउट');
+  static String get logoutTitle => _t('Logout?', 'लॉगआउट करें?');
+  static String get logoutMessage => _t(
+    'Are you sure you want to logout? You will need to log in again to '
+        'continue.',
+    'क्या आप वाकई लॉगआउट करना चाहते हैं? जारी रखने के लिए आपको फिर से '
+        'लॉगिन करना होगा।',
+  );
+  static String get logoutCancel => _t('Cancel', 'रद्द करें');
+  static String get logoutConfirm => _t('Logout', 'लॉगआउट');
+  static String get logoutFailed => _t(
+    'Could not log out. Please try again.',
+    'लॉगआउट नहीं हो सका। कृपया फिर से प्रयास करें।',
+  );
 
   // Delete account (Profile menu).
-  static const String deleteAccountMenu = 'Delete account';
-  static const String deleteAccountTitle = 'Delete account?';
-  static const String deleteAccountMessage =
-      'This will permanently delete your account and all its data. This '
-      'action cannot be undone.';
-  static const String deleteAccountCancel = 'Cancel';
-  static const String deleteAccountConfirm = 'Delete';
-  static const String deleteAccountFailed =
-      'Could not delete your account. Please try again.';
+  static String get deleteAccountMenu => _t('Delete account', 'खाता हटाएं');
+  static String get deleteAccountTitle => _t('Delete account?', 'खाता हटाएं?');
+  static String get deleteAccountMessage => _t(
+    'This will permanently delete your account and all its data. This '
+        'action cannot be undone.',
+    'इससे आपका खाता और उसका सारा डेटा स्थायी रूप से हट जाएगा। यह क्रिया '
+        'पूर्ववत नहीं की जा सकती।',
+  );
+  static String get deleteAccountCancel => _t('Cancel', 'रद्द करें');
+  static String get deleteAccountConfirm => _t('Delete', 'हटाएं');
+  static String get deleteAccountFailed => _t(
+    'Could not delete your account. Please try again.',
+    'आपका खाता हटाया नहीं जा सका। कृपया फिर से प्रयास करें।',
+  );
 
   // Exit App dialog (back pressed on Home).
-  static const String exitAppMessage = 'Are you sure you want to exit the app?';
-  static const String exitAppYes = 'Yes';
-  static const String exitAppNo = 'No';
+  static String get exitAppMessage =>
+      _t('Are you sure you want to exit the app?', 'क्या आप वाकई ऐप से बाहर निकलना चाहते हैं?');
+  static String get exitAppYes => _t('Yes', 'हां');
+  static String get exitAppNo => _t('No', 'नहीं');
 
   // Partner Offline dialog (a call is started with isOnline == false).
-  static const String partnerOfflineMessage = 'Partner is currently offline.';
-  static const String partnerOfflineOk = 'OK';
+  static String get partnerOfflineMessage =>
+      _t('Partner is currently offline.', 'पार्टनर अभी ऑफ़लाइन है।');
+  static String get partnerOfflineOk => _t('OK', 'ठीक है');
 
   /// Message on Profile Details could not find the chat (network/API).
-  static const String chatOpenFailed =
-      'Could not open the chat. Please try again.';
-  static const String videoUnavailable = 'Video unavailable';
-  static const String chatImageUnavailable = 'Image unavailable';
-  static const String loadMoreFailed = "Couldn't load more. Tap to retry";
+  static String get chatOpenFailed => _t(
+    'Could not open the chat. Please try again.',
+    'चैट खोली नहीं जा सकी। कृपया फिर से प्रयास करें।',
+  );
+  static String get videoUnavailable =>
+      _t('Video unavailable', 'वीडियो उपलब्ध नहीं है');
+  static String get chatImageUnavailable =>
+      _t('Image unavailable', 'इमेज उपलब्ध नहीं है');
+  static String get loadMoreFailed => _t(
+    "Couldn't load more. Tap to retry",
+    'और लोड नहीं हो सका। पुनः प्रयास करने के लिए टैप करें',
+  );
 
-  static const String online = 'Online';
-  static const String offline = 'Offline';
-  static const String message = 'Message';
-  static const String callMe = 'Call Me';
-  static const String callAvailability = 'Available for a call';
-  static const String languages = 'Languages';
-  static const String aboutMe = 'About Me';
-  static const String minutesUnit = 'minutes';
-  static const String forLabel = 'for';
-  static const String diamonds = 'diamonds';
+  static String get online => _t('Online', 'ऑनलाइन');
+  static String get offline => _t('Offline', 'ऑफ़लाइन');
+  static String get message => _t('Message', 'मैसेज');
+  static String get callMe => _t('Call Me', 'मुझे कॉल करें');
+  static String get callAvailability => _t('Available for a call', 'कॉल के लिए उपलब्ध');
+  static String get languages => _t('Languages', 'भाषाएं');
+  static String get aboutMe => _t('About Me', 'मेरे बारे में');
+  static String get minutesUnit => _t('minutes', 'मिनट');
+  static String get forLabel => _t('for', 'के लिए');
+  static String get diamonds => _t('diamonds', 'डायमंड');
 
-  static const String messagesTitle = 'Messages 💌';
-  static const String messagesSubtitle = 'Good conversations begin here';
-  static const String sampleChats = 'Sample chat conversations only';
-  static const String noChats = 'No chats yet';
-  static const String noChatsHint = 'Pull down to refresh';
-  static const String noMessages = 'No messages yet';
-  static const String noMessagesHint = 'Your calls and messages appear here';
-  static const String callRejected = 'Rejected';
-  static const String callMissed = 'Missed';
-  static const String callVideo = 'Video call';
-  static const String chatInputHint = 'Type a message…';
-  static const String chatCallRate = '2,100 / Min';
-  static const String attachImage = 'Attach a photo';
+  static String get messagesTitle => _t('Messages 💌', 'मैसेज 💌');
+  static String get messagesSubtitle =>
+      _t('Good conversations begin here', 'अच्छी बातचीत यहीं से शुरू होती है');
+  static String get sampleChats =>
+      _t('Sample chat conversations only', 'केवल नमूना चैट बातचीत');
+  static String get noChats => _t('No chats yet', 'अभी तक कोई चैट नहीं');
+  static String get noChatsHint =>
+      _t('Pull down to refresh', 'रीफ्रेश करने के लिए नीचे खींचें');
+  static String get noMessages => _t('No messages yet', 'अभी तक कोई मैसेज नहीं');
+  static String get noMessagesHint => _t(
+    'Your calls and messages appear here',
+    'आपकी कॉल और मैसेज यहां दिखाई देंगे',
+  );
+  static String get callRejected => _t('Rejected', 'अस्वीकृत');
+  static String get callMissed => _t('Missed', 'मिस्ड');
+  static String get callVideo => _t('Video call', 'वीडियो कॉल');
+  static String get chatInputHint => _t('Type a message…', 'एक मैसेज लिखें…');
+  static String get chatCallRate => _t('2,100 / Min', '2,100 / मिनट');
+  static String get attachImage => _t('Attach a photo', 'एक फ़ोटो संलग्न करें');
 
   /// Sending an image before any message has created the conversation yet
   /// (the image API needs an existing conversation; unlike text, there is
   /// no "create by partnerId" variant for images).
-  static const String chatImageNeedsConversation =
-      'Send a text message first to start this chat.';
+  static String get chatImageNeedsConversation => _t(
+    'Send a text message first to start this chat.',
+    'इस चैट को शुरू करने के लिए पहले एक टेक्स्ट मैसेज भेजें।',
+  );
 
-  static const String walletTitle = 'My wallet ✨';
-  static const String walletSubtitle = 'Make every connection count';
-  static const String balanceLabel = 'Available coin balance';
-  static const String balanceHint = 'Coins can unlock premium video calls';
-  static const String getMoreCoins = 'Get more coins';
-  static const String demoPurchases = 'Demo purchases only';
-  static const String myWalletTitle = 'My Wallet';
-  static const String yourDiamonds = 'Your Diamonds';
-  static const String diamondsBalanceHint =
-      'Use diamonds for video calls, chats and unlock premium features.';
-  static const String chooseDiamondPack = 'Choose a Diamond Pack';
-  static const String noDiamondPacks = 'No diamond packs available';
-  static String percentOff(int percent) => '$percent% Off';
-  static const String pricingNote =
-      'Indicative product pricing: video calling 20 coins/min, text chat free. '
-      'Tapping a price adds demo coins only; no money is charged.';
+  static String get walletTitle => _t('My wallet ✨', 'मेरा वॉलेट ✨');
+  static String get walletSubtitle =>
+      _t('Make every connection count', 'हर कनेक्शन को मायने रखने दें');
+  static String get balanceLabel => _t('Available coin balance', 'उपलब्ध कॉइन बैलेंस');
+  static String get balanceHint => _t(
+    'Coins can unlock premium video calls',
+    'कॉइन से प्रीमियम वीडियो कॉल अनलॉक हो सकती हैं',
+  );
+  static String get getMoreCoins => _t('Get more coins', 'और कॉइन प्राप्त करें');
+  static String get demoPurchases => _t('Demo purchases only', 'केवल डेमो खरीदारी');
+  static String get myWalletTitle => _t('My Wallet', 'मेरा वॉलेट');
+  static String get yourDiamonds => _t('Your Diamonds', 'आपके डायमंड');
+  static String get diamondsBalanceHint => _t(
+    'Use diamonds for video calls, chats and unlock premium features.',
+    'वीडियो कॉल, चैट के लिए डायमंड का उपयोग करें और प्रीमियम सुविधाएं अनलॉक करें।',
+  );
+  static String get chooseDiamondPack => _t('Choose a Diamond Pack', 'एक डायमंड पैक चुनें');
+  static String get noDiamondPacks =>
+      _t('No diamond packs available', 'कोई डायमंड पैक उपलब्ध नहीं है');
+  static String percentOff(int percent) => _t('$percent% Off', '$percent% छूट');
+  static String get pricingNote => _t(
+    'Indicative product pricing: video calling 20 coins/min, text chat free. '
+        'Tapping a price adds demo coins only; no money is charged.',
+    'सांकेतिक उत्पाद मूल्य: वीडियो कॉलिंग 20 कॉइन/मिनट, टेक्स्ट चैट मुफ़्त। '
+        'किसी कीमत पर टैप करने से केवल डेमो कॉइन जुड़ते हैं; कोई पैसा नहीं लिया जाता।',
+  );
 
-  static const String profileTitle = 'My space ✨';
-  static const String profileSubtitle = 'Your account, your comfort';
-  static const String guestName = 'Guest explorer';
-  static const String guestMeta = 'Demo account • Age 18+';
-  static const String guestBadge = 'Guest account';
-  static const String memberBadge = 'Member';
-  static const String coinBalanceLabel = 'Diamond balance';
-  static const String favoritesLabel = 'Favorites';
-  static const String accountDetails = 'Account details';
-  static const String userIdLabel = 'User ID';
-  static const String accountTypeLabel = 'Account type';
-  static const String memberSinceLabel = 'Member since';
-  static const String idCopied = 'User ID copied';
-  static const String noFavorites = 'No favorites yet';
-  static const String noFavoritesHint =
-      'Tap the heart on a profile in Discover to save it here.';
-  static const String profileLoadFailed = "Couldn't load your account";
-  static const String editProfileTitle = 'Edit profile';
-  static const String saveChanges = 'Save changes';
-  static const String changePhoto = 'Tap to choose a photo from your gallery';
-  static const String nameLabel = 'Name';
-  static const String ageLabel = 'Age (optional)';
-  static const String nameRequired = 'Please enter your name';
-  static const String nameTooLong = 'Name can be up to 40 characters';
-  static const String ageInvalid = 'Enter an age between 18 and 99';
-  static const String profileUpdated = 'Profile updated';
-  static const String ageShort = 'Age';
-  static const String favoritesTitle = 'My favorites';
-  static const String favoritesLoadFailed = "Couldn't load your favorites";
-  static const String partnerDetailsLoadFailed = "Couldn't load this profile";
-  static const String viewFavorites = 'View all';
-  static const String profileFootnote =
-      'Crush Calls © UI concept • Interactions are simulations';
+  static String get profileTitle => _t('My space ✨', 'मेरी जगह ✨');
+  static String get profileSubtitle => _t('Your account, your comfort', 'आपका खाता, आपकी सुविधा');
+  static String get guestName => _t('Guest explorer', 'गेस्ट एक्सप्लोरर');
+  static String get guestMeta => _t('Demo account • Age 18+', 'डेमो खाता • आयु 18+');
+  static String get guestBadge => _t('Guest account', 'गेस्ट खाता');
+  static String get memberBadge => _t('Member', 'सदस्य');
+  static String get coinBalanceLabel => _t('Diamond balance', 'डायमंड बैलेंस');
+  static String get favoritesLabel => _t('Favorites', 'पसंदीदा');
+  static String get accountDetails => _t('Account details', 'खाता विवरण');
+  static String get userIdLabel => _t('User ID', 'यूज़र आईडी');
+  static String get accountTypeLabel => _t('Account type', 'खाता प्रकार');
+  static String get memberSinceLabel => _t('Member since', 'सदस्य बने');
+  static String get idCopied => _t('User ID copied', 'यूज़र आईडी कॉपी हुई');
+  static String get noFavorites => _t('No favorites yet', 'अभी तक कोई पसंदीदा नहीं');
+  static String get noFavoritesHint => _t(
+    'Tap the heart on a profile in Discover to save it here.',
+    'इसे यहां सेव करने के लिए Discover में किसी प्रोफ़ाइल पर दिल को टैप करें।',
+  );
+  static String get profileLoadFailed =>
+      _t("Couldn't load your account", 'आपका खाता लोड नहीं हो सका');
+  static String get editProfileTitle => _t('Edit profile', 'प्रोफ़ाइल संपादित करें');
+  static String get saveChanges => _t('Save changes', 'बदलाव सहेजें');
+  static String get changePhoto => _t(
+    'Tap to choose a photo from your gallery',
+    'अपनी गैलरी से एक फ़ोटो चुनने के लिए टैप करें',
+  );
+  static String get nameLabel => _t('Name', 'नाम');
+  static String get ageLabel => _t('Age (optional)', 'आयु (वैकल्पिक)');
+  static String get nameRequired => _t('Please enter your name', 'कृपया अपना नाम दर्ज करें');
+  static String get nameTooLong =>
+      _t('Name can be up to 40 characters', 'नाम अधिकतम 40 वर्णों का हो सकता है');
+  static String get ageInvalid =>
+      _t('Enter an age between 18 and 99', '18 और 99 के बीच की आयु दर्ज करें');
+  static String get profileUpdated => _t('Profile updated', 'प्रोफ़ाइल अपडेट हुई');
+  static String get ageShort => _t('Age', 'आयु');
+  static String get favoritesTitle => _t('My favorites', 'मेरे पसंदीदा');
+  static String get favoritesLoadFailed =>
+      _t("Couldn't load your favorites", 'आपके पसंदीदा लोड नहीं हो सके');
+  static String get partnerDetailsLoadFailed =>
+      _t("Couldn't load this profile", 'यह प्रोफ़ाइल लोड नहीं हो सकी');
+  static String get viewFavorites => _t('View all', 'सभी देखें');
+  static String get profileFootnote => _t(
+    'Crush Calls © UI concept • Interactions are simulations',
+    'Crush Calls © UI कॉन्सेप्ट • इंटरैक्शन केवल सिमुलेशन हैं',
+  );
 
   // Report & Block a partner (profile details header menu, and after a
   // call ends).
-  static const String reportAction = 'Report';
-  static const String blockAction = 'Block';
-  static const String reportOrBlockAction = 'Report / Block';
-  static String reportPartnerTitle(String name) => 'Report $name?';
-  static const String reportPartnerSubtitle =
-      "Tell us what happened. Our team will review it; this doesn't block "
-      'them.';
-  static const String reportReasonLabel = 'Reason';
-  static const String reportReasonHint = 'Select a reason';
-  static const String reportOtherReasonLabel = 'Please specify (required)';
-  static const String reportOtherReasonHint = 'Tell us what happened…';
-  static const String reportPartnerCancel = 'Cancel';
-  static const String reportPartnerSubmit = 'Submit';
-  static const String reportPartnerSuccess =
-      'Thanks, our team will review this.';
-  static const String reportPartnerAlreadyTitle = 'Already reported';
-  static const String reportPartnerAlreadyMessage =
-      "You've already reported this user and it's under review.";
-  static const String reportPartnerFailed =
-      'Could not submit your report. Please try again.';
-  static const String reportPartnerClose = 'Got it';
+  static String get reportAction => _t('Report', 'रिपोर्ट करें');
+  static String get blockAction => _t('Block', 'ब्लॉक करें');
+  static String get reportOrBlockAction => _t('Report / Block', 'रिपोर्ट / ब्लॉक');
+  static String reportPartnerTitle(String name) =>
+      _t('Report $name?', '$name को रिपोर्ट करें?');
+  static String get reportPartnerSubtitle => _t(
+    "Tell us what happened. Our team will review it; this doesn't block "
+        'them.',
+    'हमें बताएं क्या हुआ। हमारी टीम इसकी समीक्षा करेगी; इससे वे ब्लॉक नहीं होंगे।',
+  );
+  static String get reportReasonLabel => _t('Reason', 'कारण');
+  static String get reportReasonHint => _t('Select a reason', 'एक कारण चुनें');
+  static String get reportOtherReasonLabel =>
+      _t('Please specify (required)', 'कृपया स्पष्ट करें (आवश्यक)');
+  static String get reportOtherReasonHint => _t('Tell us what happened…', 'हमें बताएं क्या हुआ…');
+  static String get reportPartnerCancel => _t('Cancel', 'रद्द करें');
+  static String get reportPartnerSubmit => _t('Submit', 'सबमिट करें');
+  static String get reportPartnerSuccess =>
+      _t('Thanks, our team will review this.', 'धन्यवाद, हमारी टीम इसकी समीक्षा करेगी।');
+  static String get reportPartnerAlreadyTitle =>
+      _t('Already reported', 'पहले से रिपोर्ट किया गया');
+  static String get reportPartnerAlreadyMessage => _t(
+    "You've already reported this user and it's under review.",
+    'आप इस यूज़र को पहले ही रिपोर्ट कर चुके हैं और यह समीक्षा में है।',
+  );
+  static String get reportPartnerFailed => _t(
+    'Could not submit your report. Please try again.',
+    'आपकी रिपोर्ट सबमिट नहीं हो सकी। कृपया फिर से प्रयास करें।',
+  );
+  static String get reportPartnerClose => _t('Got it', 'समझ गया');
 
-  static String blockPartnerTitle(String name) => 'Block $name?';
-  static const String blockPartnerMessage =
-      "They won't be able to call or message you, gift you, or say hello "
-      "to you again, and they won't appear in Discover. This can't be "
-      'undone yet.';
-  static const String blockPartnerCancel = 'Cancel';
-  static const String blockPartnerConfirm = 'Block';
-  static String blockPartnerSuccess(String name) => '$name is blocked';
-  static const String blockPartnerFailed =
-      'Could not block this partner. Please try again.';
+  static String blockPartnerTitle(String name) =>
+      _t('Block $name?', '$name को ब्लॉक करें?');
+  static String get blockPartnerMessage => _t(
+    "They won't be able to call or message you, gift you, or say hello "
+        "to you again, and they won't appear in Discover. This can't be "
+        'undone yet.',
+    'वे अब आपको कॉल या मैसेज नहीं कर पाएंगे, गिफ्ट नहीं दे पाएंगे, या दोबारा '
+        'नमस्ते नहीं कह पाएंगे, और वे Discover में भी नहीं दिखेंगे। यह अभी '
+        'पूर्ववत नहीं किया जा सकता।',
+  );
+  static String get blockPartnerCancel => _t('Cancel', 'रद्द करें');
+  static String get blockPartnerConfirm => _t('Block', 'ब्लॉक करें');
+  static String blockPartnerSuccess(String name) =>
+      _t('$name is blocked', '$name को ब्लॉक कर दिया गया है');
+  static String get blockPartnerFailed => _t(
+    'Could not block this partner. Please try again.',
+    'इस पार्टनर को ब्लॉक नहीं किया जा सका। कृपया फिर से प्रयास करें।',
+  );
+
+  // Generic / shared fallbacks, used by bloc error handlers across features.
+  static String get somethingWentWrong => _t(
+    'Something went wrong. Please try again.',
+    'कुछ गलत हो गया। कृपया फिर से प्रयास करें।',
+  );
+  static String get loginFailed => _t('Login failed', 'लॉगिन विफल रहा');
+
+  // Network layer: ApiException messages (interceptors, sockets, JSON
+  // parsing guards) - these surface to the user as errorMessage/toast text.
+  static String get networkTimeout => _t(
+    'The request timed out. Please try again.',
+    'अनुरोध का समय समाप्त हो गया। कृपया फिर से प्रयास करें।',
+  );
+  static String get noInternetConnection => _t(
+    'No internet connection. Please check your network.',
+    'इंटरनेट कनेक्शन नहीं है। कृपया अपना नेटवर्क जांचें।',
+  );
+  static String get requestCancelled => _t('Request was cancelled.', 'अनुरोध रद्द कर दिया गया।');
+  static String get sessionExpired => _t(
+    'Your session has expired. Please log in again.',
+    'आपका सत्र समाप्त हो गया है। कृपया फिर से लॉगिन करें।',
+  );
+  static String get serverError => _t(
+    'Server error. Please try again later.',
+    'सर्वर में त्रुटि हुई। कृपया बाद में फिर से प्रयास करें।',
+  );
+  static String requestFailed(int? status) => _t(
+    'Request failed${status == null ? '' : ' ($status)'}.',
+    'अनुरोध विफल रहा${status == null ? '' : ' ($status)'}।',
+  );
+  static String get unexpectedServerResponse =>
+      _t('Unexpected server response.', 'सर्वर से अप्रत्याशित प्रतिक्रिया मिली।');
+  static String get socketNoConnection => _t(
+    'No connection. Please try again.',
+    'कोई कनेक्शन नहीं है। कृपया फिर से प्रयास करें।',
+  );
+  static String get socketNoResponse => _t(
+    'No response from the server. Please try again.',
+    'सर्वर से कोई प्रतिक्रिया नहीं मिली। कृपया फिर से प्रयास करें।',
+  );
+  static String get messageNotSent =>
+      _t('Message not sent. Please try again.', 'मैसेज नहीं भेजा जा सका। कृपया फिर से प्रयास करें।');
+  static String get loginFailedNoToken => _t(
+    'Login failed: no token received.',
+    'लॉगिन विफल रहा: कोई टोकन नहीं मिला।',
+  );
+  static String get galleryOpenFailed => _t(
+    "Couldn't open your gallery. Please try again.",
+    'आपकी गैलरी नहीं खुल सकी। कृपया फिर से प्रयास करें।',
+  );
+  static String coinsAddedToBalance(int coins) => _t(
+    'Added $coins coins to your balance',
+    '$coins कॉइन आपके बैलेंस में जोड़े गए',
+  );
+  static String get getFree => _t('Get Free', 'मुफ़्त पाएं');
+  static String comingSoon(String action, String name) =>
+      _t('$action $name coming soon', '$action $name जल्द आ रहा है');
+  static String get callingAction => _t('Calling', 'कॉलिंग');
+
+  // Report reasons dropdown (report_reason.dart).
+  static String get reasonUnderageUser => _t('Underage User', 'नाबालिग उपयोगकर्ता');
+  static String get reasonSexualHarassment =>
+      _t('Sexual Harassment', 'यौन उत्पीड़न');
+  static String get reasonAbusiveBehavior => _t('Abusive Behavior', 'अपमानजनक व्यवहार');
+  static String get reasonSpam => _t('Spam', 'स्पैम');
+  static String get reasonFakeProfile => _t('Fake Profile', 'फर्जी प्रोफ़ाइल');
+  static String get reasonOther => _t('Other', 'अन्य');
+
+  // Permissions sheet (permission_repository.dart).
+  static String get permissionCamera => _t('Camera', 'कैमरा');
+  static String get permissionCameraDesc => _t('For video calls', 'वीडियो कॉल के लिए');
+  static String get permissionMicrophone => _t('Microphone', 'माइक्रोफ़ोन');
+  static String get permissionMicrophoneDesc => _t('For voice calls', 'वॉइस कॉल के लिए');
+  static String get permissionNotifications => _t('Notifications', 'सूचनाएं');
+  static String get permissionNotificationsDesc =>
+      _t('Chat and call updates', 'चैट और कॉल अपडेट');
+
+  // Profile menu titles (profile_repository.dart).
+  static String get menuEditProfile => _t('Edit my profile', 'अपनी प्रोफ़ाइल संपादित करें');
+  static String get menuDiamondsPayments => _t('Diamonds & payments', 'डायमंड और भुगतान');
+  static String get menuSafetyPrivacy => _t('Safety & privacy', 'सुरक्षा और गोपनीयता');
+  static String get menuTermsConditions => _t('Terms & Conditions', 'नियम और शर्तें');
+  static String get menuHelpSupport => _t('Help & support', 'सहायता और समर्थन');
+
+  // Simulated "new message" notifications (message_notification_bloc.dart).
+  static List<String> get simulatedPartnerMessages => isHindi
+      ? const [
+          'Hello, kaise ho?',
+          'Kya aap free ho? Mujhse baat karo.',
+          'Aapki yaad aa rahi hai.',
+          'Aap abhi kya kar rahe ho?',
+          'Mujhe aapse baat karni hai.',
+          'Kab miloge mujhse?',
+          'Aap online ho kya?',
+        ]
+      : const [
+          'Hello, how are you?',
+          'Are you free? Talk to me.',
+          'I miss you.',
+          'What are you doing right now?',
+          'I need to talk to you.',
+          'When will we meet?',
+          'Are you online?',
+        ];
+
+  // Language picker (Profile menu).
+  static String get languageMenu => _t('Language', 'भाषा');
+  static String get languageSheetTitle => _t('Choose your language', 'अपनी भाषा चुनें');
+  static String get languageChanged => _t('Language updated', 'भाषा अपडेट की गई');
 }

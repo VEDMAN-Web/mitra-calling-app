@@ -20,6 +20,7 @@ import '../../../data/models/profile_menu_item.dart';
 import '../../delete_account/view/delete_account_dialog.dart';
 import '../../discover/bloc/discover_bloc.dart';
 import '../../home/bloc/home_bloc.dart';
+import '../../locale/view/language_sheet.dart';
 import '../../logout/view/logout_dialog.dart';
 import '../../web_view/view/web_view_screen.dart';
 import '../bloc/profile_bloc.dart';
@@ -71,7 +72,7 @@ class ProfileScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const ScreenHeader(
+            ScreenHeader(
               title: AppStrings.profileTitle,
               subtitle: AppStrings.profileSubtitle,
             ),
@@ -116,6 +117,9 @@ class ProfileScreen extends StatelessWidget {
                             } else if (item.type ==
                                 ProfileMenuType.editProfile) {
                               _openEdit(context);
+                            } else if (item.type ==
+                                ProfileMenuType.language) {
+                              showLanguageSheet(context);
                             } else if (item.type == ProfileMenuType.logout) {
                               showLogoutDialog(context);
                             } else if (item.type ==
@@ -592,6 +596,7 @@ class _MenuTile extends StatelessWidget {
     ProfileMenuType.editProfile => '👤',
     ProfileMenuType.coinsPayments => '💎',
     ProfileMenuType.safetyPrivacy => '🛡️',
+    ProfileMenuType.language => '🌐',
     ProfileMenuType.privacyPolicy => '🔒',
     ProfileMenuType.termsConditions => '📄',
     ProfileMenuType.helpSupport => '💬',

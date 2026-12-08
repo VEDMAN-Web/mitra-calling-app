@@ -89,9 +89,9 @@ class _WalletView extends StatelessWidget {
                   (s) => s.packsStatus != DiamondPacksStatus.loading,
                 );
               },
-              child: const SingleChildScrollView(
-                physics: AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(
                   AppDimensions.lg,
                   AppDimensions.xl,
                   AppDimensions.lg,
@@ -100,18 +100,18 @@ class _WalletView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    FadeSlideIn(child: _BalanceCard()),
-                    SizedBox(height: AppDimensions.xxl),
+                    const FadeSlideIn(child: _BalanceCard()),
+                    const SizedBox(height: AppDimensions.xxl),
                     Text(
                       AppStrings.chooseDiamondPack,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
                         color: AppColors.title,
                       ),
                     ),
-                    SizedBox(height: AppDimensions.md),
-                    _PackGrid(),
+                    const SizedBox(height: AppDimensions.md),
+                    const _PackGrid(),
                   ],
                 ),
               ),
@@ -608,7 +608,7 @@ class _PackCard extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       child: Text(
                         pack.priceLabel == 'Free'
-                            ? 'Get Free'
+                            ? AppStrings.getFree
                             : pack.priceLabel,
                         style: AppTypography.bodyBold.copyWith(
                           color: Colors.white,

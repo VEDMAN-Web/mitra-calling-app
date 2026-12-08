@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import '../../data/models/chat_message.dart';
+import '../constants/app_strings.dart';
 import 'api_config.dart';
 import 'chat_log.dart';
 import 'api_exception.dart';
@@ -234,8 +235,8 @@ class ChatSocketService {
     final token = '${res['token'] ?? ''}';
     if (callId.isEmpty || channel.isEmpty || token.isEmpty) {
       ChatLog.log(ChatLog.error, 'call:start ack without call/channel/token');
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }
@@ -277,8 +278,8 @@ class ChatSocketService {
         '$event not sent: socket ${socket == null ? 'not created' : 'not connected'}',
       );
       return Future.error(
-        const ApiException(
-          'No connection. Please try again.',
+        ApiException(
+          AppStrings.socketNoConnection,
           type: ApiErrorType.noConnection,
         ),
       );
@@ -293,8 +294,8 @@ class ChatSocketService {
       if (completer.isCompleted) return;
       if (res is! Map) {
         completer.completeError(
-          const ApiException(
-            'Unexpected server response.',
+          ApiException(
+            AppStrings.unexpectedServerResponse,
             type: ApiErrorType.parsing,
           ),
         );
@@ -308,8 +309,8 @@ class ChatSocketService {
     });
     return completer.future.timeout(
       sendTimeout,
-      onTimeout: () => throw const ApiException(
-        'No response from the server. Please try again.',
+      onTimeout: () => throw ApiException(
+        AppStrings.socketNoResponse,
         type: ApiErrorType.timeout,
       ),
     );
@@ -354,8 +355,8 @@ class ChatSocketService {
         '(status=${_status.name})',
       );
       return Future.error(
-        const ApiException(
-          'No connection. Please try again.',
+        ApiException(
+          AppStrings.socketNoConnection,
           type: ApiErrorType.noConnection,
         ),
       );
@@ -381,8 +382,8 @@ class ChatSocketService {
         final message = res is Map ? res['message'] : null;
         if (message is! Map) {
           completer.completeError(
-            const ApiException(
-              'Unexpected server response.',
+            ApiException(
+              AppStrings.unexpectedServerResponse,
               type: ApiErrorType.parsing,
             ),
           );
@@ -400,8 +401,8 @@ class ChatSocketService {
           ChatLog.error,
           'message:send: no ack within ${sendTimeout.inSeconds}s',
         );
-        throw const ApiException(
-          'Message not sent. Please try again.',
+        throw ApiException(
+          AppStrings.messageNotSent,
           type: ApiErrorType.timeout,
         );
       },

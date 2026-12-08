@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../core/network/api_endpoints.dart';
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
 import '../../core/network/chat_socket_service.dart';
@@ -46,8 +47,8 @@ class ChatRepository {
     final saved = data is Map ? data['message'] : null;
     final conversationId = data is Map ? '${data['conversationId'] ?? ''}' : '';
     if (saved is! Map || conversationId.isEmpty) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }
@@ -76,8 +77,8 @@ class ChatRepository {
     final data = response.data;
     final saved = data is Map ? data['message'] : null;
     if (saved is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }
@@ -94,8 +95,8 @@ class ChatRepository {
     final socket = _socket;
     if (socket == null) {
       return Future.error(
-        const ApiException(
-          'No connection. Please try again.',
+        ApiException(
+          AppStrings.socketNoConnection,
           type: ApiErrorType.noConnection,
         ),
       );

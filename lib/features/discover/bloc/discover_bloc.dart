@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/discover_response.dart';
@@ -306,5 +307,5 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
 
   static String _message(Object error) => error is ApiException
       ? error.message
-      : 'Something went wrong. Please try again.';
+      : AppStrings.somethingWentWrong;
 }

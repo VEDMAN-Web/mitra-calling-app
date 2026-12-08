@@ -14,18 +14,22 @@ class ProfileRepository {
 
   final ApiService _api;
 
-  List<ProfileMenuItem> getMenuItems() => const [
+  List<ProfileMenuItem> getMenuItems() => [
     ProfileMenuItem(
       type: ProfileMenuType.editProfile,
-      title: 'Edit my profile',
+      title: AppStrings.menuEditProfile,
     ),
     ProfileMenuItem(
       type: ProfileMenuType.coinsPayments,
-      title: 'Diamonds & payments',
+      title: AppStrings.menuDiamondsPayments,
     ),
     ProfileMenuItem(
       type: ProfileMenuType.safetyPrivacy,
-      title: 'Safety & privacy',
+      title: AppStrings.menuSafetyPrivacy,
+    ),
+    ProfileMenuItem(
+      type: ProfileMenuType.language,
+      title: AppStrings.languageMenu,
     ),
     ProfileMenuItem(
       type: ProfileMenuType.privacyPolicy,
@@ -33,9 +37,12 @@ class ProfileRepository {
     ),
     ProfileMenuItem(
       type: ProfileMenuType.termsConditions,
-      title: 'Terms & Conditions',
+      title: AppStrings.menuTermsConditions,
     ),
-    ProfileMenuItem(type: ProfileMenuType.helpSupport, title: 'Help & support'),
+    ProfileMenuItem(
+      type: ProfileMenuType.helpSupport,
+      title: AppStrings.menuHelpSupport,
+    ),
     ProfileMenuItem(type: ProfileMenuType.logout, title: AppStrings.logoutMenu),
     ProfileMenuItem(
       type: ProfileMenuType.deleteAccount,

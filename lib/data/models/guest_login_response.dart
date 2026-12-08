@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 import 'guest_user_model.dart';
 
@@ -13,15 +14,15 @@ class GuestLoginResponse extends Equatable {
   /// Throws an [ApiException] when the body has no usable token.
   factory GuestLoginResponse.fromJson(Object? json) {
     if (json is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }
     final token = json['token'];
     if (token is! String || token.isEmpty) {
-      throw const ApiException(
-        'Login failed: no token received.',
+      throw ApiException(
+        AppStrings.loginFailedNoToken,
         type: ApiErrorType.parsing,
       );
     }

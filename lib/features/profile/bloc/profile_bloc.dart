@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../data/models/guest_user_model.dart';
 import '../../../data/models/profile_menu_item.dart';
@@ -56,7 +57,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           status: ProfileStatus.failure,
           errorMessage: e is ApiException
               ? e.message
-              : 'Something went wrong. Please try again.',
+              : AppStrings.somethingWentWrong,
         ),
       );
     }

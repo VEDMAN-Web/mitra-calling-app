@@ -126,7 +126,7 @@ class _TabBody extends StatelessWidget {
             if (state.isLoading) return const _DiscoverShimmerGrid();
             if (state.status == DiscoverStatus.failure) {
               return _ErrorView(
-                message: state.errorMessage ?? 'Something went wrong.',
+                message: state.errorMessage ?? AppStrings.somethingWentWrong,
                 onRetry: () =>
                     context.read<DiscoverBloc>().add(const DiscoverLoaded()),
               );
@@ -392,18 +392,18 @@ class _EmptyView extends StatelessWidget {
       children: [
         SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.5,
-          child: const Center(
+          child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
+                const Icon(
                   Icons.people_outline_rounded,
                   size: 56,
                   color: AppColors.pinkSoft,
                 ),
-                SizedBox(height: AppDimensions.md),
+                const SizedBox(height: AppDimensions.md),
                 Text(AppStrings.noProfiles, style: AppTypography.sectionTitle),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
                   AppStrings.noProfilesHint,
                   style: AppTypography.screenSubtitle,

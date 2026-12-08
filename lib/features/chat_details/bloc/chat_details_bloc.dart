@@ -359,5 +359,5 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
 
   static String _message(Object error) => error is ApiException
       ? error.message
-      : 'Something went wrong. Please try again.';
+      : AppStrings.somethingWentWrong;
 }

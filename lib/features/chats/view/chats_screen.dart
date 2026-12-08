@@ -23,7 +23,7 @@ class ChatsScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const ScreenHeader(
+          ScreenHeader(
             title: AppStrings.messagesTitle,
             subtitle: AppStrings.messagesSubtitle,
           ),
@@ -47,7 +47,7 @@ class ChatsScreen extends StatelessWidget {
                 if (state.isLoading) return const _ChatsShimmer();
                 if (state.status == ChatsStatus.failure) {
                   return _ErrorView(
-                    message: state.errorMessage ?? 'Something went wrong.',
+                    message: state.errorMessage ?? AppStrings.somethingWentWrong,
                     onRetry: () =>
                         context.read<ChatsBloc>().add(const ChatsLoaded()),
                   );
@@ -208,18 +208,18 @@ class _EmptyView extends StatelessWidget {
       children: [
         SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.5,
-          child: const Center(
+          child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
+                const Icon(
                   Icons.chat_bubble_outline_rounded,
                   size: 56,
                   color: AppColors.pinkSoft,
                 ),
-                SizedBox(height: AppDimensions.md),
+                const SizedBox(height: AppDimensions.md),
                 Text(AppStrings.noChats, style: AppTypography.sectionTitle),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
                   AppStrings.noChatsHint,
                   style: AppTypography.screenSubtitle,

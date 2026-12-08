@@ -57,7 +57,9 @@ class EmailLoginScreen extends StatelessWidget {
                 ..hideCurrentSnackBar()
                 ..showSnackBar(
                   SnackBar(
-                    content: Text(state.errorMessage ?? 'Something went wrong'),
+                    content: Text(
+                      state.errorMessage ?? AppStrings.somethingWentWrong,
+                    ),
                     behavior: SnackBarBehavior.floating,
                   ),
                 );

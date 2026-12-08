@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 import 'guest_login_response.dart';
 import 'guest_user_model.dart';
@@ -47,8 +48,8 @@ class EmailLoginResponse extends Equatable {
     // Same `{token, user}` rules as the guest login.
     final session = GuestLoginResponse.fromJson(json);
     if (json is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

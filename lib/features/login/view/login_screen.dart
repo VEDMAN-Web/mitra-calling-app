@@ -40,7 +40,7 @@ class LoginScreen extends StatelessWidget {
               ..hideCurrentSnackBar()
               ..showSnackBar(
                 SnackBar(
-                  content: Text(state.errorMessage ?? 'Login failed'),
+                  content: Text(state.errorMessage ?? AppStrings.loginFailed),
                   behavior: SnackBarBehavior.floating,
                 ),
               );

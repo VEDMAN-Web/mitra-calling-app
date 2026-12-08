@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 import 'guest_user_model.dart';
 
@@ -12,8 +13,8 @@ class MyProfileResponse extends Equatable {
 
   factory MyProfileResponse.fromJson(Object? json) {
     if (json is! Map || json['user'] is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

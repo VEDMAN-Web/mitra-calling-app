@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../data/models/coin_package_model.dart';
 import '../../../data/models/purchase_notice.dart';
@@ -45,7 +46,7 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
           clearPurchasing: true,
           notice: PurchaseNotice(
             id: ++_noticeCounter,
-            message: 'Added $coins coins to your balance',
+            message: AppStrings.coinsAddedToBalance(coins),
             isError: false,
           ),
         ),
@@ -58,7 +59,7 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
             id: ++_noticeCounter,
             message: e is ApiException
                 ? e.message
-                : 'Something went wrong. Please try again.',
+                : AppStrings.somethingWentWrong,
             isError: true,
           ),
         ),
@@ -88,7 +89,7 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
           balanceStatus: BalanceStatus.failure,
           balanceError: e is ApiException
               ? e.message
-              : 'Something went wrong. Please try again.',
+              : AppStrings.somethingWentWrong,
         ),
       );
     }
@@ -113,7 +114,7 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
           packsStatus: PacksStatus.failure,
           packsError: e is ApiException
               ? e.message
-              : 'Something went wrong. Please try again.',
+              : AppStrings.somethingWentWrong,
         ),
       );
     }

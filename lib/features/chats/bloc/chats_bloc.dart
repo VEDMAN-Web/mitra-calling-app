@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../data/models/chat_preview.dart';
 import '../../../data/repositories/chat_repository.dart';
@@ -251,5 +252,5 @@ class ChatsBloc extends Bloc<ChatsEvent, ChatsState> {
 
   static String _message(Object error) => error is ApiException
       ? error.message
-      : 'Something went wrong. Please try again.';
+      : AppStrings.somethingWentWrong;
 }

@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../../core/network/api_config.dart';
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 
 class ChatPreview extends Equatable {
@@ -54,8 +55,8 @@ class ChatPreview extends Equatable {
   /// Body of `GET /api/chats`: `{conversations: [...]}`.
   static List<ChatPreview> listFromJson(Object? json, {DateTime? now}) {
     if (json is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

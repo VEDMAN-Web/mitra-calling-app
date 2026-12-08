@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../../core/media/drive_url.dart';
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
 
 /// Body of `GET /api/discover/{partnerId}/videos`:
@@ -57,8 +58,8 @@ class PartnerVideosResponse extends Equatable {
 
   factory PartnerVideosResponse.fromJson(Object? json) {
     if (json is! Map) {
-      throw const ApiException(
-        'Unexpected server response.',
+      throw ApiException(
+        AppStrings.unexpectedServerResponse,
         type: ApiErrorType.parsing,
       );
     }

@@ -401,23 +401,25 @@ class _EmptyView extends StatelessWidget {
       children: [
         SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.5,
-          child: const Center(
+          child: Center(
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppDimensions.xxxl),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppDimensions.xxxl,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.favorite_border_rounded,
                     size: 56,
                     color: AppColors.pinkSoft,
                   ),
-                  SizedBox(height: AppDimensions.md),
+                  const SizedBox(height: AppDimensions.md),
                   Text(
                     AppStrings.noFavorites,
                     style: AppTypography.sectionTitle,
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
                     AppStrings.noFavoritesHint,
                     textAlign: TextAlign.center,

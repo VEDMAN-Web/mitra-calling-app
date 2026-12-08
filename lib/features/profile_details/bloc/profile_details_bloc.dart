@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/favorite_toast.dart';
@@ -107,7 +108,7 @@ class ProfileDetailsBloc
           status: ProfileDetailsStatus.failure,
           errorMessage: e is ApiException
               ? e.message
-              : 'Something went wrong. Please try again.',
+              : AppStrings.somethingWentWrong,
         ),
       );
     } finally {
@@ -153,7 +154,7 @@ class ProfileDetailsBloc
             before.name,
             e is ApiException
                 ? e.message
-                : 'Something went wrong. Please try again.',
+                : AppStrings.somethingWentWrong,
           ),
         ),
       );

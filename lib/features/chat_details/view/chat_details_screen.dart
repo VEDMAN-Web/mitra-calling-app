@@ -76,7 +76,7 @@ class _ChatDetailsView extends StatelessWidget {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('$action ${chat.name} coming soon'),
+          content: Text(AppStrings.comingSoon(action, chat.name)),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -97,7 +97,7 @@ class _ChatDetailsView extends StatelessWidget {
                   right: AppDimensions.lg,
                   bottom: AppDimensions.lg,
                   child: _CallRatePill(
-                    onTap: () => _comingSoon(context, 'Calling'),
+                    onTap: () => _comingSoon(context, AppStrings.callingAction),
                   ),
                 ),
               ],
@@ -344,7 +344,7 @@ class _MessagesBody extends StatelessWidget {
         }
         if (state.status == ChatDetailsStatus.failure) {
           return _ErrorView(
-            message: state.errorMessage ?? 'Something went wrong.',
+            message: state.errorMessage ?? AppStrings.somethingWentWrong,
             onRetry: () =>
                 context.read<ChatDetailsBloc>().add(const ChatDetailsLoaded()),
           );
@@ -907,9 +907,9 @@ class _ComposerState extends State<_Composer> {
                                 color: AppColors.purpleBright,
                               ),
                             )
-                          : const Icon(
+                          : Icon(
                               Icons.image_rounded,
-                              key: ValueKey('chat-attach-image-icon'),
+                              key: const ValueKey('chat-attach-image-icon'),
                               size: 22,
                               color: AppColors.purpleBright,
                               semanticLabel: AppStrings.attachImage,
@@ -1005,19 +1005,19 @@ class _EmptyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      key: ValueKey('chat-messages-empty'),
+    return Center(
+      key: const ValueKey('chat-messages-empty'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
+          const Icon(
             Icons.chat_bubble_outline_rounded,
             size: 52,
             color: AppColors.pinkSoft,
           ),
-          SizedBox(height: AppDimensions.md),
+          const SizedBox(height: AppDimensions.md),
           Text(AppStrings.noMessages, style: AppTypography.sectionTitle),
-          SizedBox(height: 4),
+          const SizedBox(height: 4),
           Text(AppStrings.noMessagesHint, style: AppTypography.screenSubtitle),
         ],
       ),

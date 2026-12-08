@@ -4,6 +4,7 @@ enum ProfileMenuType {
   editProfile,
   coinsPayments,
   safetyPrivacy,
+  language,
   privacyPolicy,
   termsConditions,
   helpSupport,

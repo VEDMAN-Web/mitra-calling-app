@@ -63,7 +63,7 @@ class EmailOtpBloc extends Bloc<EmailOtpEvent, EmailOtpState> {
       emit(
         state.copyWith(
           status: EmailOtpStatus.failure,
-          errorMessage: 'Something went wrong. Please try again.',
+          errorMessage: AppStrings.somethingWentWrong,
         ),
       );
     }
@@ -96,7 +96,7 @@ class EmailOtpBloc extends Bloc<EmailOtpEvent, EmailOtpState> {
       emit(
         state.copyWith(
           status: EmailOtpStatus.initial,
-          resendError: 'Something went wrong. Please try again.',
+          resendError: AppStrings.somethingWentWrong,
           resendNotice: state.resendNotice + 1,
         ),
       );

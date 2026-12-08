@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/config/startup_popups.dart';
 import 'core/call/real_call_engine.dart';
+import 'core/localization/app_language.dart';
 import 'core/media/image_picker_service.dart';
 import 'core/network/api_service.dart';
 import 'core/network/chat_socket_service.dart';
@@ -17,12 +19,14 @@ import 'data/repositories/chat_repository.dart';
 import 'data/repositories/free_call_repository.dart';
 import 'data/repositories/diamond_repository.dart';
 import 'data/repositories/discover_repository.dart';
+import 'data/repositories/locale_repository.dart';
 import 'data/repositories/permission_repository.dart';
 import 'data/repositories/profile_repository.dart';
 import 'data/repositories/real_call_repository.dart';
 import 'data/repositories/safety_repository.dart';
 import 'data/repositories/wallet_repository.dart';
 import 'features/home/home_actions.dart';
+import 'features/locale/bloc/locale_bloc.dart';
 import 'features/wallet/bloc/wallet_bloc.dart';
 
 /// Lets the network layer send the user back to Login from anywhere.
@@ -65,6 +69,37 @@ class MitraApp extends StatelessWidget {
   final ImagePickerService? imagePickerService;
 
   /// Which popups Home opens with (tests can switch them off).
+  final StartupPopups startupPopups;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          LocaleBloc(repository: LocaleRepository(prefs: prefs)),
+      child: _AppBody(
+        prefs: prefs,
+        apiService: apiService,
+        permissionService: permissionService,
+        imagePickerService: imagePickerService,
+        startupPopups: startupPopups,
+      ),
+    );
+  }
+}
+
+class _AppBody extends StatelessWidget {
+  const _AppBody({
+    required this.prefs,
+    required this.apiService,
+    required this.permissionService,
+    required this.imagePickerService,
+    required this.startupPopups,
+  });
+
+  final SharedPreferences prefs;
+  final ApiService? apiService;
+  final PermissionService? permissionService;
+  final ImagePickerService? imagePickerService;
   final StartupPopups startupPopups;
 
   @override
@@ -149,13 +184,27 @@ class MitraApp extends StatelessWidget {
       ],
       child: BlocProvider(
         create: (ctx) => WalletBloc(repository: ctx.read<WalletRepository>()),
-        child: MaterialApp(
-          navigatorKey: appNavigatorKey,
-          title: 'Crush Call: Real Video Calls',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          initialRoute: AppRoutes.splash,
-          onGenerateRoute: AppRouter.onGenerateRoute,
+        child: BlocBuilder<LocaleBloc, LocaleState>(
+          builder: (context, localeState) => MaterialApp(
+            // A new key on language change remounts the whole app (routes,
+            // screens, everything already on screen) so every string -
+            // AppStrings is read fresh on every build - shows in the new
+            // language at once, with no process restart.
+            key: ValueKey(localeState.language),
+            navigatorKey: appNavigatorKey,
+            title: 'Crush Call: Real Video Calls',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            locale: localeState.language.locale,
+            supportedLocales: AppLanguage.values.map((l) => l.locale),
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            initialRoute: AppRoutes.splash,
+            onGenerateRoute: AppRouter.onGenerateRoute,
+          ),
         ),
       ),
     );

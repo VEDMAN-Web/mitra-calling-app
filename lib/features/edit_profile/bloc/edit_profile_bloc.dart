@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/constants/app_strings.dart';
 import '../../../core/media/image_picker_service.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../data/models/guest_user_model.dart';
@@ -35,7 +36,7 @@ class EditProfileBloc extends Bloc<EditProfileEvent, EditProfileState> {
     } catch (_) {
       emit(
         state.copyWith(
-          errorMessage: "Couldn't open your gallery. Please try again.",
+          errorMessage: AppStrings.galleryOpenFailed,
           errorId: state.errorId + 1,
         ),
       );
@@ -68,7 +69,7 @@ class EditProfileBloc extends Bloc<EditProfileEvent, EditProfileState> {
           status: EditProfileStatus.failure,
           errorMessage: e is ApiException
               ? e.message
-              : 'Something went wrong. Please try again.',
+              : AppStrings.somethingWentWrong,
           errorId: state.errorId + 1,
         ),
       );
