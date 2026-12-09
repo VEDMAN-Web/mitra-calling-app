@@ -231,7 +231,7 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 
 ### Changed responses on existing endpoints (not new routes, but worth knowing)
 
-- **`GET /discover/{partnerId}/videos`** — now returns `flag: "real" | "video"`. `"real"` means the partner is online and not already on a call — the app should start a real Agora video call (`video` is `null`) instead of playing anything. `"video"` (every other case) behaves as before: next unwatched Bunny Stream video URL, or `null` once exhausted.
+- **`GET /discover/{partnerId}/videos`** — now returns `flag: "real" | "video"`. `"real"` means the partner is online and not already on a call — the app should start a real Agora video call (`video` is `null`) instead of playing anything. `"video"` (every other case) behaves as before: next unwatched Cloudinary video URL, or `null` once exhausted.
   ```json
   { "_id": "...", "flag": "real", "video": null }
   { "_id": "...", "flag": "video", "video": { "url": "https://.../playlist.m3u8" } }
@@ -303,7 +303,7 @@ src/
 
 Set these in `.env`. Only the first block is required; the rest are optional and turn their feature off quietly when missing.
 
-- Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Bunny Storage variables (`BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, `BUNNY_STORAGE_HOST`, `BUNNY_CDN_URL`), Bunny Stream variables (`BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY`, `BUNNY_STREAM_CDN_HOSTNAME`)
+- Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Cloudinary variables (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)
 - Optional push: `ONESIGNAL_APP_ID`, `ONESIGNAL_REST_API_KEY` (without them, push is disabled and the server logs this once at startup)
 - Optional Google login: `GOOGLE_PARTNER_CLIENT_IDS` (comma-separated OAuth client IDs; without it, `POST /partners/auth/google` returns 503)
 

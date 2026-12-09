@@ -2,7 +2,7 @@ import "dotenv/config";
 import path from "path";
 import mongoose from "mongoose";
 import { Partner } from "../models/Partner";
-import { uploadPreviewVideo, deleteStreamVideo, extractStreamVideoId } from "../common/utils/bunnyStream";
+import { uploadVideoToCloudinary, deleteVideoFromCloudinary, extractCloudinaryVideoId } from "../common/utils/cloudinary";
 
 const VIDEOS_DIR = "C:\\Users\\ASD\\Downloads\\15 videos - Compressed";
 
@@ -31,9 +31,9 @@ async function main() {
 
   const wrongPartner = await Partner.findById(WRONGLY_SET_PARTNER_ID).select("previewUrl");
   if (wrongPartner?.previewUrl) {
-    const videoId = extractStreamVideoId(wrongPartner.previewUrl);
+    const videoId = extractCloudinaryVideoId(wrongPartner.previewUrl);
     console.log(`Clearing wrongly-set previewUrl on ${WRONGLY_SET_PARTNER_ID} ...`);
-    if (videoId) await deleteStreamVideo(videoId).catch((err) => console.warn("  stream delete failed:", err.message));
+    if (videoId) await deleteVideoFromCloudinary(videoId).catch((err: Error) => console.warn("  stream delete failed:", err.message));
     wrongPartner.previewUrl = undefined;
     await wrongPartner.save();
     console.log("  cleared");
@@ -51,7 +51,7 @@ async function main() {
     }
 
     console.log(`Uploading ${videoFile} -> ${partner.name} (${partnerId}) ...`);
-    const previewUrl = await uploadPreviewVideo(videoPath, videoFile, "video/mp4", String(partner._id));
+    const previewUrl = await uploadVideoToCloudinary(videoPath, videoFile, String(partner._id));
     partner.previewUrl = previewUrl;
     await partner.save();
     console.log(`  done: ${previewUrl}`);

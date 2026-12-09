@@ -46,7 +46,7 @@ router.get("/", asyncHandler(listDiscoverFeed));
  * /discover/{partnerId}/videos:
  *   get:
  *     summary: Get a partner's next unwatched video, or a real video-call flag
- *     description: For a real partner (isReal=true) who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Bunny Stream link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
+ *     description: For a real partner (isReal=true) who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Cloudinary link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -115,7 +115,7 @@ router.get("/:partnerId/videos/fallback", asyncHandler(getPartnerVideoFallback))
  * /discover/{partnerId}/videos/watched:
  *   post:
  *     summary: Mark one of a partner's videos as watched
- *     description: Records that the current user has watched this video (identified by its Bunny Stream url). Call this once the video actually plays/finishes. Watched videos stop appearing in GET /discover/{partnerId}/videos for this user.
+ *     description: Records that the current user has watched this video (identified by its Cloudinary url). Call this once the video actually plays/finishes. Watched videos stop appearing in GET /discover/{partnerId}/videos for this user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path

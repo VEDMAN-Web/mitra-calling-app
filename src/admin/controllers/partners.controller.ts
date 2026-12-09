@@ -5,7 +5,7 @@ import { Partner } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
 import { notifyPartner } from "../../shared/services/notification.service";
-import { uploadPreviewVideo as uploadVideoToStream, deleteStreamVideo, extractStreamVideoId } from "../../common/utils/bunnyStream";
+import { uploadVideoToCloudinary, deleteVideoFromCloudinary, extractCloudinaryVideoId } from "../../common/utils/cloudinary";
 
 type MulterFiles = { [field: string]: Express.Multer.File[] };
 
@@ -25,15 +25,15 @@ function pickFiles(req: Request) {
 
 async function uploadToStreamAndCleanup(file: Express.Multer.File, partnerId: string): Promise<string> {
   try {
-    return await uploadVideoToStream(file.path, file.originalname, file.mimetype, partnerId);
+    return await uploadVideoToCloudinary(file.path, file.originalname, partnerId);
   } finally {
     await fs.promises.unlink(file.path).catch(() => {});
   }
 }
 
 async function deleteStreamUrl(url?: string): Promise<void> {
-  const videoId = url ? extractStreamVideoId(url) : null;
-  if (videoId) await deleteStreamVideo(videoId).catch(() => {});
+  const videoId = url ? extractCloudinaryVideoId(url) : null;
+  if (videoId) await deleteVideoFromCloudinary(videoId).catch(() => {});
 }
 
 export async function listPendingPartners(_req: Request, res: Response) {

@@ -25,6 +25,8 @@ const spec = swaggerJsdoc({
     `${routesDir}/payoutAccounts.routes.{ts,js}`,
     `${routesDir}/diamondPackages.routes.{ts,js}`,
     `${routesDir}/callRates.routes.{ts,js}`,
+    `${routesDir}/chats.routes.{ts,js}`,
+    `${routesDir}/calls.routes.{ts,js}`,
   ],
 }) as any;
 
@@ -36,4 +38,6 @@ export default keepTag(spec, [
   "Admin Payout Accounts",
   "Admin Diamond Packages",
   "Admin Call Rates",
+  "Admin Chats",
+  "Admin Calls",
 ]);

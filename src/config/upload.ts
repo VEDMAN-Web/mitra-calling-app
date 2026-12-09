@@ -2,9 +2,9 @@ import fs from "fs";
 import path from "path";
 import multer from "multer";
 import { HttpError } from "../common/utils/HttpError";
-import { uploadToBunny, isBunnyUrl, deleteFromBunny } from "../common/utils/bunny";
+import { uploadToCloudinary, isCloudinaryUrl, deleteFromCloudinary } from "../common/utils/cloudinary";
 
-export { toAbsoluteMediaUrl } from "../common/utils/bunny";
+export { toAbsoluteMediaUrl } from "../common/utils/cloudinary";
 
 export const UPLOADS_ROOT = path.join(process.cwd(), "uploads");
 const PARTNER_DOCS_DIR = path.join(UPLOADS_ROOT, "partners");
@@ -122,7 +122,7 @@ export const uploadChatImage = multer({
 
 async function uploadAndCleanup(file: Express.Multer.File, remotePath: string): Promise<string> {
   try {
-    return await uploadToBunny(file.path, remotePath, file.mimetype);
+    return await uploadToCloudinary(file.path, remotePath);
   } finally {
     await fs.promises.unlink(file.path).catch(() => {});
   }
@@ -145,7 +145,7 @@ export function uploadedChatImageUrl(file: Express.Multer.File): Promise<string>
 }
 
 export async function deleteUserImage(imageUrl: string): Promise<void> {
-  if (isBunnyUrl(imageUrl)) return deleteFromBunny(imageUrl);
+  if (isCloudinaryUrl(imageUrl)) return deleteFromCloudinary(imageUrl);
   if (!imageUrl.startsWith("/uploads/users/")) return;
   const filePath = path.join(USER_IMAGES_DIR, path.basename(imageUrl));
   try {
@@ -156,7 +156,7 @@ export async function deleteUserImage(imageUrl: string): Promise<void> {
 }
 
 export async function deletePartnerFile(fileUrl: string): Promise<void> {
-  if (isBunnyUrl(fileUrl)) return deleteFromBunny(fileUrl);
+  if (isCloudinaryUrl(fileUrl)) return deleteFromCloudinary(fileUrl);
   if (!fileUrl.startsWith("/uploads/partners/")) return;
   const filePath = path.join(PARTNER_DOCS_DIR, path.basename(fileUrl));
   try {
@@ -167,5 +167,5 @@ export async function deletePartnerFile(fileUrl: string): Promise<void> {
 }
 
 export async function deleteChatImage(imageUrl: string): Promise<void> {
-  await deleteFromBunny(imageUrl);
+  await deleteFromCloudinary(imageUrl);
 }
