@@ -59,7 +59,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     // Fetch the latest profile each time this tab is opened.
     return BlocListener<HomeBloc, HomeState>(
-      listenWhen: (a, b) => a.tabIndex != b.tabIndex && b.tabIndex == 3,
+      listenWhen: (a, b) => a.tabIndex != b.tabIndex && b.tabIndex == 4,
       listener: (context, _) =>
           context.read<ProfileBloc>().add(const ProfileLoaded(silent: true)),
       child: _buildBody(context),
@@ -112,7 +112,7 @@ class ProfileScreen extends StatelessWidget {
                           onTap: () {
                             if (item.type == ProfileMenuType.coinsPayments) {
                               context.read<HomeBloc>().add(
-                                const HomeTabChanged(2),
+                                const HomeTabChanged(3),
                               );
                             } else if (item.type ==
                                 ProfileMenuType.editProfile) {

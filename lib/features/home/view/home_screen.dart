@@ -27,6 +27,7 @@ import '../../discover/view/discover_screen.dart';
 import '../../message_notification/bloc/message_notification_bloc.dart';
 import '../../message_notification/view/message_notification_banner.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
+import '../../reels/view/reels_screen.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../video_call/view/diamonds_ran_out_dialog.dart';
 import '../../permissions/view/permissions_sheet.dart';
@@ -380,6 +381,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   static const _navItems = [
     NavItem('Discover', Icons.home_outlined),
+    NavItem('Reels', Icons.play_circle_outline_rounded),
     NavItem('Chats', Icons.view_agenda_rounded),
     NavItem('Diamonds', Icons.diamond_rounded),
     NavItem('Me', Icons.person_outline_rounded),
@@ -387,6 +389,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   static const _tabs = [
     DiscoverScreen(),
+    ReelsScreen(),
     ChatsScreen(),
     WalletScreen(),
     ProfileScreen(),
@@ -398,7 +401,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       listeners: [
         // Chats tab opened: reload the list (e.g. a call added a new chat).
         BlocListener<HomeBloc, HomeState>(
-          listenWhen: (a, b) => a.tabIndex != b.tabIndex && b.tabIndex == 1,
+          listenWhen: (a, b) => a.tabIndex != b.tabIndex && b.tabIndex == 2,
           listener: (context, _) =>
               context.read<ChatsBloc>().add(const ChatsRefreshed()),
         ),
