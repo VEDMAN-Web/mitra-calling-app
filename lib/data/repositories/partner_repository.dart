@@ -52,16 +52,38 @@ class PartnerRepository {
     return updated.id.isEmpty ? fetchProfile() : _cache(updated);
   }
 
-  /// Uploads the short preview clip shown on the partner's card.
-  Future<void> uploadPreviewVideo(String path) => _api.uploadPreviewVideo(path);
+  /// Uploads the short preview clip shown on the partner's card. The
+  /// server accepts it and starts encoding in the background; returns its
+  /// processing status (normally `PROCESSING` — not live until
+  /// [previewVideoStatus] later reports `READY`).
+  Future<String> uploadPreviewVideo(
+    String path, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final body = await _api.uploadPreviewVideo(
+      path,
+      onSendProgress: onProgress,
+    );
+    return Json.string(Json.map(body)['previewVideoStatus']) ?? 'PROCESSING';
+  }
+
+  /// The preview clip's current encoding status
+  /// (`UPLOADING`/`PROCESSING`/`READY`/`FAILED`), read fresh from the
+  /// partner's own record.
+  Future<String?> fetchPreviewVideoStatus() async =>
+      Json.string(Json.map(await _api.getMe())['previewVideoStatus']);
 
   /// Replaces the partner's profile videos. The server requires exactly 3.
-  Future<void> uploadProfileVideos(List<String> paths) =>
-      _api.uploadProfileVideos(paths);
+  Future<void> uploadProfileVideos(
+    List<String> paths, {
+    void Function(int sent, int total)? onProgress,
+  }) => _api.uploadProfileVideos(paths, onSendProgress: onProgress);
 
   /// Replaces the partner's gallery photos. The server requires 3 to 5.
-  Future<void> uploadGalleryPhotos(List<String> paths) =>
-      _api.uploadGalleryAssets(paths);
+  Future<void> uploadGalleryPhotos(
+    List<String> paths, {
+    void Function(int sent, int total)? onProgress,
+  }) => _api.uploadGalleryAssets(paths, onSendProgress: onProgress);
 
   /// Uploads the ID and selfie; the status becomes in_review.
   Future<void> submitVerification({

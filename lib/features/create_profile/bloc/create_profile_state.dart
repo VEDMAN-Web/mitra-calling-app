@@ -14,6 +14,8 @@ class CreateProfileState extends Equatable {
     this.showValidation = false,
     this.error,
     this.isEditing = false,
+    this.submitStepLabel,
+    this.submitProgress,
   });
 
   final CreateProfileStatus status;
@@ -42,6 +44,14 @@ class CreateProfileState extends Equatable {
   /// Set once at the start: opened from My profile, so the one-time media
   /// steps (preview video, videos, gallery) are not asked for again.
   final bool isEditing;
+
+  /// What's uploading right now, shown under the Continue button while
+  /// [status] is [CreateProfileStatus.saving]; null once saving finishes.
+  final String? submitStepLabel;
+
+  /// 0–1 progress for the step named by [submitStepLabel]; null when the
+  /// current step has no byte-level progress to report (e.g. polling).
+  final double? submitProgress;
 
   /// Max gallery photos the server accepts.
   static const int maxGalleryPhotos = 5;
@@ -85,6 +95,8 @@ class CreateProfileState extends Equatable {
     List<String>? galleryPaths,
     bool? showValidation,
     String? error,
+    Object? submitStepLabel = _keep,
+    Object? submitProgress = _keep,
   }) => CreateProfileState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
@@ -98,6 +110,12 @@ class CreateProfileState extends Equatable {
     showValidation: showValidation ?? this.showValidation,
     error: error,
     isEditing: isEditing,
+    submitStepLabel: identical(submitStepLabel, _keep)
+        ? this.submitStepLabel
+        : submitStepLabel as String?,
+    submitProgress: identical(submitProgress, _keep)
+        ? this.submitProgress
+        : submitProgress as double?,
   );
 
   @override
@@ -112,5 +130,7 @@ class CreateProfileState extends Equatable {
     showValidation,
     error,
     isEditing,
+    submitStepLabel,
+    submitProgress,
   ];
 }

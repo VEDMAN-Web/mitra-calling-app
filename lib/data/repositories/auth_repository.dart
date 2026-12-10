@@ -5,7 +5,7 @@ import '../models/auth_session.dart';
 import '../models/partner_profile.dart';
 import '../services/auth_api_service.dart';
 
-/// Login (phone or email OTP), session persistence and logout.
+/// Login (email OTP), session persistence and logout.
 class AuthRepository {
   AuthRepository({required this._api, required this._storage});
 
@@ -15,12 +15,6 @@ class AuthRepository {
   final AuthApiService _api;
   final SessionStorage _storage;
 
-  static const String countryCode = '+91';
-
-  /// "9876543210" → "+919876543210".
-  static String toE164(String mobile) =>
-      mobile.startsWith('+') ? mobile : '$countryCode$mobile';
-
   bool get isLoggedIn => _storage.hasSession;
 
   /// Last partner saved on this device, if any.
@@ -28,13 +22,6 @@ class AuthRepository {
     final json = _storage.partnerJson;
     return json == null ? null : PartnerProfile.fromJson(json);
   }
-
-  Future<void> requestOtp(String phone) => _api.requestOtp(toE164(phone));
-
-  Future<void> resendOtp(String phone) => _api.resendOtp(toE164(phone));
-
-  Future<AuthSession> verifyOtp(String phone, String otp) async =>
-      _saveSession(await _api.verifyOtp(toE164(phone), otp));
 
   Future<void> requestEmailOtp(String email) => _api.requestEmailOtp(email);
 

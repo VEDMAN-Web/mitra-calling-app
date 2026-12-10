@@ -6,15 +6,11 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_strings.dart';
-import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/mitra_logo.dart';
-import '../../../core/widgets/outline_pill_button.dart';
 import '../../../core/widgets/page_layout.dart';
-import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/state_views.dart';
-import '../../../data/models/country_code.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../bloc/login_bloc.dart';
 
@@ -31,9 +27,8 @@ class LoginScreen extends StatelessWidget {
         listenWhen: (p, c) => p.status != c.status,
         listener: (context, state) {
           if (state.status == LoginStatus.success) {
-            // Full number in E.164, e.g. "+919876543210".
             Navigator.of(context)
-                .pushNamed(AppRoutes.otp, arguments: state.phone);
+                .pushNamed(AppRoutes.otp, arguments: state.email.trim());
           } else if (state.status == LoginStatus.failure &&
               state.error != null) {
             AppSnackbar.error(context, state.error!);
@@ -157,69 +152,9 @@ class _LoginContentState extends State<_LoginContent> {
     super.dispose();
   }
 
-  Future<void> _pickCountry(BuildContext context, CountryCode current) async {
-    final bloc = context.read<LoginBloc>();
-    final picked = await showModalBottomSheet<CountryCode>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppDimensions.radiusLg),
-        ),
-      ),
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(vertical: AppDimensions.md),
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: Text(
-                AppStrings.selectCountry,
-                style: AppTypography.sectionTitle,
-              ),
-            ),
-            for (final country in CountryCode.all)
-              ListTile(
-                leading: Text(
-                  country.flag,
-                  style: const TextStyle(fontSize: 22),
-                ),
-                title: Text(country.name),
-                trailing: Text(
-                  country.dialCode,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.purpleBright,
-                  ),
-                ),
-                selected: country == current,
-                onTap: () => Navigator.of(context).pop(country),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (picked == null || picked == current) return;
-    // Re-fit what was typed to the new country's length and grouping.
-    final digits = CountryCode.digitsOf(_controller.text);
-    final kept = digits.length > picked.length
-        ? digits.substring(0, picked.length)
-        : digits;
-    final text = picked.format(kept);
-    _controller.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-    bloc
-      ..add(LoginCountryChanged(picked))
-      ..add(LoginMobileChanged(kept));
-  }
-
   void _submit(BuildContext context) {
     FocusScope.of(context).unfocus();
-    context.read<LoginBloc>().add(const LoginQuickSubmitted());
+    context.read<LoginBloc>().add(const LoginSubmitted());
   }
 
   @override
@@ -253,19 +188,15 @@ class _LoginContentState extends State<_LoginContent> {
             ),
             const SizedBox(height: 20),
             BlocBuilder<LoginBloc, LoginState>(
-              buildWhen: (p, c) =>
-                  p.country != c.country ||
-                  p.validationMessage != c.validationMessage,
+              buildWhen: (p, c) => p.validationMessage != c.validationMessage,
               builder: (context, state) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _MobileField(
+                  _EmailField(
                     controller: _controller,
-                    country: state.country,
                     hasError: state.validationMessage != null,
-                    onCountryTap: () => _pickCountry(context, state.country),
                     onChanged: (v) =>
-                        context.read<LoginBloc>().add(LoginMobileChanged(v)),
+                        context.read<LoginBloc>().add(LoginEmailChanged(v)),
                     onSubmitted: () => _submit(context),
                   ),
                   AnimatedSize(
@@ -288,14 +219,6 @@ class _LoginContentState extends State<_LoginContent> {
                 isLoading: state.status == LoginStatus.submitting,
                 onPressed: state.isValid ? () => _submit(context) : null,
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(AppStrings.or, style: TextStyle(fontSize: 12, color: white85)),
-            const SizedBox(height: 12),
-            OutlinePillButton(
-              label: AppStrings.continueWithGoogle,
-              onPressed: () =>
-                  context.read<LoginBloc>().add(const LoginGoogleSubmitted()),
             ),
             const SizedBox(height: 22),
             Text(
@@ -334,7 +257,7 @@ class _ValidationMessage extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              key: const Key('mobile-error'),
+              key: const Key('email-error'),
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
@@ -348,20 +271,16 @@ class _ValidationMessage extends StatelessWidget {
   }
 }
 
-class _MobileField extends StatelessWidget {
-  const _MobileField({
+class _EmailField extends StatelessWidget {
+  const _EmailField({
     required this.controller,
-    required this.country,
     required this.hasError,
-    required this.onCountryTap,
     required this.onChanged,
     required this.onSubmitted,
   });
 
   final TextEditingController controller;
-  final CountryCode country;
   final bool hasError;
-  final VoidCallback onCountryTap;
   final ValueChanged<String> onChanged;
   final VoidCallback onSubmitted;
 
@@ -370,7 +289,7 @@ class _MobileField extends StatelessWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       height: 46,
-      padding: const EdgeInsets.only(right: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
@@ -381,52 +300,28 @@ class _MobileField extends StatelessWidget {
       ),
       child: Row(
         children: [
-          PressableScale(
-            key: const Key('country-picker'),
-            onTap: onCountryTap,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 14, right: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(country.flag, style: const TextStyle(fontSize: 14)),
-                  const SizedBox(width: 6),
-                  Text(
-                    country.dialCode,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const Icon(
-                    Icons.arrow_drop_down_rounded,
-                    size: 20,
-                    color: AppColors.textSecondary,
-                  ),
-                ],
-              ),
-            ),
+          const Icon(
+            Icons.mail_outline_rounded,
+            size: 18,
+            color: AppColors.textSecondary,
           ),
-          Container(width: 1, height: 22, color: AppColors.divider),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: TextField(
-              key: const Key('mobile-field'),
+              key: const Key('email-field'),
               controller: controller,
               onChanged: onChanged,
               onSubmitted: (_) => onSubmitted(),
-              keyboardType: TextInputType.phone,
+              keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.telephoneNumberNational],
-              inputFormatters: [PhoneNumberFormatter(country)],
+              autofillHints: const [AutofillHints.email],
               style: const TextStyle(
-                fontSize: 13,
-                letterSpacing: 0.4,
+                fontSize: 13.5,
                 color: AppColors.textPrimary,
               ),
               decoration: const InputDecoration(
-                hintText: AppStrings.mobileHint,
-                hintStyle: TextStyle(fontSize: 13, color: AppColors.offline),
+                hintText: AppStrings.emailHint,
+                hintStyle: TextStyle(fontSize: 13.5, color: AppColors.offline),
                 border: InputBorder.none,
                 isDense: true,
               ),
@@ -434,49 +329,6 @@ class _MobileField extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Keeps digits only (dropping a pasted country code), caps the length for
-/// the country and groups the digits for readability: "98765 43210".
-class PhoneNumberFormatter extends TextInputFormatter {
-  PhoneNumberFormatter(this.country);
-
-  final CountryCode country;
-
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final raw = newValue.text;
-    var digits = CountryCode.digitsOf(raw);
-    final dial = CountryCode.digitsOf(country.dialCode);
-    // A pasted "+91 98765 43210" keeps only the national part.
-    if (raw.trimLeft().startsWith('+') && digits.startsWith(dial)) {
-      digits = digits.substring(dial.length);
-    }
-    if (digits.length > country.length) {
-      digits = digits.substring(0, country.length);
-    }
-    // Keep the cursor after the same number of digits.
-    final cursor = newValue.selection.baseOffset.clamp(0, raw.length);
-    final atEnd = cursor == raw.length;
-    final before = atEnd
-        ? digits.length
-        : CountryCode.digitsOf(raw.substring(0, cursor)).length
-              .clamp(0, digits.length);
-    final text = country.format(digits);
-    var offset = 0;
-    var seen = 0;
-    while (offset < text.length && seen < before) {
-      if (text[offset] != ' ') seen++;
-      offset++;
-    }
-    return TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }

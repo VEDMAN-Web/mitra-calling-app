@@ -17,19 +17,15 @@ class AppStrings {
       'Go online. Talk to users. Track your gift bonus.';
 
   // 02 Quick login
-  static const String loginTitle = 'Partner quick login';
+  static const String loginTitle = 'Partner login';
   static const String loginSubtitle =
-      'Sign in to mark attendance, go online and start taking calls.';
-  static const String mobileHint = 'Enter mobile number';
-  static const String or = 'or';
-  static const String continueWithGoogle = 'Continue with Google';
+      'Sign in with your email to mark attendance, go online and start '
+      'taking calls.';
+  static const String emailHint = 'Enter email address';
   static const String loginFooter =
       'Your earnings include daily pay + 50% of gift value received from users.';
-  static const String mobileRequired = 'Please enter your mobile number';
-  static const String mobileIncomplete = 'Mobile number is incomplete';
-  static String invalidMobileFor(String country) =>
-      'Enter a valid $country mobile number';
-  static const String selectCountry = 'Select country';
+  static const String emailRequired = 'Please enter your email address';
+  static const String invalidEmail = 'Enter a valid email address';
 
   // 03 Become a partner
   static const String welcome = 'Welcome';
@@ -67,6 +63,15 @@ class AppStrings {
   static const String previewVideoHint =
       'A short clip shown on your card (from gallery only)';
   static const String previewVideoSelected = 'Preview video selected';
+  static const String uploadingPreviewVideo = 'Uploading preview video…';
+  static const String processingPreviewVideo = 'Processing preview video…';
+  static const String previewVideoFailed =
+      "Couldn't process your preview video. Please try again.";
+  static const String previewVideoTimedOut =
+      'Still processing your preview video. Please try saving again '
+      'shortly.';
+  static const String uploadingProfileVideos = 'Uploading profile videos…';
+  static const String uploadingGalleryPhotos = 'Uploading gallery photos…';
   static const String previewVideoRequired = 'Please add a preview video';
   static const String profileVideos = 'Profile videos';
   static const String profileVideosHint = 'Add exactly 3 videos from gallery';
@@ -230,6 +235,14 @@ class AppStrings {
 
   // 16 Profile
   static const String myProfile = 'My profile';
+  static const String settings = 'Settings';
+  static const String posts = 'Posts';
+  static const String reels = 'Reels';
+  static const String calls = 'Calls';
+  static const String post = 'Post';
+  static const String reel = 'Reel';
+  static const String noPostsYet = 'No posts yet';
+  static const String noReelsYet = 'No reels yet';
   static const String verifiedPartner = 'Verified Partner';
   static const String partnerIdPrefix = 'Partner ID • ';
   static const String editProfile = 'Edit profile';
@@ -273,12 +286,10 @@ class AppStrings {
   static const String loadFailed = 'Couldn’t load this. Please try again.';
 
   // OTP
-  static const String googleUnavailable =
-      'Google sign-in is coming soon. Please use your mobile number.';
   static const String verifyOtp = 'Verify OTP';
   static const String enterOtp = 'Enter the 6-digit code';
   static const String otpSentTo = 'We sent it to ';
-  static const String editNumber = 'Edit';
+  static const String editEmail = 'Edit';
   static const String didntGetCode = 'Didn’t get the code? ';
   static const String resendIn = 'Resend OTP in ';
   static const String resendOtp = 'Resend OTP';
@@ -357,6 +368,10 @@ class AppStrings {
   static const String callingEllipsis = 'Calling…';
   static String callNoAnswerFrom(String name) => '$name didn’t answer';
   static const String callCancel = 'Cancel';
+  static const String userBusyTitle = 'User is Busy';
+  static String userBusyMessage(String name) =>
+      '$name is busy right now and couldn’t pick up. Please try again in a little while.';
+  static const String userBusyAction = 'Got it';
 
   // Payout summary
   static const String walletAvailable = 'Wallet available';

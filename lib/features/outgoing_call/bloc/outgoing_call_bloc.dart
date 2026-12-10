@@ -158,6 +158,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     await _endLocally(
       emit,
       notice: AppStrings.callNoAnswerFrom(state.user.name),
+      unanswered: true,
     );
   }
 
@@ -267,14 +268,8 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     // without this, a stale event could re-emit "ended" and pop the call
     // screen a second time, after it (and its BuildContext) are already
     // gone.
-    if (state.phase != OutgoingCallPhase.ringing) return;
-    _stopTimers();
-    await _engine.leave();
-    emit(
-      state
-          .copyWith(phase: OutgoingCallPhase.ended)
-          .withNotice(AppStrings.callNoAnswerFrom(state.user.name)),
-    );
+    if (state.phase != OutgoingCallPhase.ringing || state.isEnding) return;
+    await _endUnanswered(emit);
   }
 
   Future<void> _onMissed(
@@ -282,13 +277,25 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     Emitter<OutgoingCallState> emit,
   ) async {
     if (state.callId != event.callId) return;
-    if (state.phase != OutgoingCallPhase.ringing) return;
+    if (state.phase != OutgoingCallPhase.ringing || state.isEnding) return;
+    await _endUnanswered(emit);
+  }
+
+  /// The user never picked up (declined, missed, or the server timed out).
+  Future<void> _endUnanswered(Emitter<OutgoingCallState> emit) async {
     _stopTimers();
+    emit(state.copyWith(isEnding: true));
     await _engine.leave();
+    // Another path (e.g. our own timeout) may have finished the call while
+    // we awaited — never emit a second "ended", it would pop the screen twice.
+    if (state.phase == OutgoingCallPhase.ended) return;
     emit(
       state
-          .copyWith(phase: OutgoingCallPhase.ended)
-          .withNotice(AppStrings.callNoAnswerFrom(state.user.name)),
+          .copyWith(phase: OutgoingCallPhase.ended, isEnding: false)
+          .withNotice(
+            AppStrings.callNoAnswerFrom(state.user.name),
+            unanswered: true,
+          ),
     );
   }
 
@@ -297,16 +304,21 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     Emitter<OutgoingCallState> emit,
   ) async {
     if (state.callId != event.ended.callId) return;
-    if (state.phase == OutgoingCallPhase.ended) return;
+    // A local end (hang up / timeout) is already in progress and will emit
+    // the single "ended" itself.
+    if (state.phase == OutgoingCallPhase.ended || state.isEnding) return;
     logAgoraPartner(
       'callId=${state.callId}: server sent call:ended — '
       'reason=${event.ended.reason}',
     );
+    final wasUnanswered = state.phase == OutgoingCallPhase.ringing;
     _stopTimers();
+    emit(state.copyWith(isEnding: true));
     // Leave the Agora channel (and release its video views) before the UI
     // acts on the "ended" phase and tears down the screen, so nothing is
     // left attached once this call's widgets are gone.
     await _engine.leave();
+    if (state.phase == OutgoingCallPhase.ended) return;
     final message = switch (event.ended.reason) {
       CallEndReason.outOfDiamonds => AppStrings.callEndedOutOfDiamonds,
       CallEndReason.connectionLost => AppStrings.callEndedConnectionLost,
@@ -314,7 +326,14 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
         Formatters.duration(event.ended.durationSeconds ?? state.elapsedSeconds),
       ),
     };
-    emit(state.copyWith(phase: OutgoingCallPhase.ended).withNotice(message));
+    emit(
+      state
+          .copyWith(phase: OutgoingCallPhase.ended, isEnding: false)
+          .withNotice(
+            wasUnanswered ? AppStrings.callNoAnswerFrom(state.user.name) : message,
+            unanswered: wasUnanswered,
+          ),
+    );
   }
 
   Future<void> _onHangUp(
@@ -340,6 +359,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     Emitter<OutgoingCallState> emit, {
     required String notice,
     bool isError = false,
+    bool unanswered = false,
   }) async {
     if (state.phase == OutgoingCallPhase.ended || state.isEnding) return;
     _stopTimers();
@@ -353,10 +373,12 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
         logAgoraPartner('call:end for callId=$callId failed (ignored): $e');
       }
     }
+    // A server event may have ended the call while we awaited above.
+    if (state.phase == OutgoingCallPhase.ended) return;
     emit(
       state
           .copyWith(phase: OutgoingCallPhase.ended, isEnding: false)
-          .withNotice(notice, isError: isError),
+          .withNotice(notice, isError: isError, unanswered: unanswered),
     );
   }
 

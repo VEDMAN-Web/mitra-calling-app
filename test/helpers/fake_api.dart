@@ -47,6 +47,18 @@ class FakeApi implements HttpClientAdapter {
 
   bool isOnline = false;
 
+  /// What `GET /partners/me` reports as the preview clip's encoding
+  /// status; null until a preview video is uploaded.
+  String? previewVideoStatus;
+
+  /// When true (the default), a `GET /partners/me` poll that finds
+  /// `previewVideoStatus` still `PROCESSING` resolves it to `READY` on
+  /// the spot — standing in for a short clip that finishes encoding
+  /// almost immediately, so most tests never need to wait out a real
+  /// poll interval. Set to false to test `FAILED` or a stuck/timed-out
+  /// `PROCESSING` state.
+  bool autoResolvePreviewVideo = true;
+
   List<String> paths(String method) => [
     for (final r in requests)
       if (r.method == method) r.path,
@@ -81,11 +93,11 @@ class FakeApi implements HttpClientAdapter {
   void close({bool force = false}) {}
 
   Map<String, FakeHandler> _defaultRoutes() => {
-    'POST /partners/auth/otp/request': (_) =>
+    'POST /partners/auth/email/otp/request': (_) =>
         const FakeReply({'message': 'OTP generated'}),
-    'POST /partners/auth/otp/resend': (_) =>
+    'POST /partners/auth/email/otp/resend': (_) =>
         const FakeReply({'message': 'OTP resent'}),
-    'POST /partners/auth/otp/verify': (r) {
+    'POST /partners/auth/email/otp/verify': (r) {
       final otp = (r.data as Map)['otp'];
       if (otp != '123456') {
         return const FakeReply({
@@ -98,14 +110,27 @@ class FakeApi implements HttpClientAdapter {
         'isNewPartner': true,
       });
     },
-    'GET /partners/me': (_) =>
-        FakeReply({'partner': partner, 'onlineSecondsToday': 5760}),
+    'GET /partners/me': (_) {
+      if (autoResolvePreviewVideo && previewVideoStatus == 'PROCESSING') {
+        previewVideoStatus = 'READY';
+      }
+      return FakeReply({
+        'partner': partner,
+        'onlineSecondsToday': 5760,
+        'previewVideoStatus': previewVideoStatus,
+      });
+    },
     'PATCH /partners/me': (r) {
       if (r.data is Map) partner = {...partner, ...(r.data as Map)};
       return FakeReply({'partner': partner});
     },
-    'POST /partners/me/preview-video': (_) =>
-        const FakeReply({'message': 'Preview video uploaded'}, status: 201),
+    'POST /partners/me/preview-video': (_) {
+      previewVideoStatus = 'PROCESSING';
+      return const FakeReply({
+        'message': 'Preview video uploaded',
+        'previewVideoStatus': 'PROCESSING',
+      }, status: 201);
+    },
     'POST /partners/me/videos': (_) =>
         const FakeReply({'message': 'Videos uploaded'}, status: 201),
     'POST /partners/me/assets': (_) =>

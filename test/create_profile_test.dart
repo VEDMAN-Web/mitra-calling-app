@@ -21,7 +21,10 @@ File _fileOfSize(int bytes) {
 
 Future<CreateProfileBloc> _started(FakeApi api) async {
   final deps = await fakeDependencies(api);
-  final bloc = CreateProfileBloc(repository: deps.partners);
+  final bloc = CreateProfileBloc(
+    repository: deps.partners,
+    pollInterval: const Duration(milliseconds: 5),
+  );
   bloc.add(const CreateProfileStarted());
   await bloc.stream.firstWhere((s) => s.status != CreateProfileStatus.loading);
   return bloc;
@@ -197,6 +200,55 @@ void main() {
       // The preview video did upload; the gallery never got the chance to.
       expect(api.paths('POST'), contains('/partners/me/preview-video'));
       expect(api.paths('POST'), isNot(contains('/partners/me/assets')));
+      await bloc.close();
+    });
+
+    test(
+      'a preview video that fails to encode stops the rest and is reported',
+      () async {
+        final api = FakeApi()..autoResolvePreviewVideo = false;
+        final bloc = await _started(api);
+        final path = _fileOfSize(1024).path;
+        bloc.add(const CreateProfileNameChanged('Priya'));
+        bloc.add(const CreateProfileLanguageToggled('Hindi'));
+        _fillRequired(bloc, path);
+        // Once uploaded, the clip is reported as having failed to encode.
+        api.routes['GET /partners/me'] = (_) =>
+            FakeReply({'partner': api.partner, 'previewVideoStatus': 'FAILED'});
+        bloc.add(const CreateProfileSubmitted());
+        await bloc.stream.firstWhere(
+          (s) => s.status == CreateProfileStatus.failure,
+        );
+
+        expect(bloc.state.error, AppStrings.previewVideoFailed);
+        expect(api.paths('POST'), contains('/partners/me/preview-video'));
+        expect(api.paths('POST'), isNot(contains('/partners/me/videos')));
+        await bloc.close();
+      },
+    );
+
+    test('a preview video stuck processing eventually times out', () async {
+      final api = FakeApi()..autoResolvePreviewVideo = false;
+      final deps = await fakeDependencies(api);
+      final bloc = CreateProfileBloc(
+        repository: deps.partners,
+        pollInterval: const Duration(milliseconds: 5),
+        pollTimeout: const Duration(milliseconds: 20),
+      );
+      bloc.add(const CreateProfileStarted());
+      await bloc.stream.firstWhere(
+        (s) => s.status != CreateProfileStatus.loading,
+      );
+      final path = _fileOfSize(1024).path;
+      bloc.add(const CreateProfileNameChanged('Priya'));
+      bloc.add(const CreateProfileLanguageToggled('Hindi'));
+      _fillRequired(bloc, path);
+      bloc.add(const CreateProfileSubmitted());
+      await bloc.stream.firstWhere(
+        (s) => s.status == CreateProfileStatus.failure,
+      );
+
+      expect(bloc.state.error, AppStrings.previewVideoTimedOut);
       await bloc.close();
     });
 

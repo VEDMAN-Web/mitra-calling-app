@@ -14,11 +14,11 @@ void main() {
     test('attaches the Bearer token to partner calls only', () async {
       final api = FakeApi();
       final deps = await fakeDependencies(api);
-      await deps.auth.requestOtp('9876543210');
+      await deps.auth.requestEmailOtp('partner@example.com');
       await deps.partners.fetchProfile();
       expect(api.requests[0].headers['Authorization'], isNull);
       expect(api.requests[1].headers['Authorization'], 'Bearer test-token');
-      expect(api.requests[0].data, {'phone': '+919876543210'});
+      expect(api.requests[0].data, {'email': 'partner@example.com'});
     });
 
     test('surfaces the server message', () async {
@@ -74,7 +74,10 @@ void main() {
     test('verifying the OTP stores the token and partner', () async {
       final deps = await fakeDependencies(FakeApi(), token: null);
       expect(deps.auth.isLoggedIn, isFalse);
-      final session = await deps.auth.verifyOtp('9876543210', '123456');
+      final session = await deps.auth.verifyEmailOtp(
+        'partner@example.com',
+        '123456',
+      );
       expect(session.token, 'test-token');
       expect(deps.auth.isLoggedIn, isTrue);
       expect(deps.auth.cachedPartner?.displayName, 'Riya');

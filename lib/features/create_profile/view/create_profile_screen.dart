@@ -307,6 +307,41 @@ class _FormState extends State<_Form> {
                       },
               ),
             ),
+            BlocBuilder<CreateProfileBloc, CreateProfileState>(
+              buildWhen: (p, c) =>
+                  p.submitStepLabel != c.submitStepLabel ||
+                  p.submitProgress != c.submitProgress,
+              builder: (context, state) {
+                if (state.submitStepLabel == null) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Column(
+                    children: [
+                      Text(
+                        state.submitStepLabel!,
+                        style: AppTypography.caption,
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          AppDimensions.radiusPill,
+                        ),
+                        child: LinearProgressIndicator(
+                          value: state.submitProgress,
+                          minHeight: 4,
+                          backgroundColor: AppColors.dashedBorder,
+                          valueColor: const AlwaysStoppedAnimation(
+                            AppColors.purpleBright,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: AppDimensions.xxl),
           ],
         ),

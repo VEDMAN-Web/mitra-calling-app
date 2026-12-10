@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart' show ProgressCallback;
+
 import '../../core/network/api_client.dart';
 import '../../core/network/api_endpoints.dart';
 
@@ -24,22 +26,36 @@ class PartnerApiService {
     files: [UploadFile(field: 'avatar', path: avatarPath)],
   );
 
-  /// One short clip, field `previewVideo`.
-  Future<dynamic> uploadPreviewVideo(String path) => _client.multipart(
+  /// One short clip, field `previewVideo`. The server accepts it and
+  /// encodes it in the background; the response only says processing has
+  /// started.
+  Future<dynamic> uploadPreviewVideo(
+    String path, {
+    ProgressCallback? onSendProgress,
+  }) => _client.multipart(
     ApiEndpoints.previewVideo,
     files: [UploadFile(field: 'previewVideo', path: path)],
+    onSendProgress: onSendProgress,
   );
 
   /// Replaces the profile videos. Must be exactly 3, field `videos`.
-  Future<dynamic> uploadProfileVideos(List<String> paths) => _client.multipart(
+  Future<dynamic> uploadProfileVideos(
+    List<String> paths, {
+    ProgressCallback? onSendProgress,
+  }) => _client.multipart(
     ApiEndpoints.videos,
     files: [for (final p in paths) UploadFile(field: 'videos', path: p)],
+    onSendProgress: onSendProgress,
   );
 
   /// Replaces the gallery. Must be 3 to 5, field `assets`.
-  Future<dynamic> uploadGalleryAssets(List<String> paths) => _client.multipart(
+  Future<dynamic> uploadGalleryAssets(
+    List<String> paths, {
+    ProgressCallback? onSendProgress,
+  }) => _client.multipart(
     ApiEndpoints.assets,
     files: [for (final p in paths) UploadFile(field: 'assets', path: p)],
+    onSendProgress: onSendProgress,
   );
 
   Future<dynamic> submitVerification({

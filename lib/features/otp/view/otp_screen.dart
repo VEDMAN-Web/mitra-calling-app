@@ -11,22 +11,20 @@ import '../../../core/widgets/partner_app_bar.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/state_views.dart';
-import '../../../data/models/country_code.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../bloc/otp_bloc.dart';
 
-/// Enter the 6-digit code sent to the partner's mobile number.
+/// Enter the 6-digit code sent to the partner's email address.
 class OtpScreen extends StatelessWidget {
-  const OtpScreen({super.key, required this.phone});
+  const OtpScreen({super.key, required this.email});
 
-  /// Full number in E.164, e.g. "+919876543210".
-  final String phone;
+  final String email;
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (ctx) =>
-          OtpBloc(repository: ctx.read<AuthRepository>(), phone: phone),
+          OtpBloc(repository: ctx.read<AuthRepository>(), email: email),
       child: MultiBlocListener(
         listeners: [
           BlocListener<OtpBloc, OtpState>(
@@ -50,7 +48,7 @@ class OtpScreen extends StatelessWidget {
                   const PartnerAppBar(title: AppStrings.verifyOtp),
                   Expanded(
                     child: ContentWidth(
-                      child: FillScrollView(child: _OtpForm(phone: phone)),
+                      child: FillScrollView(child: _OtpForm(email: email)),
                     ),
                   ),
                 ],
@@ -64,9 +62,9 @@ class OtpScreen extends StatelessWidget {
 }
 
 class _OtpForm extends StatelessWidget {
-  const _OtpForm({required this.phone});
+  const _OtpForm({required this.email});
 
-  final String phone;
+  final String email;
 
   @override
   Widget build(BuildContext context) {
@@ -102,19 +100,19 @@ class _OtpForm extends StatelessWidget {
           style: AppTypography.headline,
         ),
         const SizedBox(height: 8),
-        // "We sent it to +91 98765 43210  ✎ Edit"
+        // "We sent it to name@example.com  ✎ Edit"
         Wrap(
           alignment: WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              '${AppStrings.otpSentTo}${CountryCode.formatE164(phone)}',
+              '${AppStrings.otpSentTo}$email',
               textAlign: TextAlign.center,
               style: AppTypography.subtitle,
             ),
             const SizedBox(width: 6),
             PressableScale(
-              key: const Key('edit-number'),
+              key: const Key('edit-email'),
               onTap: () => Navigator.of(context).maybePop(),
               child: const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -128,7 +126,7 @@ class _OtpForm extends StatelessWidget {
                     ),
                     SizedBox(width: 3),
                     Text(
-                      AppStrings.editNumber,
+                      AppStrings.editEmail,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,

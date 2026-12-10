@@ -31,7 +31,7 @@ const _rahul = ChatPreview(
 final _screens = <(String, Object?, String)>[
   (AppRoutes.splash, null, AppStrings.splashFooter),
   (AppRoutes.login, null, AppStrings.loginTitle),
-  (AppRoutes.otp, '9876543210', AppStrings.enterOtp),
+  (AppRoutes.otp, 'partner@example.com', AppStrings.enterOtp),
   (AppRoutes.becomePartner, null, AppStrings.startRegistration),
   (AppRoutes.createProfile, null, AppStrings.displayName),
   (AppRoutes.identityVerification, null, AppStrings.verifyIdentity),
@@ -125,15 +125,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(AppStrings.loginTitle), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('mobile-field')), '9876543210');
+    await tester.enterText(
+      find.byKey(const Key('email-field')),
+      'partner@example.com',
+    );
     await tester.pump();
-    expect(find.text('98765 43210'), findsOneWidget);
     await tester.tap(find.text(AppStrings.continueLabel));
     await tester.pumpAndSettle();
     expect(find.text(AppStrings.enterOtp), findsOneWidget);
-    expect(find.textContaining('+91 98765 43210'), findsOneWidget);
-    // Spaces are stripped and the country code added before the API call.
-    expect(api.requests.last.data, {'phone': '+919876543210'});
+    expect(find.textContaining('partner@example.com'), findsOneWidget);
+    expect(api.requests.last.data, {'email': 'partner@example.com'});
 
     // A wrong code (pasted into the first box) is rejected inline.
     await tester.enterText(find.byKey(const Key('otp-box-0')), '000000');
@@ -143,7 +144,10 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('otp-box-0')), '123456');
     await tester.pumpAndSettle();
-    expect(api.requests.last.data, {'phone': '+919876543210', 'otp': '123456'});
+    expect(api.requests.last.data, {
+      'email': 'partner@example.com',
+      'otp': '123456',
+    });
     expect(find.text(AppStrings.startRegistration), findsOneWidget);
     expect(deps.storage.token, 'test-token');
 
@@ -170,12 +174,13 @@ void main() {
     expect(find.text('5/5'), findsOneWidget);
 
     await tester.ensureVisible(find.text(AppStrings.continueLabel));
-    // Saving here uploads 3 real files (preview video, videos, gallery),
-    // which — like the selfie step below — needs the real event loop
-    // rather than the test's fake clock.
+    // Saving here uploads 3 real files (preview video, videos, gallery)
+    // and polls once for the preview clip's encoding status, which —
+    // like the selfie step below — needs the real event loop rather
+    // than the test's fake clock.
     await tester.runAsync(() async {
       await tester.tap(find.text(AppStrings.continueLabel));
-      for (var i = 0; i < 50; i++) {
+      for (var i = 0; i < 80; i++) {
         await tester.pump(const Duration(milliseconds: 100));
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
@@ -253,61 +258,32 @@ void main() {
     await _teardown(tester);
   });
 
-  testWidgets('login rejects invalid numbers without calling the API', (
+  testWidgets('login rejects invalid emails without calling the API', (
     tester,
   ) async {
     _setSize(tester, const Size(412, 915));
     final api = FakeApi();
     final deps = await fakeDependencies(api, token: null);
     await tester.pumpWidget(_harness(deps, AppRoutes.login, null));
-    final field = find.byKey(const Key('mobile-field'));
+    final field = find.byKey(const Key('email-field'));
 
-    // Incomplete: Continue stays disabled; the keyboard's done key explains.
-    await tester.enterText(field, '98765');
+    // Missing the "@domain" part: Continue stays disabled; the keyboard's
+    // done key explains.
+    await tester.enterText(field, 'partner');
     await tester.pump();
     await tester.tap(find.text(AppStrings.continueLabel));
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    expect(find.text(AppStrings.mobileIncomplete), findsOneWidget);
-
-    // Complete but not a valid Indian mobile number.
-    await tester.enterText(field, '1234567890');
-    await tester.pump();
-    expect(find.text(AppStrings.invalidMobileFor('India')), findsOneWidget);
+    expect(find.text(AppStrings.invalidEmail), findsOneWidget);
 
     // Empty.
     await tester.enterText(field, '');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    expect(find.text(AppStrings.mobileRequired), findsOneWidget);
+    expect(find.text(AppStrings.emailRequired), findsOneWidget);
 
     expect(api.requests, isEmpty);
     expect(find.text(AppStrings.enterOtp), findsNothing);
-  });
-
-  testWidgets('login validates against the selected country', (tester) async {
-    _setSize(tester, const Size(412, 915));
-    final api = FakeApi();
-    final deps = await fakeDependencies(api, token: null);
-    await tester.pumpWidget(_harness(deps, AppRoutes.login, null));
-    await tester.tap(find.byKey(const Key('country-picker')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('United States'));
-    await tester.pumpAndSettle();
-    expect(find.text('+1'), findsOneWidget);
-
-    // A pasted number with its country code keeps only the national part.
-    await tester.enterText(
-      find.byKey(const Key('mobile-field')),
-      '+1 (212) 555-0123',
-    );
-    await tester.pump();
-    expect(find.text('212 555 0123'), findsOneWidget);
-    await tester.tap(find.text(AppStrings.continueLabel));
-    await tester.pumpAndSettle();
-    expect(api.requests.single.data, {'phone': '+12125550123'});
-    expect(find.text(AppStrings.enterOtp), findsOneWidget);
-    await _teardown(tester);
   });
 
   testWidgets('OTP boxes advance focus and Edit returns to login', (
@@ -317,7 +293,10 @@ void main() {
     final api = FakeApi();
     final deps = await fakeDependencies(api, token: null);
     await tester.pumpWidget(_harness(deps, AppRoutes.login, null));
-    await tester.enterText(find.byKey(const Key('mobile-field')), '9876543210');
+    await tester.enterText(
+      find.byKey(const Key('email-field')),
+      'partner@example.com',
+    );
     await tester.pump();
     await tester.tap(find.text(AppStrings.continueLabel));
     await tester.pumpAndSettle();
@@ -336,13 +315,16 @@ void main() {
     await tester.pump();
     expect(box(2).focusNode.hasFocus, isTrue);
     // Verify stays disabled until all six digits are in.
-    expect(api.paths('POST'), isNot(contains('/partners/auth/otp/verify')));
+    expect(
+      api.paths('POST'),
+      isNot(contains('/partners/auth/email/otp/verify')),
+    );
 
-    await tester.tap(find.byKey(const Key('edit-number')));
+    await tester.tap(find.byKey(const Key('edit-email')));
     await tester.pumpAndSettle();
     expect(find.text(AppStrings.loginTitle), findsOneWidget);
-    // The number is still there to correct.
-    expect(find.text('98765 43210'), findsOneWidget);
+    // The address is still there to correct.
+    expect(find.text('partner@example.com'), findsOneWidget);
     await _teardown(tester);
   });
 
@@ -439,6 +421,8 @@ void main() {
   });
 
   Future<void> openLogoutDialog(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('profile-settings')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text(AppStrings.logout));
     await tester.pumpAndSettle();
     await tester.tap(find.text(AppStrings.logout));
@@ -507,7 +491,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(AppStrings.logoutConfirm), findsNothing);
     expect(find.text('Logout failed'), findsOneWidget);
-    expect(find.text(AppStrings.myProfile), findsOneWidget);
+    expect(find.text(AppStrings.settings), findsOneWidget);
     expect(deps.storage.hasSession, isTrue);
     await _teardown(tester);
   });

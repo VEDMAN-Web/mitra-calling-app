@@ -11,11 +11,11 @@ import '../../../data/repositories/auth_repository.dart';
 part 'otp_event.dart';
 part 'otp_state.dart';
 
-/// Verifies the OTP sent to [phone] and handles resend with a cooldown.
+/// Verifies the OTP sent to [email] and handles resend with a cooldown.
 class OtpBloc extends Bloc<OtpEvent, OtpState> {
   OtpBloc({
     required this._repository,
-    required this.phone,
+    required this.email,
     this.resendCooldown = 30,
   }) : super(OtpState(secondsLeft: resendCooldown)) {
     on<OtpChanged>(
@@ -32,7 +32,7 @@ class OtpBloc extends Bloc<OtpEvent, OtpState> {
   }
 
   final AuthRepository _repository;
-  final String phone;
+  final String email;
   final int resendCooldown;
   Timer? _timer;
 
@@ -58,7 +58,7 @@ class OtpBloc extends Bloc<OtpEvent, OtpState> {
     }
     emit(state.copyWith(status: OtpStatus.verifying, error: null));
     try {
-      final session = await _repository.verifyOtp(phone, state.otp);
+      final session = await _repository.verifyEmailOtp(email, state.otp);
       emit(
         state.copyWith(
           status: OtpStatus.verified,
@@ -82,7 +82,7 @@ class OtpBloc extends Bloc<OtpEvent, OtpState> {
     if (state.isResending || state.secondsLeft > 0) return;
     emit(state.copyWith(isResending: true, error: null));
     try {
-      await _repository.resendOtp(phone);
+      await _repository.resendEmailOtp(email);
       emit(
         state.copyWith(
           isResending: false,

@@ -37,7 +37,12 @@ class OutgoingCallState extends Equatable {
     this.notice,
     this.noticeIsError = false,
     this.noticeId = 0,
+    this.unanswered = false,
   });
+
+  /// The call ended because the user didn't pick up (timeout, decline or
+  /// missed) — the screen closes and the caller sees a "User is Busy" dialog.
+  final bool unanswered;
 
   /// The user being called.
   final PartnerUser user;
@@ -99,11 +104,17 @@ class OutgoingCallState extends Equatable {
     notice: notice,
     noticeIsError: noticeIsError,
     noticeId: noticeId,
+    unanswered: unanswered,
   );
 
   /// This state with a new one-off [message].
-  OutgoingCallState withNotice(String message, {bool isError = false}) =>
+  OutgoingCallState withNotice(
+    String message, {
+    bool isError = false,
+    bool unanswered = false,
+  }) =>
       OutgoingCallState(
+        unanswered: unanswered,
         user: user,
         phase: phase,
         callId: callId,
@@ -136,5 +147,6 @@ class OutgoingCallState extends Equatable {
     notice,
     noticeIsError,
     noticeId,
+    unanswered,
   ];
 }

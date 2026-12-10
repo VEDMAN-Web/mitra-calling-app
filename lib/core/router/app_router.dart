@@ -69,7 +69,7 @@ class AppRouter {
       case AppRoutes.otp:
         return _route(
           settings,
-          OtpScreen(phone: settings.arguments! as String),
+          OtpScreen(email: settings.arguments! as String),
         );
       case AppRoutes.becomePartner:
         return _route(settings, const BecomePartnerScreen());

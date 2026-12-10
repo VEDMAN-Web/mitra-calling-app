@@ -86,7 +86,12 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byType(OutgoingCallScreen), findsNothing);
         expect(find.byType(UsersScreen), findsOneWidget);
-        expect(find.text(AppStrings.callNoAnswerFrom('Rahul')), findsOneWidget);
+        // The caller stays on the Users tab and is told the user is busy.
+        expect(find.text(AppStrings.userBusyTitle), findsOneWidget);
+        await tester.tap(find.text(AppStrings.userBusyAction));
+        await _settle(tester);
+        expect(find.text(AppStrings.userBusyTitle), findsNothing);
+        expect(find.byType(UsersScreen), findsOneWidget);
         await _teardown(tester);
       },
     );

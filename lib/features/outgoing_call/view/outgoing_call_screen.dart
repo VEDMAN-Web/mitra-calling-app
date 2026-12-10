@@ -36,8 +36,17 @@ class OutgoingCallScreen extends StatelessWidget {
   }
 }
 
-class _OutgoingCallView extends StatelessWidget {
+class _OutgoingCallView extends StatefulWidget {
   const _OutgoingCallView();
+
+  @override
+  State<_OutgoingCallView> createState() => _OutgoingCallViewState();
+}
+
+class _OutgoingCallViewState extends State<_OutgoingCallView> {
+  /// The screen must be popped exactly once; a second pop would remove the
+  /// page underneath and leave a black screen.
+  bool _closed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +64,14 @@ class _OutgoingCallView extends StatelessWidget {
             listenWhen: (p, c) => p.noticeId != c.noticeId && c.notice != null,
             listener: (context, state) {
               if (state.phase != OutgoingCallPhase.ended) return;
-              if (!context.mounted) return;
+              if (!context.mounted || _closed) return;
+              _closed = true;
+              if (state.unanswered) {
+                // The page that started the call shows the "User is Busy"
+                // dialog once this result comes back.
+                Navigator.of(context).pop(true);
+                return;
+              }
               // Shown on this screen's own ScaffoldMessenger before popping,
               // so it isn't lost and the (about to be removed) context is
               // never used again afterwards.

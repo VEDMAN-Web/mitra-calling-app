@@ -7,21 +7,6 @@ class AuthApiService {
 
   final ApiClient _client;
 
-  Future<dynamic> requestOtp(String phone) => _client.post(
-    ApiEndpoints.otpRequest,
-    data: {'phone': phone},
-    auth: false,
-  );
-
-  Future<dynamic> resendOtp(String phone) =>
-      _client.post(ApiEndpoints.otpResend, data: {'phone': phone}, auth: false);
-
-  Future<dynamic> verifyOtp(String phone, String otp) => _client.post(
-    ApiEndpoints.otpVerify,
-    data: {'phone': phone, 'otp': otp},
-    auth: false,
-  );
-
   Future<dynamic> requestEmailOtp(String email) => _client.post(
     ApiEndpoints.emailOtpRequest,
     data: {'email': email},

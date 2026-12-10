@@ -7,27 +7,15 @@ sealed class LoginEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-class LoginMobileChanged extends LoginEvent {
-  const LoginMobileChanged(this.mobile);
-  final String mobile;
+class LoginEmailChanged extends LoginEvent {
+  const LoginEmailChanged(this.email);
+  final String email;
 
   @override
-  List<Object?> get props => [mobile];
-}
-
-class LoginCountryChanged extends LoginEvent {
-  const LoginCountryChanged(this.country);
-  final CountryCode country;
-
-  @override
-  List<Object?> get props => [country];
+  List<Object?> get props => [email];
 }
 
 /// Continue tapped (or the keyboard's done key).
-class LoginQuickSubmitted extends LoginEvent {
-  const LoginQuickSubmitted();
-}
-
-class LoginGoogleSubmitted extends LoginEvent {
-  const LoginGoogleSubmitted();
+class LoginSubmitted extends LoginEvent {
+  const LoginSubmitted();
 }

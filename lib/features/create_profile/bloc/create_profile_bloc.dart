@@ -10,8 +10,12 @@ part 'create_profile_event.dart';
 part 'create_profile_state.dart';
 
 class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
-  CreateProfileBloc({required this._repository, bool isEditing = false})
-    : super(CreateProfileState(isEditing: isEditing)) {
+  CreateProfileBloc({
+    required this._repository,
+    bool isEditing = false,
+    this.pollInterval = const Duration(milliseconds: 300),
+    this.pollTimeout = const Duration(minutes: 5),
+  }) : super(CreateProfileState(isEditing: isEditing)) {
     on<CreateProfileStarted>(_onStarted);
     on<CreateProfileNameChanged>(
       (e, emit) => _edit(emit, (p) => p.copyWith(displayName: e.name)),
@@ -38,6 +42,12 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
   }
 
   final PartnerRepository _repository;
+
+  /// How often to re-check the preview video's encoding status.
+  final Duration pollInterval;
+
+  /// How long to poll before giving up and reporting a timeout.
+  final Duration pollTimeout;
 
   Future<void> _onStarted(
     CreateProfileStarted event,
@@ -134,7 +144,13 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
       emit(state.copyWith(showValidation: true));
       return;
     }
-    emit(state.copyWith(status: CreateProfileStatus.saving));
+    emit(
+      state.copyWith(
+        status: CreateProfileStatus.saving,
+        submitStepLabel: null,
+        submitProgress: null,
+      ),
+    );
     try {
       // The profile only counts as created once every step below succeeds;
       // the first failure stops the rest and nothing partial is kept.
@@ -145,20 +161,103 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
         avatarPath: state.avatarPath,
       );
       if (!state.isEditing) {
-        await _repository.uploadPreviewVideo(state.previewVideoPath!);
+        await _uploadPreviewVideoAndWait(state.previewVideoPath!, emit);
+        emit(
+          state.copyWith(
+            submitStepLabel: AppStrings.uploadingProfileVideos,
+            submitProgress: 0.0,
+          ),
+        );
         await _repository.uploadProfileVideos(
           state.videoPaths.whereType<String>().toList(),
+          onProgress: (sent, total) => emit(
+            state.copyWith(
+              submitStepLabel: AppStrings.uploadingProfileVideos,
+              submitProgress: total <= 0 ? null : sent / total,
+            ),
+          ),
         );
-        await _repository.uploadGalleryPhotos(state.galleryPaths);
+        emit(
+          state.copyWith(
+            submitStepLabel: AppStrings.uploadingGalleryPhotos,
+            submitProgress: 0.0,
+          ),
+        );
+        await _repository.uploadGalleryPhotos(
+          state.galleryPaths,
+          onProgress: (sent, total) => emit(
+            state.copyWith(
+              submitStepLabel: AppStrings.uploadingGalleryPhotos,
+              submitProgress: total <= 0 ? null : sent / total,
+            ),
+          ),
+        );
       }
-      emit(state.copyWith(status: CreateProfileStatus.saved, profile: saved));
+      emit(
+        state.copyWith(
+          status: CreateProfileStatus.saved,
+          profile: saved,
+          submitStepLabel: null,
+          submitProgress: null,
+        ),
+      );
     } catch (e) {
       emit(
         state.copyWith(
           status: CreateProfileStatus.failure,
           error: ApiException.messageOf(e),
+          submitStepLabel: null,
+          submitProgress: null,
         ),
       );
+    }
+  }
+
+  /// Uploads the preview clip, then — since encoding happens on the
+  /// server after the upload call returns — polls the partner's own
+  /// record until it reports `READY` (success), `FAILED` (surfaced as an
+  /// error, same as any other failed step), or [pollTimeout] passes.
+  Future<void> _uploadPreviewVideoAndWait(
+    String path,
+    Emitter<CreateProfileState> emit,
+  ) async {
+    emit(
+      state.copyWith(
+        submitStepLabel: AppStrings.uploadingPreviewVideo,
+        submitProgress: 0.0,
+      ),
+    );
+    var status = await _repository.uploadPreviewVideo(
+      path,
+      onProgress: (sent, total) => emit(
+        state.copyWith(
+          submitStepLabel: AppStrings.uploadingPreviewVideo,
+          submitProgress: total <= 0 ? null : sent / total,
+        ),
+      ),
+    );
+    if (status == 'READY') return;
+    if (status == 'FAILED') {
+      throw const ApiException(AppStrings.previewVideoFailed);
+    }
+    emit(
+      state.copyWith(
+        submitStepLabel: AppStrings.processingPreviewVideo,
+        submitProgress: null,
+      ),
+    );
+    final deadline = DateTime.now().add(pollTimeout);
+    while (true) {
+      await Future<void>.delayed(pollInterval);
+      if (isClosed) return;
+      status = await _repository.fetchPreviewVideoStatus() ?? status;
+      if (status == 'READY') return;
+      if (status == 'FAILED') {
+        throw const ApiException(AppStrings.previewVideoFailed);
+      }
+      if (DateTime.now().isAfter(deadline)) {
+        throw const ApiException(AppStrings.previewVideoTimedOut);
+      }
     }
   }
 }
