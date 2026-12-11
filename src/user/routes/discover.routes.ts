@@ -46,7 +46,7 @@ router.get("/", asyncHandler(listDiscoverFeed));
  * /discover/{partnerId}/videos:
  *   get:
  *     summary: Get a partner's next unwatched video, or a real video-call flag
- *     description: For a real partner (isReal=true) who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Bunny Stream link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
+ *     description: For a real partner (isReal=true) who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Cloudinary link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -115,7 +115,7 @@ router.get("/:partnerId/videos/fallback", asyncHandler(getPartnerVideoFallback))
  * /discover/{partnerId}/videos/watched:
  *   post:
  *     summary: Mark one of a partner's videos as watched
- *     description: Records that the current user has watched this video (identified by its Bunny Stream url). Call this once the video actually plays/finishes. Watched videos stop appearing in GET /discover/{partnerId}/videos for this user.
+ *     description: Records that the current user has watched this video (identified by its Cloudinary url). Call this once the video actually plays/finishes. Watched videos stop appearing in GET /discover/{partnerId}/videos for this user.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -217,7 +217,7 @@ router.get("/favorites", asyncHandler(listFavorites));
  * /discover/reels:
  *   get:
  *     summary: Get a scrollable feed of partner reels (Instagram/TikTok-style)
- *     description: Returns a shuffled batch of short videos pulled across many approved partners, one video per partner, for a vertical swipe-through feed. Each partner contributes their next video this user hasn't watched yet; partners with nothing unwatched left are skipped, so fewer than `limit` items may come back. Call POST /discover/{partnerId}/videos/watched with the returned videoUrl once a reel finishes playing so it won't repeat.
+ *     description: Returns a shuffled batch of short reels pulled across many approved partners, one reel per partner, for a vertical swipe-through feed. Each partner contributes their next reel this user hasn't watched yet; partners with nothing unwatched left are skipped, so fewer than `limit` items may come back. Call POST /discover/{partnerId}/videos/watched with the returned reelUrl once a reel finishes playing so it won't repeat.
  *     tags: [Discover]
  *     parameters:
  *       - in: query
@@ -242,8 +242,8 @@ router.get("/favorites", asyncHandler(listFavorites));
  *                       name: { type: string }
  *                       age: { type: number }
  *                       avatarUrl: { type: string }
- *                       videoUrl: { type: string, description: "Pass this to POST /discover/{partnerId}/videos/watched" }
- *                       videoIndex: { type: integer, description: "Index of this url within the partner's videos array" }
+ *                       reelUrl: { type: string, description: "Pass this to POST /discover/{partnerId}/videos/watched" }
+ *                       reelIndex: { type: integer, description: "Index of this url within the partner's reels array" }
  *                       isFavorited: { type: boolean }
  */
 router.get("/reels", asyncHandler(listReelsFeed));

@@ -8,6 +8,7 @@ declare global {
       userId?: string;
       token?: string;
       actor?: { id: string; role: ActorRole };
+      rawBody?: Buffer;
     }
   }
 }

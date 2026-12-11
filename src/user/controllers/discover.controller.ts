@@ -142,7 +142,7 @@ export async function listReelsFeed(req: Request, res: Response) {
 
   const filter: Record<string, unknown> = {
     verificationStatus: "approved",
-    videos: { $exists: true, $not: { $size: 0 } },
+    reels: { $exists: true, $not: { $size: 0 } },
   };
   if (blockedPartnerIds.length) filter._id = { $nin: blockedPartnerIds };
 
@@ -150,7 +150,7 @@ export async function listReelsFeed(req: Request, res: Response) {
   const candidates = await Partner.aggregate([
     { $match: filter },
     { $sample: { size: limit * 3 } },
-    { $project: { name: 1, age: 1, avatarUrl: 1, videos: 1 } },
+    { $project: { name: 1, age: 1, avatarUrl: 1, reels: 1 } },
   ]);
 
   const views = await PartnerVideoView.find({
@@ -164,25 +164,25 @@ export async function listReelsFeed(req: Request, res: Response) {
     name: string;
     age?: number;
     avatarUrl?: string;
-    videoUrl: string;
-    videoIndex: number;
+    reelUrl: string;
+    reelIndex: number;
     isFavorited: boolean;
   }[] = [];
 
   for (const partner of candidates) {
     if (reels.length >= limit) break;
     const watched = watchedByPartner.get(String(partner._id));
-    const videos = partner.videos as string[];
-    const videoIndex = videos.findIndex((url) => !watched?.has(url));
-    if (videoIndex === -1) continue;
+    const partnerReels = partner.reels as string[];
+    const reelIndex = partnerReels.findIndex((url) => !watched?.has(url));
+    if (reelIndex === -1) continue;
 
     reels.push({
       partnerId: partner._id,
       name: partner.name,
       age: partner.age,
       avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl),
-      videoUrl: videos[videoIndex],
-      videoIndex,
+      reelUrl: partnerReels[reelIndex],
+      reelIndex,
       isFavorited: favorites.has(String(partner._id)),
     });
   }
@@ -237,9 +237,11 @@ export async function markPartnerVideoWatched(req: Request, res: Response) {
   if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Invalid partner id");
   if (!url) throw new HttpError(400, "Video url is required");
 
-  const partner = await Partner.findById(partnerId).select("videos");
+  const partner = await Partner.findById(partnerId).select("videos reels");
   if (!partner) throw new HttpError(404, "Partner not found");
-  if (!partner.videos?.includes(url)) throw new HttpError(400, "Video url does not belong to this partner");
+  if (!partner.videos?.includes(url) && !partner.reels?.includes(url)) {
+    throw new HttpError(400, "Video url does not belong to this partner");
+  }
 
   await PartnerVideoView.updateOne(
     { userId: req.userId, partnerId },

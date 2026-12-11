@@ -1,14 +1,16 @@
 import { Router } from "express";
 import { requireAdmin } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
-import { uploadPartnerMedia } from "../../config/upload";
+import {
+  uploadPartnerMedia,
+  uploadPartnersCsv,
+  uploadPartnerAssets,
+  uploadPartnerPreviewVideo,
+  uploadPartnerVideos,
+  uploadPartnerReel,
+} from "../../config/upload";
 
-const partnerMediaFields = uploadPartnerMedia.fields([
-  { name: "avatar", maxCount: 1 },
-  { name: "assets", maxCount: 5 },
-  { name: "previewVideo", maxCount: 1 },
-  { name: "videos", maxCount: 3 },
-]);
+const partnerAvatarField = uploadPartnerMedia.fields([{ name: "avatar", maxCount: 1 }]);
 import {
   listPendingPartners,
   approvePartner,
@@ -16,6 +18,13 @@ import {
   listPartners,
   getPartner,
   createPartner,
+  bulkImportPartners,
+  addPartnerAsset,
+  addPartnerPreviewVideo,
+  addPartnerVideo,
+  addPartnerReel,
+  deletePartnerAsset,
+  deletePartnerReel,
   updatePartner,
   deletePartner,
 } from "../controllers/partners.controller";
@@ -98,7 +107,11 @@ router.get("/partners/:id", asyncHandler(getPartner));
  * /admin/partners:
  *   post:
  *     summary: Create a partner
- *     description: Lets an admin onboard a partner directly from the admin panel, bypassing the partner app's own signup/verification flow. Useful for manually adding partners recruited offline.
+ *     description: >
+ *       Lets an admin onboard a partner directly from the admin panel, bypassing the partner app's own signup/verification
+ *       flow. Useful for manually adding partners recruited offline. Only basic profile fields and an avatar can be set
+ *       here; add gallery images, a preview video, profile videos or reels afterwards via their own dedicated endpoints
+ *       (POST /admin/partners/{id}/assets, /preview-video, /videos, /reels).
  *     tags: [Admin Partners]
  *     requestBody:
  *       required: true
@@ -115,25 +128,262 @@ router.get("/partners/:id", asyncHandler(getPartner));
  *               languages: { type: array, items: { type: string }, description: "Languages the partner speaks." }
  *               bio: { type: string, description: "Short bio shown on the partner's profile." }
  *               avatar: { type: string, format: binary, description: "Profile photo" }
- *               assets: { type: array, items: { type: string, format: binary }, description: "Gallery images, up to 5" }
- *               previewVideo: { type: string, format: binary, description: "Short preview clip, stored in Bunny Stream" }
- *               videos: { type: array, items: { type: string, format: binary }, description: "Profile videos, up to 3, stored in Bunny Stream" }
  *     responses:
  *       201:
  *         description: Partner created
  *       400:
- *         description: name is required, or more than 5 assets / 3 videos were sent
+ *         description: name is required
  *       409:
  *         description: Phone or email already in use
  */
-router.post("/partners", partnerMediaFields, asyncHandler(createPartner));
+router.post("/partners", partnerAvatarField, asyncHandler(createPartner));
+
+/**
+ * @openapi
+ * /admin/partners/bulk:
+ *   post:
+ *     summary: Bulk-create partners from a CSV file
+ *     description: >
+ *       Creates one partner per CSV row. Columns are matched case-insensitively; all are optional except name.
+ *       Media fields (avatarUrl/imageUrl, selfieUrl, previewUrl, videos, reels) must be URLs the server can fetch;
+ *       each one is downloaded and re-uploaded to this project's own Cloudinary account, and the resulting Cloudinary
+ *       URL is what gets saved - the source URL itself is never stored. videos and reels cells can hold multiple
+ *       source URLs separated by "|" (pipe). Supported columns: name (required), phone, email, age, languages
+ *       (pipe-separated), bio, avatarUrl (or imageUrl), selfieUrl, previewUrl, videos, reels. Rows that fail (missing
+ *       name, duplicate phone/email, an unreachable media url, etc.) are skipped and reported in errors; valid rows
+ *       are still created.
+ *     tags: [Admin Partners]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [file]
+ *             properties:
+ *               file: { type: string, format: binary, description: "CSV file, up to 5MB." }
+ *     responses:
+ *       201:
+ *         description: Import finished (some rows may have failed; see errors)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 created: { type: integer }
+ *                 failed: { type: integer }
+ *                 partners:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       row: { type: integer }
+ *                       id: { type: string }
+ *                       name: { type: string }
+ *                 errors:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       row: { type: integer }
+ *                       error: { type: string }
+ *       400:
+ *         description: file is required, or is not a valid CSV
+ */
+router.post("/partners/bulk", uploadPartnersCsv.single("file"), asyncHandler(bulkImportPartners));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/assets:
+ *   post:
+ *     summary: Add one gallery image
+ *     description: Adds one image to the partner's gallery (up to 5 total, each up to 2MB).
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [asset]
+ *             properties:
+ *               asset: { type: string, format: binary, description: "One gallery image, up to 2MB." }
+ *     responses:
+ *       201:
+ *         description: Gallery image added
+ *       400:
+ *         description: asset file is required, already has 5 gallery images, is not an image, or exceeds 2MB
+ *       404:
+ *         description: Partner not found
+ */
+router.post("/partners/:id/assets", uploadPartnerAssets.single("asset"), asyncHandler(addPartnerAsset));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/assets/{index}:
+ *   delete:
+ *     summary: Delete one gallery image
+ *     description: Removes the gallery image at the given position (0-based, in upload order). Requires at least 3 gallery images to remain.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *       - in: path
+ *         name: index
+ *         required: true
+ *         schema: { type: integer, minimum: 0 }
+ *     responses:
+ *       200:
+ *         description: Gallery image deleted
+ *       400:
+ *         description: Invalid asset index, or at least 3 gallery images are required
+ *       404:
+ *         description: Partner not found
+ */
+router.delete("/partners/:id/assets/:index", asyncHandler(deletePartnerAsset));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/preview-video:
+ *   post:
+ *     summary: Add/replace the partner's preview video
+ *     description: Uploads a short preview video clip to Cloudinary and saves it as previewUrl. Any previously uploaded preview video is deleted from Cloudinary.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [previewVideo]
+ *             properties:
+ *               previewVideo: { type: string, format: binary, description: "Video clip; replaces any existing preview video." }
+ *     responses:
+ *       201:
+ *         description: Preview video uploaded
+ *       400:
+ *         description: previewVideo file is required
+ *       404:
+ *         description: Partner not found
+ */
+router.post("/partners/:id/preview-video", uploadPartnerPreviewVideo.single("previewVideo"), asyncHandler(addPartnerPreviewVideo));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/videos:
+ *   post:
+ *     summary: Add one profile video
+ *     description: Adds one video to the partner's videos list (up to 100MB), stored in Cloudinary. Partners can have any number of videos, added one at a time.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [video]
+ *             properties:
+ *               video: { type: string, format: binary, description: "Profile video clip, up to 100MB." }
+ *     responses:
+ *       201:
+ *         description: Video added
+ *       400:
+ *         description: video file is required, is not a video, or exceeds 100MB
+ *       404:
+ *         description: Partner not found
+ */
+router.post("/partners/:id/videos", uploadPartnerVideos.single("video"), asyncHandler(addPartnerVideo));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/reels:
+ *   post:
+ *     summary: Add one reel
+ *     description: Uploads one short reel video to Cloudinary (up to 50MB) and adds it to the partner's reels list. Partners can have any number of reels, added one at a time.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [reel]
+ *             properties:
+ *               reel: { type: string, format: binary, description: "Reel video clip, up to 50MB." }
+ *     responses:
+ *       201:
+ *         description: Reel added
+ *       400:
+ *         description: reel file is required, is not a video, or exceeds 50MB
+ *       404:
+ *         description: Partner not found
+ */
+router.post("/partners/:id/reels", uploadPartnerReel.single("reel"), asyncHandler(addPartnerReel));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/reels/{index}:
+ *   delete:
+ *     summary: Delete one reel
+ *     description: Removes the reel at the given position (0-based, in upload order) and deletes it from Cloudinary.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *       - in: path
+ *         name: index
+ *         required: true
+ *         schema: { type: integer, minimum: 0 }
+ *     responses:
+ *       200:
+ *         description: Reel deleted
+ *       400:
+ *         description: Invalid reel index
+ *       404:
+ *         description: Partner not found
+ */
+router.delete("/partners/:id/reels/:index", asyncHandler(deletePartnerReel));
 
 /**
  * @openapi
  * /admin/partners/{id}:
  *   patch:
  *     summary: Update a partner
- *     description: Updates one or more of a partner's fields. Omitted fields are left unchanged.
+ *     description: >
+ *       Updates one or more of a partner's basic fields. Omitted fields are left unchanged. Gallery images, preview
+ *       video, profile videos and reels are managed via their own dedicated endpoints (POST/DELETE
+ *       /admin/partners/{id}/assets, POST /admin/partners/{id}/preview-video, POST /admin/partners/{id}/videos,
+ *       POST/DELETE /admin/partners/{id}/reels), not here.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -155,9 +405,6 @@ router.post("/partners", partnerMediaFields, asyncHandler(createPartner));
  *               bio: { type: string, description: "Short bio shown on the partner's profile." }
  *               isOnline: { type: boolean, description: "Admin override of the partner's online/offline status." }
  *               avatar: { type: string, format: binary, description: "Profile photo - replaces the existing one" }
- *               assets: { type: array, items: { type: string, format: binary }, description: "Gallery images, up to 5 - replaces the existing set" }
- *               previewVideo: { type: string, format: binary, description: "Short preview clip - replaces the existing one, stored in Bunny Stream" }
- *               videos: { type: array, items: { type: string, format: binary }, description: "Profile videos, up to 3 - replaces the existing set, stored in Bunny Stream" }
  *     responses:
  *       200:
  *         description: Updated partner
@@ -166,7 +413,7 @@ router.post("/partners", partnerMediaFields, asyncHandler(createPartner));
  *       409:
  *         description: Phone or email already in use
  */
-router.patch("/partners/:id", partnerMediaFields, asyncHandler(updatePartner));
+router.patch("/partners/:id", partnerAvatarField, asyncHandler(updatePartner));
 
 /**
  * @openapi

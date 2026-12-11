@@ -22,3 +22,18 @@ export function getTokenExpiry(token: string): Date {
   const decoded = jwt.decode(token) as { exp: number };
   return new Date(decoded.exp * 1000);
 }
+
+interface ResetTokenPayload {
+  sub: string;
+  purpose: "admin_password_reset";
+}
+
+export function signAdminPasswordResetToken(adminId: string): string {
+  return jwt.sign({ sub: adminId, purpose: "admin_password_reset" }, JWT_SECRET, { expiresIn: "15m" });
+}
+
+export function verifyAdminPasswordResetToken(token: string): string {
+  const payload = jwt.verify(token, JWT_SECRET) as ResetTokenPayload;
+  if (payload.purpose !== "admin_password_reset") throw new Error("Invalid reset token");
+  return payload.sub;
+}

@@ -40,6 +40,9 @@ export async function googleLogin(req: Request, res: Response) {
   if (!partner) {
     partner = await Partner.create({
       isSelfRegistered: true,
+      isReal: true,
+      isOnline: false,
+      verificationStatus: "in_review",
       googleId,
       email,
       name: payload.name || `Partner ${email.split("@")[0]}`,
