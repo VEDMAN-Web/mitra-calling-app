@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mitra_user_app/core/widgets/diamond_price_text.dart';
 import 'package:mitra_user_app/app.dart';
 import 'package:mitra_user_app/features/discover/view/discover_profile_card.dart';
 import 'package:mitra_user_app/core/config/startup_popups.dart';
@@ -623,9 +624,9 @@ void main() {
       ); // dialog + Coins tab
       expect(h.api.packageCalls, 0); // old coins API not used
       expect(find.text('8,820'), findsOneWidget);
-      expect(find.text('₹100'), findsOneWidget);
-      expect(find.text('₹199'), findsOneWidget);
-      expect(find.text('₹49'), findsOneWidget);
+      expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('100')), findsOneWidget);
+      expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('199')), findsOneWidget);
+      expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('49')), findsOneWidget);
       expect(find.text('60% Off'), findsOneWidget);
 
       // Close it: the permissions sheet follows, never overlapping, and
@@ -931,10 +932,10 @@ void main() {
 
   group('Agreement gate', () {
     testWidgets(
-      'login UI: CRUSH CALLS title, no tagline/icon, agreement dialog',
+      'login UI: DREAM MEET title, no tagline/icon, agreement dialog',
       (tester) async {
         await _openLogin(tester);
-        expect(find.text('CRUSH CALLS'), findsOneWidget);
+        expect(find.text('DREAM MEET'), findsOneWidget);
         expect(find.text('Mitra'), findsNothing);
         expect(find.textContaining('Meet new people'), findsNothing);
         expect(find.byIcon(Icons.bolt_rounded), findsNothing);
@@ -1561,10 +1562,10 @@ void main() {
         expect(find.text('8,820'), findsOneWidget);
         expect(find.text('1,200'), findsOneWidget);
         expect(find.text('500'), findsOneWidget);
-        expect(find.text('₹100'), findsOneWidget);
-        expect(find.text('₹199'), findsOneWidget);
-        expect(find.text('₹49'), findsOneWidget);
-        expect(find.text('₹250'), findsOneWidget);
+        expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('100')), findsOneWidget);
+        expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('199')), findsOneWidget);
+        expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('49')), findsOneWidget);
+        expect(find.text('250'), findsOneWidget);
         expect(find.text('60% Off'), findsOneWidget);
         // Worked out from originalPrice when the API sends no percent.
         expect(find.text('10% Off'), findsOneWidget);

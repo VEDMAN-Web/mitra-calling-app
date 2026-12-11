@@ -42,7 +42,7 @@ abstract class PaymentCheckout {
 
 /// Razorpay Checkout. The plugin is only created when a payment starts.
 class RazorpayPaymentCheckout implements PaymentCheckout {
-  static const String _appName = 'Crush Call';
+  static const String _appName = 'Dream Meet';
 
   @override
   Future<CheckoutResult> open(

@@ -14,6 +14,7 @@ import '../../features/logout/bloc/logout_bloc.dart';
 import '../../features/partner_safety/bloc/block_partner_bloc.dart';
 import '../../features/profile_details/bloc/profile_details_bloc.dart';
 import '../../features/real_call/bloc/real_call_bloc.dart';
+import '../../features/reels/bloc/reels_bloc.dart';
 import '../../features/wallet/bloc/diamond_bloc.dart';
 import '../crash/crash_reporter.dart';
 import 'analytics_service.dart';
@@ -172,6 +173,12 @@ class AnalyticsBlocObserver extends BlocObserver {
           (from as ProfileDetailsState).toast,
           (to as ProfileDetailsState).toast,
           'profile_details',
+        );
+      case (ReelsState(), ReelsState()):
+        _favoriteOutcome(
+          (from as ReelsState).toast,
+          (to as ReelsState).toast,
+          'reels',
         );
       case (RealCallState(), RealCallState()):
         _callOutcome(from as RealCallState, to as RealCallState);

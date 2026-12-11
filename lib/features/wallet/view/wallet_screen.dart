@@ -1,3 +1,4 @@
+import '../../../core/widgets/diamond_price_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -581,8 +582,18 @@ class _PackCard extends StatelessWidget {
                     style: AppTypography.captionSmall,
                   ),
                   if (original != null)
-                    Text(
+                    // Old price: Diamond icon instead of the ₹ symbol.
+                    // Text(
+                    //   original,
+                    //   style: AppTypography.captionSmall.copyWith(
+                    //     decoration: TextDecoration.lineThrough,
+                    //     decorationColor: AppColors.textSecondary,
+                    //     fontSize: 11,
+                    //   ),
+                    // ),
+                    DiamondPriceText(
                       original,
+                      iconSize: 11,
                       style: AppTypography.captionSmall.copyWith(
                         decoration: TextDecoration.lineThrough,
                         decorationColor: AppColors.textSecondary,
@@ -606,10 +617,21 @@ class _PackCard extends StatelessWidget {
                     ),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(
+                      // Price: Diamond icon instead of the ₹ symbol.
+                      // child: Text(
+                      //   pack.priceLabel == 'Free'
+                      //       ? AppStrings.getFree
+                      //       : pack.priceLabel,
+                      //   style: AppTypography.bodyBold.copyWith(
+                      //     color: Colors.white,
+                      //     fontSize: pack.priceLabel == 'Free' ? 11 : 15,
+                      //   ),
+                      // ),
+                      child: DiamondPriceText(
                         pack.priceLabel == 'Free'
                             ? AppStrings.getFree
                             : pack.priceLabel,
+                        iconSize: 16,
                         style: AppTypography.bodyBold.copyWith(
                           color: Colors.white,
                           fontSize: pack.priceLabel == 'Free' ? 11 : 15,

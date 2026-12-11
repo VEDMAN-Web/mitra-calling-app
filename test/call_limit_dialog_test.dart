@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mitra_user_app/core/widgets/diamond_price_text.dart';
 import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/core/network/api_response.dart';
 import 'package:mitra_user_app/core/network/api_service.dart';
@@ -122,14 +123,43 @@ void main() {
     // Real values from the response.
     expect(find.text('600'), findsOneWidget);
     expect(find.text('8,820'), findsOneWidget);
-    expect(find.text('₹49'), findsOneWidget);
-    expect(find.text('₹99'), findsOneWidget);
-    expect(find.text('₹199'), findsOneWidget);
-    expect(find.text('₹100'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(DiamondPriceText),
+        matching: find.text('49'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DiamondPriceText),
+        matching: find.text('99'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DiamondPriceText),
+        matching: find.text('199'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DiamondPriceText),
+        matching: find.text('100'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Diamonds'), findsNothing);
     // Discount pack: badge and struck-through old price.
     expect(find.text('60% Off'), findsOneWidget);
-    final old = tester.widget<Text>(find.text('₹250'));
+    final old = tester.widget<Text>(
+      find.descendant(
+        of: find.byType(DiamondPriceText),
+        matching: find.text('250'),
+      ),
+    );
     expect(old.style?.decoration, TextDecoration.lineThrough);
     // Best-value pack without a discount gets the "Best value" badge.
     expect(find.text('Best value'), findsOneWidget);

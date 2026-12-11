@@ -5,19 +5,24 @@ import 'package:video_player/video_player.dart';
 import '../../../core/analytics/analytics_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
+import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/shimmer.dart';
+import '../../../data/models/reel_model.dart';
+import '../../discover/view/favorite_toast.dart';
 import '../../home/bloc/home_bloc.dart';
-import '../data/reel_model.dart';
+import '../bloc/reels_bloc.dart';
 
 /// Reels tab index inside Home (second tab).
 const int _reelsTabIndex = 1;
 
-enum _ReelsStatus { loading, empty, failure, loaded }
+/// Load the next batch when this many reels (or fewer) are left.
+const int _loadMoreThreshold = 3;
 
-/// Instagram-style vertical, full-screen reels. Uses dummy data for now;
-/// swap [DummyReels.load] for the API later.
+/// Instagram-style vertical, full-screen reels from
+/// `GET /api/discover/reels`.
 class ReelsScreen extends StatefulWidget {
   const ReelsScreen({super.key});
 
@@ -26,16 +31,8 @@ class ReelsScreen extends StatefulWidget {
 }
 
 class _ReelsScreenState extends State<ReelsScreen> {
-  final PageController _pager = PageController();
-  _ReelsStatus _status = _ReelsStatus.loading;
-  List<ReelModel> _reels = const [];
+  PageController _pager = PageController();
   int _current = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
 
   @override
   void dispose() {
@@ -43,67 +40,44 @@ class _ReelsScreenState extends State<ReelsScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() => _status = _ReelsStatus.loading);
-    try {
-      final reels = await DummyReels.load();
-      if (!mounted) return;
-      setState(() {
-        _reels = reels;
-        _status = reels.isEmpty ? _ReelsStatus.empty : _ReelsStatus.loaded;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _status = _ReelsStatus.failure);
+  /// A fresh list starts at the first reel again.
+  void _resetPager() {
+    final old = _pager;
+    _pager = PageController();
+    _current = 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  void _onPageChanged(int i, ReelsState state) {
+    setState(() => _current = i);
+    AnalyticsService.instance.logEvent(AnalyticsEvents.reelViewed, {
+      'reel_index': i,
+    });
+    if (state.reels.length - i <= _loadMoreThreshold) {
+      context.read<ReelsBloc>().add(const ReelsLoadMore());
     }
   }
 
-  void _toggleFavorite(int i) {
-    final reel = _reels[i];
-    final next = reel.copyWith(isFavorited: !reel.isFavorited);
-    AnalyticsService.instance.logEvent(
-      next.isFavorited
-          ? AnalyticsEvents.favoriteAdded
-          : AnalyticsEvents.favoriteRemoved,
-      {'source': 'reels'},
-    );
-    setState(() => _reels = [..._reels]..[i] = next);
-    AppToast.show(
-      context,
-      message: next.isFavorited
-          ? 'Added to favourites'
-          : 'Removed from favourites',
-      icon: next.isFavorited
-          ? Icons.favorite_rounded
-          : Icons.favorite_border_rounded,
-    );
-  }
-
-  // TODO(api): hook these into the real chat / call flows once reels come
-  // from the API with real profile ids.
+  // TODO(api): hook these into the real chat / call flows.
   void _openChat(ReelModel reel) {
     AnalyticsService.instance.buttonTap('reel_chat');
-    _showChatToast(reel);
+    AppToast.show(
+      context,
+      message: 'Chat with ${reel.name} coming soon',
+      icon: Icons.chat_bubble_rounded,
+    );
   }
-
-  void _showChatToast(ReelModel reel) => AppToast.show(
-    context,
-    message: 'Chat with ${reel.userName} coming soon',
-    icon: Icons.chat_bubble_rounded,
-  );
 
   void _startVideoCall(ReelModel reel) {
     AnalyticsService.instance.logEvent(AnalyticsEvents.callRequested, {
       'source': 'reels',
     });
-    _showCallToast(reel);
+    AppToast.show(
+      context,
+      message: 'Video call with ${reel.name} coming soon',
+      icon: Icons.videocam_rounded,
+    );
   }
-
-  void _showCallToast(ReelModel reel) => AppToast.show(
-    context,
-    message: 'Video call with ${reel.userName} coming soon',
-    icon: Icons.videocam_rounded,
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -111,42 +85,77 @@ class _ReelsScreenState extends State<ReelsScreen> {
     final tabActive = context.select<HomeBloc, bool>(
       (b) => b.state.tabIndex == _reelsTabIndex,
     );
-    return ColoredBox(
-      color: Colors.black,
-      child: switch (_status) {
-        _ReelsStatus.loading => const _ReelsLoading(),
-        _ReelsStatus.empty => _ReelsMessage(
-          icon: Icons.movie_filter_rounded,
-          title: 'No reels yet',
-          subtitle: 'Fresh reels will show up here soon.',
-          onRetry: _load,
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<ReelsBloc, ReelsState>(
+          listenWhen: (a, b) =>
+              b.status == ReelsStatus.loading && a.status != b.status,
+          listener: (context, _) => setState(_resetPager),
         ),
-        _ReelsStatus.failure => _ReelsMessage(
-          icon: Icons.wifi_off_rounded,
-          title: 'Couldn\'t load reels',
-          subtitle: 'Check your connection and try again.',
-          onRetry: _load,
+        BlocListener<ReelsBloc, ReelsState>(
+          listenWhen: (a, b) => b.toast != null && b.toast?.id != a.toast?.id,
+          listener: (context, state) =>
+              showFavoriteToast(context, state.toast!),
         ),
-        _ReelsStatus.loaded => PageView.builder(
-          controller: _pager,
-          scrollDirection: Axis.vertical,
-          itemCount: _reels.length,
-          onPageChanged: (i) {
-            setState(() => _current = i);
-            AnalyticsService.instance.logEvent(AnalyticsEvents.reelViewed, {
-              'reel_index': i,
-            });
-          },
-          itemBuilder: (_, i) => _ReelPage(
-            key: ValueKey(_reels[i].id),
-            reel: _reels[i],
-            isActive: tabActive && i == _current,
-            onFavorite: () => _toggleFavorite(i),
-            onChat: () => _openChat(_reels[i]),
-            onVideoCall: () => _startVideoCall(_reels[i]),
+      ],
+      // Animations (shimmer, spinners) stop while another tab is showing.
+      child: TickerMode(
+        enabled: tabActive,
+        child: ColoredBox(
+          color: Colors.black,
+          child: BlocBuilder<ReelsBloc, ReelsState>(
+            builder: (context, state) {
+              if (state.status == ReelsStatus.initial ||
+                  state.status == ReelsStatus.loading) {
+                return const _ReelsLoading();
+              }
+              if (state.status == ReelsStatus.failure) {
+                return _ReelsMessage(
+                  icon: Icons.wifi_off_rounded,
+                  title: 'Couldn\'t load reels',
+                  subtitle: state.errorMessage ?? AppStrings.somethingWentWrong,
+                  onRetry: () =>
+                      context.read<ReelsBloc>().add(const ReelsLoaded()),
+                );
+              }
+              if (state.isEmpty) {
+                return _ReelsMessage(
+                  icon: Icons.movie_filter_rounded,
+                  title: 'No reels yet',
+                  subtitle: 'Fresh reels will show up here soon.',
+                  onRetry: () =>
+                      context.read<ReelsBloc>().add(const ReelsRefreshed()),
+                );
+              }
+              return PageView.builder(
+                controller: _pager,
+                scrollDirection: Axis.vertical,
+                // Builds the next / previous reel ahead of time, paused, so a
+                // swipe starts on an already loaded video.
+                allowImplicitScrolling: true,
+                itemCount: state.reels.length,
+                onPageChanged: (i) => _onPageChanged(i, state),
+                itemBuilder: (_, i) {
+                  final reel = state.reels[i];
+                  return _ReelPage(
+                    key: ValueKey(reel.key),
+                    reel: reel,
+                    isActive: tabActive && i == _current,
+                    favoritePending: state.favoritePending.contains(
+                      reel.partnerId,
+                    ),
+                    onFavorite: () => context.read<ReelsBloc>().add(
+                      ReelFavoriteToggled(reel.partnerId),
+                    ),
+                    onChat: () => _openChat(reel),
+                    onVideoCall: () => _startVideoCall(reel),
+                  );
+                },
+              );
+            },
           ),
         ),
-      },
+      ),
     );
   }
 }
@@ -156,6 +165,7 @@ class _ReelPage extends StatefulWidget {
     super.key,
     required this.reel,
     required this.isActive,
+    required this.favoritePending,
     required this.onFavorite,
     required this.onChat,
     required this.onVideoCall,
@@ -163,6 +173,7 @@ class _ReelPage extends StatefulWidget {
 
   final ReelModel reel;
   final bool isActive;
+  final bool favoritePending;
   final VoidCallback onFavorite;
   final VoidCallback onChat;
   final VoidCallback onVideoCall;
@@ -184,6 +195,8 @@ class _ReelPageState extends State<_ReelPage> {
   }
 
   Future<void> _init() async {
+    _failed = false;
+    _ready = false;
     final c = VideoPlayerController.networkUrl(
       Uri.parse(widget.reel.videoUrl),
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
@@ -193,11 +206,37 @@ class _ReelPageState extends State<_ReelPage> {
       await c.initialize();
       await c.setLooping(true);
       if (!mounted) return;
+      c.addListener(_onVideoChanged);
       setState(() => _ready = true);
       _syncPlayback();
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Reel video failed (${widget.reel.reelUrl}): $e');
       if (mounted) setState(() => _failed = true);
     }
+  }
+
+  bool _buffering = false;
+
+  /// Buffering spinner, and playback errors that happen after start.
+  void _onVideoChanged() {
+    final v = _video?.value;
+    if (v == null || !mounted) return;
+    if (v.hasError && !_failed) {
+      debugPrint('Reel playback error: ${v.errorDescription}');
+      setState(() => _failed = true);
+      return;
+    }
+    final buffering = v.isBuffering && widget.isActive;
+    if (buffering != _buffering) setState(() => _buffering = buffering);
+  }
+
+  /// Tap on a failed reel: load it again.
+  Future<void> _retry() async {
+    _video?.removeListener(_onVideoChanged);
+    await _video?.dispose();
+    _video = null;
+    if (mounted) setState(() {});
+    await _init();
   }
 
   void _syncPlayback() {
@@ -222,11 +261,16 @@ class _ReelPageState extends State<_ReelPage> {
 
   @override
   void dispose() {
+    _video?.removeListener(_onVideoChanged);
     _video?.dispose();
     super.dispose();
   }
 
   void _togglePlay() {
+    if (_failed) {
+      _retry();
+      return;
+    }
     setState(() => _pausedByUser = !_pausedByUser);
     _syncPlayback();
   }
@@ -255,13 +299,7 @@ class _ReelPageState extends State<_ReelPage> {
               ),
             )
           else if (_failed)
-            const Center(
-              child: Icon(
-                Icons.broken_image_rounded,
-                color: Colors.white54,
-                size: 48,
-              ),
-            )
+            const _ReelError()
           else
             const Center(
               child: CircularProgressIndicator(
@@ -289,6 +327,13 @@ class _ReelPageState extends State<_ReelPage> {
               ),
             ),
           ),
+          if (_ready && _buffering && !_pausedByUser)
+            const Center(
+              child: CircularProgressIndicator(
+                color: Colors.white,
+                strokeWidth: 2.5,
+              ),
+            ),
           if (_pausedByUser)
             const Center(
               child: Icon(
@@ -326,6 +371,7 @@ class _ReelPageState extends State<_ReelPage> {
                       const SizedBox(width: AppDimensions.md),
                       _ActionColumn(
                         reel: reel,
+                        favoritePending: widget.favoritePending,
                         onFavorite: widget.onFavorite,
                         onChat: widget.onChat,
                         onVideoCall: widget.onVideoCall,
@@ -351,76 +397,39 @@ class _UserInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final avatar = reel.avatarFullUrl;
+    return Row(
       children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(2),
-              decoration: const BoxDecoration(
-                gradient: AppColors.buttonGradient,
-                shape: BoxShape.circle,
-              ),
-              child: CircleAvatar(
-                radius: 22,
-                backgroundColor: AppColors.pinkTint,
-                backgroundImage: NetworkImage(reel.avatarUrl),
-              ),
-            ),
-            const SizedBox(width: AppDimensions.md),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${reel.userName}, ${reel.userAge}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.bodyBold.copyWith(
-                      fontSize: 17,
-                      color: Colors.white,
-                      shadows: _shadow,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: reel.isOnline
-                              ? AppColors.online
-                              : AppColors.offline,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        reel.isOnline ? 'Online' : 'Offline',
-                        style: AppTypography.caption.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          shadows: _shadow,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+        Container(
+          padding: const EdgeInsets.all(2),
+          decoration: const BoxDecoration(
+            gradient: AppColors.buttonGradient,
+            shape: BoxShape.circle,
+          ),
+          child: ClipOval(
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: ColoredBox(
+                color: AppColors.pinkTint,
+                child: avatar == null
+                    ? const Icon(Icons.person_rounded, color: AppColors.pink)
+                    : NetworkImageFallback(url: avatar),
               ),
             ),
-          ],
+          ),
         ),
-        const SizedBox(height: AppDimensions.md),
-        Text(
-          reel.caption,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.body.copyWith(
-            color: Colors.white,
-            shadows: _shadow,
+        const SizedBox(width: AppDimensions.md),
+        Flexible(
+          child: Text(
+            reel.age > 0 ? '${reel.name}, ${reel.age}' : reel.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.bodyBold.copyWith(
+              fontSize: 17,
+              color: Colors.white,
+              shadows: _shadow,
+            ),
           ),
         ),
       ],
@@ -431,12 +440,14 @@ class _UserInfo extends StatelessWidget {
 class _ActionColumn extends StatelessWidget {
   const _ActionColumn({
     required this.reel,
+    required this.favoritePending,
     required this.onFavorite,
     required this.onChat,
     required this.onVideoCall,
   });
 
   final ReelModel reel;
+  final bool favoritePending;
   final VoidCallback onFavorite;
   final VoidCallback onChat;
   final VoidCallback onVideoCall;
@@ -447,30 +458,54 @@ class _ActionColumn extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _ActionButton(
-          key: ValueKey('reel-favorite-${reel.id}'),
+          key: ValueKey('reel-favorite-${reel.key}'),
           icon: reel.isFavorited
               ? Icons.favorite_rounded
               : Icons.favorite_border_rounded,
           iconColor: reel.isFavorited ? AppColors.pink : Colors.white,
           label: 'Favourite',
-          onTap: onFavorite,
+          busy: favoritePending,
+          // A request is already running for this partner: ignore taps.
+          onTap: favoritePending ? () {} : onFavorite,
         ),
         const SizedBox(height: AppDimensions.lg),
         _ActionButton(
-          key: ValueKey('reel-chat-${reel.id}'),
+          key: ValueKey('reel-chat-${reel.key}'),
           icon: Icons.chat_bubble_rounded,
           label: 'Chat',
           onTap: onChat,
         ),
         const SizedBox(height: AppDimensions.lg),
         _ActionButton(
-          key: ValueKey('reel-call-${reel.id}'),
+          key: ValueKey('reel-call-${reel.key}'),
           icon: Icons.videocam_rounded,
           label: 'Call',
           highlighted: true,
           onTap: onVideoCall,
         ),
       ],
+    );
+  }
+}
+
+/// Shown over a reel whose video failed to load / play: tap to retry.
+class _ReelError extends StatelessWidget {
+  const _ReelError();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.refresh_rounded, color: Colors.white70, size: 48),
+          const SizedBox(height: AppDimensions.sm),
+          Text(
+            'Couldn\'t play this reel. Tap to retry',
+            style: AppTypography.body.copyWith(color: Colors.white70),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -483,8 +518,10 @@ class _ActionButton extends StatelessWidget {
     required this.onTap,
     this.iconColor = Colors.white,
     this.highlighted = false,
+    this.busy = false,
   });
 
+  final bool busy;
   final IconData icon;
   final String label;
   final VoidCallback onTap;
@@ -518,7 +555,15 @@ class _ActionButton extends StatelessWidget {
                 ),
               ],
             ),
-            child: Icon(icon, size: 26, color: iconColor),
+            child: busy
+                ? const Padding(
+                    padding: EdgeInsets.all(15),
+                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2.5,
+                    ),
+                  )
+                : Icon(icon, size: 26, color: iconColor),
           ),
           const SizedBox(height: 4),
           Text(

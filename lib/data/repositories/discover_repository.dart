@@ -8,6 +8,7 @@ import '../models/discover_response.dart';
 import '../models/favorites_response.dart';
 import '../models/partner_details_response.dart';
 import '../models/partner_videos_response.dart';
+import '../models/reel_model.dart';
 
 /// Outcome sent to the call-log API (`status`).
 enum CallLogStatus { answer, reject }
@@ -51,6 +52,17 @@ class DiscoverRepository {
       queryParameters: {'limit': limit, 'isVip': ?isVip, 'page': ?page},
     );
     return DiscoverResponse.fromJson(response.data);
+  }
+
+  /// `GET /api/discover/reels?limit=`: the next batch of reels. The
+  /// response has no page or cursor: the server decides what each call
+  /// returns. Throws `ApiException` on failure.
+  Future<ReelsResponse> getReels({int limit = 10}) async {
+    final response = await _api.get(
+      ApiEndpoints.reels,
+      queryParameters: {'limit': limit},
+    );
+    return ReelsResponse.fromJson(response.data, limit: limit);
   }
 
   /// `GET /api/discover/{partnerId}`: one partner's full profile.

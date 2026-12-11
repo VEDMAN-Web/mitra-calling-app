@@ -29,6 +29,9 @@ class ApiEndpoints {
   static const String myProfile = '/api/users/me';
   static const String discover = '/api/discover';
   static const String favorites = '/api/discover/favorites';
+
+  /// GET `?limit=`: the Reels feed (`{reels: [...]}`), Bearer token.
+  static const String reels = '/api/discover/reels';
   static const String chats = '/api/chats';
 
   /// POST `{partnerId, message, chatRole}`: adds a message to the chat with

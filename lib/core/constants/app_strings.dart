@@ -22,8 +22,8 @@ class AppStrings {
   static String _t(String en, String hi) => isHindi ? hi : en;
 
   // Brand names stay as written in every language.
-  static const String appName = 'Crush Calls';
-  static const String loginAppName = 'CRUSH CALLS';
+  static const String appName = 'Dream Meet';
+  static const String loginAppName = 'DREAM MEET';
 
   static String get quickLogin => _t('Quick Login', 'त्वरित लॉगिन');
   static String get termsCheckbox =>
@@ -52,7 +52,7 @@ class AppStrings {
   static String get callAccept => _t('Accept', 'स्वीकार करें');
   static String get callDecline => _t('Decline', 'अस्वीकार करें');
   static String get videoCallLabel =>
-      _t('Crush Calls video call', 'Crush Calls वीडियो कॉल');
+      _t('Dream Meet video call', 'Dream Meet वीडियो कॉल');
   static String get videoCallConnecting =>
       _t('Connecting…', 'कनेक्ट हो रहा है…');
   static String get videoCallVideoUnavailable => _t(
@@ -387,8 +387,8 @@ class AppStrings {
       _t("Couldn't load this profile", 'यह प्रोफ़ाइल लोड नहीं हो सकी');
   static String get viewFavorites => _t('View all', 'सभी देखें');
   static String get profileFootnote => _t(
-    'Crush Calls © UI concept • Interactions are simulations',
-    'Crush Calls © UI कॉन्सेप्ट • इंटरैक्शन केवल सिमुलेशन हैं',
+    'Dream Meet © UI concept • Interactions are simulations',
+    'Dream Meet © UI कॉन्सेप्ट • इंटरैक्शन केवल सिमुलेशन हैं',
   );
 
   // Report & Block a partner (profile details header menu, and after a

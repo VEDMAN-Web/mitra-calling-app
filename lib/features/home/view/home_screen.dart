@@ -29,6 +29,7 @@ import '../../discover/view/discover_screen.dart';
 import '../../message_notification/bloc/message_notification_bloc.dart';
 import '../../message_notification/view/message_notification_banner.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
+import '../../reels/bloc/reels_bloc.dart';
 import '../../reels/view/reels_screen.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../video_call/view/diamonds_ran_out_dialog.dart';
@@ -58,6 +59,11 @@ class HomeScreen extends StatelessWidget {
             statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
             reconnected: ctx.read<DiscoverRepository>().reconnected,
           )..add(const DiscoverLoaded()),
+        ),
+        // Reels tab: loaded the first time the tab is opened.
+        BlocProvider(
+          create: (ctx) =>
+              ReelsBloc(repository: ctx.read<DiscoverRepository>()),
         ),
         BlocProvider(
           create: (ctx) =>
@@ -412,6 +418,36 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listenWhen: (a, b) => a.tabIndex != b.tabIndex && b.tabIndex == 2,
           listener: (context, _) =>
               context.read<ChatsBloc>().add(const ChatsRefreshed()),
+        ),
+        // Reels tab opened: load the feed (ignored once it is loaded).
+        BlocListener<HomeBloc, HomeState>(
+          listenWhen: (a, b) => a.tabIndex != b.tabIndex && b.tabIndex == 1,
+          listener: (context, _) =>
+              context.read<ReelsBloc>().add(const ReelsLoaded()),
+        ),
+        // Favorites stay in step between Discover and Reels.
+        BlocListener<DiscoverBloc, DiscoverState>(
+          listener: (context, state) {
+            final reels = context.read<ReelsBloc>();
+            for (final p in state.profiles) {
+              reels.add(ReelFavoriteSynced(p.id, p.isFavorited));
+            }
+          },
+          listenWhen: (a, b) => a.profiles != b.profiles,
+        ),
+        BlocListener<ReelsBloc, ReelsState>(
+          listenWhen: (a, b) => a.reels != b.reels,
+          listener: (context, state) {
+            final discover = context.read<DiscoverBloc>();
+            for (final r in state.reels) {
+              final known = discover.state.profiles.where(
+                (p) => p.id == r.partnerId && p.isFavorited != r.isFavorited,
+              );
+              if (known.isNotEmpty) {
+                discover.add(FavoriteSynced(r.partnerId, r.isFavorited));
+              }
+            }
+          },
         ),
         // Message notifications pause while a call is on.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(

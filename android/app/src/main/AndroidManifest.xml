@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
     <application
-        android:label="Crush Call: Real Video Calls"
+        android:label="Dream Meet : Real video call"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
