@@ -72,6 +72,7 @@ class _ChatHeader extends StatelessWidget {
       child: Row(
         children: [
           PressableScale(
+            analyticsName: 'chat_back',
             onTap: () => Navigator.of(context).maybePop(),
             child: const SizedBox(
               width: 36,
@@ -501,6 +502,7 @@ class _ComposerState extends State<_Composer> {
             selector: (state) => state.isSendingImage,
             builder: (context, uploading) => PressableScale(
               key: const Key('attach-image'),
+              analyticsName: 'chat_attach_image',
               onTap: uploading ? null : _attach,
               scale: 0.9,
               child: SizedBox(
@@ -552,6 +554,7 @@ class _ComposerState extends State<_Composer> {
           ),
           const SizedBox(width: 12),
           PressableScale(
+            analyticsName: 'chat_send',
             onTap: _send,
             scale: 0.9,
             child: Container(

@@ -263,6 +263,7 @@ class _OnlineCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = isOnline ? AppColors.success : AppColors.textSecondary;
     return PressableScale(
+      analyticsName: 'online_toggle',
       onTap: isToggling ? null : () => onToggle(!isOnline),
       scale: 0.99,
       child: AnimatedContainer(
@@ -471,6 +472,7 @@ class _Body extends StatelessWidget {
           _UsersPreviewSection(onSeeAll: onOpenUsers),
           const SizedBox(height: 15),
           PressableScale(
+            analyticsName: 'payout_banner',
             onTap: openPayout,
             scale: 0.99,
             child: _PayoutBanner(
@@ -778,6 +780,7 @@ class _UsersPreviewSection extends StatelessWidget {
                 const Spacer(),
                 if (users.isNotEmpty)
                   PressableScale(
+                    analyticsName: 'see_all',
                     onTap: onSeeAll,
                     child: Container(
                       padding: const EdgeInsets.symmetric(

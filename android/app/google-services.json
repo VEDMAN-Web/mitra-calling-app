@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "330962520390",
+    "project_id": "crush-call-real-video-partner",
+    "storage_bucket": "crush-call-real-video-partner.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:330962520390:android:1cc1477a85e34acc7cbd47",
+        "android_client_info": {
+          "package_name": "com.example.mitra_partner_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAxt7-VMh1vUiuzSuzYh1jRxMucVKcXFUc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

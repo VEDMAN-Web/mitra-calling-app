@@ -39,6 +39,7 @@ class PartnerAppBar extends StatelessWidget {
               width: 44,
               child: showBack
                   ? PressableScale(
+                      analyticsName: 'back',
                       onTap: onBack ?? () => Navigator.of(context).maybePop(),
                       child: SizedBox(
                         height: 44,

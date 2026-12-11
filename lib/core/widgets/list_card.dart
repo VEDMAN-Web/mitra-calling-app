@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../analytics/analytics_service.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_dimensions.dart';
 import '../constants/app_typography.dart';
@@ -63,8 +64,12 @@ class ListCardRow extends StatelessWidget {
     ),
     this.crossAxisAlignment = CrossAxisAlignment.center,
     this.titleStyle,
+    this.analyticsName,
   });
 
+  /// Fixed name logged as a `button_click`; leave null for rows whose title
+  /// is user data (names, messages).
+  final String? analyticsName;
   final Widget leading;
   final String title;
   final String? subtitle;
@@ -106,7 +111,14 @@ class ListCardRow extends StatelessWidget {
     if (onTap == null) return row;
     return Material(
       color: Colors.transparent,
-      child: InkWell(onTap: onTap, child: row),
+      child: InkWell(
+        onTap: () {
+          final name = analyticsName;
+          if (name != null) AnalyticsService.instance.logButtonClick(name);
+          onTap!();
+        },
+        child: row,
+      ),
     );
   }
 }

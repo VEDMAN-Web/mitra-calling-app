@@ -116,9 +116,11 @@ class UserCallTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 PressableScale(
+                  analyticsName: 'call_user',
                   onTap: () async {
                     final unanswered = await Navigator.of(context).push<bool>(
                       MaterialPageRoute<bool>(
+                        settings: const RouteSettings(name: 'outgoing_call'),
                         builder: (_) => OutgoingCallScreen(user: user),
                       ),
                     );

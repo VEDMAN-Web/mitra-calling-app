@@ -26,6 +26,7 @@ class OutlinePillButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return PressableScale(
       onTap: onPressed,
+      analyticsName: label,
       child: Container(
         height: height,
         alignment: Alignment.center,
@@ -59,6 +60,7 @@ class OutlineAccentButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return PressableScale(
       onTap: onPressed,
+      analyticsName: label,
       child: Container(
         height: height,
         alignment: Alignment.center,

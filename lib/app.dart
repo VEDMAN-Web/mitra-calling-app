@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'core/analytics/analytics_route_observer.dart';
 import 'core/config/app_dependencies.dart';
 import 'core/config/splash_duration.dart';
 import 'core/constants/app_strings.dart';
@@ -93,6 +94,7 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
             theme: AppTheme.light,
             initialRoute: AppRoutes.splash,
             onGenerateRoute: AppRouter.onGenerateRoute,
+            navigatorObservers: [AnalyticsRouteObserver()],
           ),
         ),
       ),

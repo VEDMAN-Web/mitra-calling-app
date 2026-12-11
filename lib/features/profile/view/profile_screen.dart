@@ -29,6 +29,7 @@ class ProfileScreen extends StatelessWidget {
     final bloc = context.read<ProfileBloc>();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'profile_settings'),
         builder: (_) => BlocProvider.value(
           value: bloc,
           child: ProfileSettingsScreen(onOpenAvailability: onOpenAvailability),
@@ -168,6 +169,7 @@ class _ContentState extends State<_Content> {
   void _open(ProfileMedia media) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'profile_media_detail'),
         builder: (_) => ProfileMediaDetailScreen(
           media: media,
           name: widget.profile.displayName,

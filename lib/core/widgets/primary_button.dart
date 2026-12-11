@@ -41,6 +41,7 @@ class PrimaryButton extends StatelessWidget {
     final enabled = onPressed != null && !isLoading;
     return PressableScale(
       onTap: enabled ? onPressed : null,
+      analyticsName: label,
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 200),
         opacity: onPressed == null ? 0.55 : 1,
