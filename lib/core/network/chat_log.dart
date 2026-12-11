@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+import '../crash/crash_reporter.dart';
+import 'api_exception.dart';
+
 /// Debug-only chat logs with fixed prefixes. Tokens are never logged.
 class ChatLog {
   ChatLog._();
@@ -22,6 +25,10 @@ class ChatLog {
 
   /// The real failure behind a user-facing message: exception and stack.
   static void failure(String where, Object e, [StackTrace? stack]) {
+    // Unexpected failures (not plain API / network errors) go to Crashlytics.
+    if (e is! ApiException) {
+      CrashReporter.recordError(e, stack, reason: 'chat: $where');
+    }
     if (!kDebugMode) return;
     debugPrint('[$error] $where: ${e.runtimeType}: $e');
     if (e is Error && stack == null) stack = e.stackTrace;

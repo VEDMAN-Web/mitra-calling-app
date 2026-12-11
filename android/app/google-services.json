@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "130351445114",
+    "project_id": "crush-call-real-video",
+    "storage_bucket": "crush-call-real-video.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:130351445114:android:70c6462480e8db5e1b77c3",
+        "android_client_info": {
+          "package_name": "com.crushcall.realvideo.com"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCsaLDklOiniQ-o5DezoWTAsJC5kRegp2k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,3 +1,4 @@
+import 'core/analytics/analytics_route_observer.dart';
 import 'core/payments/payment_checkout.dart';
 
 import 'package:flutter/material.dart';
@@ -200,6 +201,7 @@ class _AppBody extends StatelessWidget {
             // language at once, with no process restart.
             key: ValueKey(localeState.language),
             navigatorKey: appNavigatorKey,
+            navigatorObservers: [AnalyticsRouteObserver()],
             title: 'Crush Call: Real Video Calls',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,

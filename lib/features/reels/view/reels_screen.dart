@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../core/analytics/analytics_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_typography.dart';
@@ -60,6 +61,12 @@ class _ReelsScreenState extends State<ReelsScreen> {
   void _toggleFavorite(int i) {
     final reel = _reels[i];
     final next = reel.copyWith(isFavorited: !reel.isFavorited);
+    AnalyticsService.instance.logEvent(
+      next.isFavorited
+          ? AnalyticsEvents.favoriteAdded
+          : AnalyticsEvents.favoriteRemoved,
+      {'source': 'reels'},
+    );
     setState(() => _reels = [..._reels]..[i] = next);
     AppToast.show(
       context,
@@ -74,13 +81,25 @@ class _ReelsScreenState extends State<ReelsScreen> {
 
   // TODO(api): hook these into the real chat / call flows once reels come
   // from the API with real profile ids.
-  void _openChat(ReelModel reel) => AppToast.show(
+  void _openChat(ReelModel reel) {
+    AnalyticsService.instance.buttonTap('reel_chat');
+    _showChatToast(reel);
+  }
+
+  void _showChatToast(ReelModel reel) => AppToast.show(
     context,
     message: 'Chat with ${reel.userName} coming soon',
     icon: Icons.chat_bubble_rounded,
   );
 
-  void _startVideoCall(ReelModel reel) => AppToast.show(
+  void _startVideoCall(ReelModel reel) {
+    AnalyticsService.instance.logEvent(AnalyticsEvents.callRequested, {
+      'source': 'reels',
+    });
+    _showCallToast(reel);
+  }
+
+  void _showCallToast(ReelModel reel) => AppToast.show(
     context,
     message: 'Video call with ${reel.userName} coming soon',
     icon: Icons.videocam_rounded,
@@ -112,7 +131,12 @@ class _ReelsScreenState extends State<ReelsScreen> {
           controller: _pager,
           scrollDirection: Axis.vertical,
           itemCount: _reels.length,
-          onPageChanged: (i) => setState(() => _current = i),
+          onPageChanged: (i) {
+            setState(() => _current = i);
+            AnalyticsService.instance.logEvent(AnalyticsEvents.reelViewed, {
+              'reel_index': i,
+            });
+          },
           itemBuilder: (_, i) => _ReelPage(
             key: ValueKey(_reels[i].id),
             reel: _reels[i],

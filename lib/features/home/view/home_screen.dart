@@ -4,10 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/analytics/analytics_service.dart';
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/network/chat_socket_service.dart';
+import '../../../core/network/token_manager.dart';
 import '../../../core/notifications/message_notification_service.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
@@ -261,6 +263,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         discover.add(DiscoverPartnerBlocked(partnerId));
         discover.add(const DiscoverRefreshed(keepLoaded: true));
       },
+    );
+    // Analytics: internal user id + guest / registered, never e-mail or phone.
+    final tokens = context.read<TokenManager>();
+    AnalyticsService.instance.setUser(
+      userId: tokens.userId,
+      isGuest: tokens.isGuest,
     );
     // Real-time chat for as long as the user is logged in (Home is open).
     _chatSocket = context.read<ChatSocketService>()..connect();
