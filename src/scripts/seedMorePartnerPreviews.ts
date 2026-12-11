@@ -51,7 +51,7 @@ async function main() {
     }
 
     console.log(`Uploading ${videoFile} -> ${partner.name} (${partnerId}) ...`);
-    const previewUrl = await uploadVideoToCloudinary(videoPath, videoFile, String(partner._id));
+    const previewUrl = await uploadVideoToCloudinary(videoPath, videoFile, "partnerPreviewClips");
     partner.previewUrl = previewUrl;
     await partner.save();
     console.log(`  done: ${previewUrl}`);

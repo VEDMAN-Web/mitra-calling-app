@@ -85,3 +85,19 @@ export function isValidCheckoutSignature(orderId: string, paymentId: string, sig
   const b = Buffer.from(signature || "");
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+export function webhookConfigured(): boolean {
+  return Boolean(process.env.RAZORPAY_WEBHOOK_SECRET);
+}
+
+// Webhook signature: HMAC-SHA256 of the raw request body with the webhook secret
+// (set separately from the key secret, in the Razorpay dashboard's webhook settings).
+export function isValidWebhookSignature(rawBody: Buffer, signature: string): boolean {
+  const expected = crypto
+    .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET || "")
+    .update(rawBody)
+    .digest("hex");
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signature || "");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}

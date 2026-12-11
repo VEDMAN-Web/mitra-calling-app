@@ -46,14 +46,17 @@ export async function deleteFromCloudinary(url?: string): Promise<void> {
   await cloudinary.uploader.destroy(parsed.publicId, { resource_type: parsed.resourceType });
 }
 
+export type PartnerVideoFolder = "partnerPreviewClips" | "partnerReels";
+
+// Mirrors the local uploads/<folder>/<filename> layout: flat per-type folder, no per-partner nesting.
 export async function uploadVideoToCloudinary(
   localFilePath: string,
-  fileName: string,
-  partnerId: string
+  filename: string,
+  folder: PartnerVideoFolder
 ): Promise<string> {
   requireEnv("CLOUDINARY_CLOUD_NAME");
   const result = await cloudinary.uploader.upload(localFilePath, {
-    public_id: `partners/${partnerId}/${Date.now()}-${fileName.replace(/\.[^.]+$/, "")}`,
+    public_id: `${folder}/${filename.replace(/\.[^.]+$/, "")}`,
     resource_type: "video",
     overwrite: true,
   });

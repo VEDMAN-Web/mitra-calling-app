@@ -217,7 +217,7 @@ router.get("/favorites", asyncHandler(listFavorites));
  * /discover/reels:
  *   get:
  *     summary: Get a scrollable feed of partner reels (Instagram/TikTok-style)
- *     description: Returns a shuffled batch of short videos pulled across many approved partners, one video per partner, for a vertical swipe-through feed. Each partner contributes their next video this user hasn't watched yet; partners with nothing unwatched left are skipped, so fewer than `limit` items may come back. Call POST /discover/{partnerId}/videos/watched with the returned videoUrl once a reel finishes playing so it won't repeat.
+ *     description: Returns a shuffled batch of short reels pulled across many approved partners, one reel per partner, for a vertical swipe-through feed. Each partner contributes their next reel this user hasn't watched yet; partners with nothing unwatched left are skipped, so fewer than `limit` items may come back. Call POST /discover/{partnerId}/videos/watched with the returned reelUrl once a reel finishes playing so it won't repeat.
  *     tags: [Discover]
  *     parameters:
  *       - in: query
@@ -242,8 +242,8 @@ router.get("/favorites", asyncHandler(listFavorites));
  *                       name: { type: string }
  *                       age: { type: number }
  *                       avatarUrl: { type: string }
- *                       videoUrl: { type: string, description: "Pass this to POST /discover/{partnerId}/videos/watched" }
- *                       videoIndex: { type: integer, description: "Index of this url within the partner's videos array" }
+ *                       reelUrl: { type: string, description: "Pass this to POST /discover/{partnerId}/videos/watched" }
+ *                       reelIndex: { type: integer, description: "Index of this url within the partner's reels array" }
  *                       isFavorited: { type: boolean }
  */
 router.get("/reels", asyncHandler(listReelsFeed));

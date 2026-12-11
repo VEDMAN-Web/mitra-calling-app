@@ -56,13 +56,7 @@ const partnerSchema = new Schema<IPartner>(
       },
     },
     previewUrl: { type: String },
-    videos: {
-      type: [String],
-      validate: {
-        validator: (arr: string[]) => arr.length <= 3,
-        message: "videos can have at most 3 videos",
-      },
-    },
+    videos: { type: [String] },
     reels: { type: [String] },
     isOnline: { type: Boolean, required: true, default: false },
     isReal: { type: Boolean, required: true, default: false },

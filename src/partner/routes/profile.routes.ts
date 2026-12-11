@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets, uploadPartnerReel } from "../../config/upload";
-import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideos, uploadAsset, deleteAsset, uploadReel, submitVerification } from "../controllers/profile.controller";
+import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideos, uploadAsset, deleteAsset, uploadReel, deleteReel, submitVerification } from "../controllers/profile.controller";
 
 const router = Router();
 router.use(requirePartnerAuth);
@@ -199,6 +199,28 @@ router.delete("/me/assets/:index", asyncHandler(deleteAsset));
  *         description: reel file is required, is not a video, or exceeds 50MB
  */
 router.post("/me/reels", uploadPartnerReel.single("reel"), asyncHandler(uploadReel));
+
+/**
+ * @openapi
+ * /partners/me/reels/{index}:
+ *   delete:
+ *     summary: Delete one reel
+ *     description: Removes the reel at the given position (0-based, in upload order) and deletes it from Cloudinary.
+ *     tags: [Partner Profile]
+ *     parameters:
+ *       - in: path
+ *         name: index
+ *         required: true
+ *         schema: { type: integer, minimum: 0 }
+ *     responses:
+ *       200:
+ *         description: Reel deleted
+ *       400:
+ *         description: Invalid reel index
+ *       404:
+ *         description: Partner not found
+ */
+router.delete("/me/reels/:index", asyncHandler(deleteReel));
 
 /**
  * @openapi

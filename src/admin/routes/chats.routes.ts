@@ -11,7 +11,7 @@ router.use(requireAdmin);
  * /admin/chats:
  *   get:
  *     summary: List chat conversations
- *     description: Lists user-partner chat conversations with pagination, optionally filtered to one user or one partner, for the admin panel's chat history screen.
+ *     description: Lists user-partner chat conversations with pagination, optionally filtered to one user or one partner or searched by user/partner name, for the admin panel's chat history screen.
  *     tags: [Admin Chats]
  *     parameters:
  *       - in: query
@@ -30,6 +30,10 @@ router.use(requireAdmin);
  *         name: partnerId
  *         schema: { type: string }
  *         description: MongoDB ObjectId of a partner; restricts results to conversations with this partner.
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *         description: Case-insensitive text matched against the user's name or the partner's name; returns conversations involving a matching user or a matching partner.
  *     responses:
  *       200:
  *         description: Paginated list of conversations, each with the user and partner involved and the last message

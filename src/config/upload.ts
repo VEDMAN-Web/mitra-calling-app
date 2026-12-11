@@ -87,6 +87,19 @@ export const uploadPartnerReel = multer({
   },
 });
 
+export const uploadPartnersCsv = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const isCsv = file.mimetype === "text/csv" || file.mimetype === "application/vnd.ms-excel" || /\.csv$/i.test(file.originalname);
+    if (!isCsv) {
+      cb(new HttpError(400, "file must be a CSV file"));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
 const VIDEO_FIELDS = new Set(["previewVideo", "videos"]);
 
 export const uploadPartnerMedia = multer({

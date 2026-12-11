@@ -64,8 +64,9 @@ export async function createRazorpayOrder(req: Request, res: Response) {
 }
 
 // Credits the order's diamonds exactly once. Safe to call again for the same order:
-// the second call finds it already "paid" and changes nothing.
-async function creditPaidOrder(order: IPaymentOrder, paymentId: string) {
+// the second call finds it already "paid" and changes nothing. Shared with the
+// Razorpay webhook handler, which is the reliable path when the app never calls /verify.
+export async function creditPaidOrder(order: IPaymentOrder, paymentId: string) {
   const claimed = await PaymentOrder.findOneAndUpdate(
     { _id: order._id, status: "created" },
     { $set: { status: "paid", providerPaymentId: paymentId, paidAt: new Date() } },

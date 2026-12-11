@@ -12,7 +12,7 @@ type PopulatedParty = { _id: Types.ObjectId; name?: string; phone?: string; avat
 export async function listChatConversations(req: Request, res: Response) {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Number(req.query.limit) || 20);
-  const { userId, partnerId } = req.query as Record<string, string | undefined>;
+  const { userId, partnerId, search } = req.query as Record<string, string | undefined>;
 
   const filter: Record<string, unknown> = {};
   if (userId) {
@@ -22,6 +22,18 @@ export async function listChatConversations(req: Request, res: Response) {
   if (partnerId) {
     if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Invalid partnerId");
     filter.partnerId = partnerId;
+  }
+
+  if (search?.trim()) {
+    const regex = new RegExp(search.trim(), "i");
+    const [matchedUsers, matchedPartners] = await Promise.all([
+      User.find({ name: regex }).select("_id"),
+      Partner.find({ name: regex }).select("_id"),
+    ]);
+    filter.$or = [
+      { userId: { $in: matchedUsers.map((u) => u._id) } },
+      { partnerId: { $in: matchedPartners.map((p) => p._id) } },
+    ];
   }
 
   const [conversations, total] = await Promise.all([

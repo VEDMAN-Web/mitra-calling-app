@@ -124,16 +124,23 @@ export async function updateUser(req: Request, res: Response) {
   res.json({ user });
 }
 
-export async function deleteUser(req: Request, res: Response) {
-  const id = String(req.params.id);
-  if (!Types.ObjectId.isValid(id)) throw new HttpError(400, "Invalid user id");
-
+// Shared with reports.controller.ts, which deletes the reported user's account as a report-resolution action.
+export async function deleteUserAccount(id: string) {
   const user = await User.findByIdAndDelete(id);
   if (!user) throw new HttpError(404, "User not found");
 
   if (user.imageUrl) {
     await deleteUserImage(user.imageUrl);
   }
+
+  return user;
+}
+
+export async function deleteUser(req: Request, res: Response) {
+  const id = String(req.params.id);
+  if (!Types.ObjectId.isValid(id)) throw new HttpError(400, "Invalid user id");
+
+  await deleteUserAccount(id);
 
   res.json({ success: true });
 }

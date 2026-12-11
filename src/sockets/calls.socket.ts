@@ -12,6 +12,7 @@ import { sendPushToPartner } from "../common/utils/onesignal";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
 import { generateAgoraToken, uidFromId } from "../common/utils/agora";
+import { toAbsoluteMediaUrl } from "../common/utils/cloudinary";
 import { room } from "./rooms";
 
 type Actor = { id: string; role: ActorRole };
@@ -133,7 +134,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         io.to(room("partner", String(partner._id))).emit("call:incoming", {
           callId: call._id,
           channel,
-          caller: { id: caller._id, name: caller.name, avatarUrl: caller.avatarUrl },
+          caller: { id: caller._id, name: caller.name, avatarUrl: toAbsoluteMediaUrl(caller.avatarUrl) },
         });
         console.log(`Calls: user ${caller._id} started call ${call._id} to partner ${partner._id}`);
         void sendPushToPartner(String(partner._id), {
@@ -175,7 +176,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         io.to(room("user", String(callee._id))).emit("call:incoming", {
           callId: call._id,
           channel,
-          caller: { id: partner._id, name: partner.name, avatarUrl: partner.avatarUrl },
+          caller: { id: partner._id, name: partner.name, avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl) },
         });
         console.log(`Calls: partner ${partner._id} started call ${call._id} to user ${callee._id}`);
         startRingTimer(io, channel, String(callee._id), String(partner._id));

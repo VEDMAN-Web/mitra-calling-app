@@ -1,8 +1,14 @@
 import { Router } from "express";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { createGuest, /* requestOtp, verifyOtp, */ requestEmailOtp, resendEmailOtp, verifyEmailOtp, logout } from "../controllers/auth.controller";
-import { adminLogin } from "../../admin/controllers/auth.controller";
-import { requireAuth } from "../../common/middleware/auth";
+import {
+  adminLogin,
+  changeAdminPassword,
+  requestAdminPasswordResetOtp,
+  verifyAdminPasswordResetOtp,
+  resetAdminPassword,
+} from "../../admin/controllers/auth.controller";
+import { requireAuth, requireAdmin } from "../../common/middleware/auth";
 
 const router = Router();
 
@@ -195,7 +201,7 @@ router.post("/logout", requireAuth, asyncHandler(logout));
  * /auth/admin/login:
  *   post:
  *     summary: Admin login
- *     description: Logs in with the admin credentials configured via ADMIN_EMAIL/ADMIN_PASSWORD env vars and returns a JWT with the admin role, used as a bearer token on /admin/* endpoints.
+ *     description: Logs in against the Admin collection (seeded on first run from the ADMIN_EMAIL/ADMIN_PASSWORD env vars) and returns a JWT with the admin role, used as a bearer token on /admin/* endpoints.
  *     tags: [Admin]
  *     security: []
  *     requestBody:
@@ -206,8 +212,8 @@ router.post("/logout", requireAuth, asyncHandler(logout));
  *             type: object
  *             required: [email, password]
  *             properties:
- *               email: { type: string, example: "admin@mitra.app", description: "Admin email, configured via the ADMIN_EMAIL env var" }
- *               password: { type: string, example: "changeme", description: "Admin password, configured via the ADMIN_PASSWORD env var" }
+ *               email: { type: string, example: "admin@mitra.app" }
+ *               password: { type: string, example: "changeme" }
  *     responses:
  *       200:
  *         description: Logged in
@@ -221,5 +227,115 @@ router.post("/logout", requireAuth, asyncHandler(logout));
  *         description: Invalid admin credentials
  */
 router.post("/admin/login", asyncHandler(adminLogin));
+
+/**
+ * @openapi
+ * /auth/admin/change-password:
+ *   post:
+ *     summary: Admin change password
+ *     description: Changes the logged-in admin's password. Requires the current password and an admin bearer token.
+ *     tags: [Admin]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [currentPassword, newPassword]
+ *             properties:
+ *               currentPassword: { type: string }
+ *               newPassword: { type: string, minLength: 6 }
+ *     responses:
+ *       200:
+ *         description: Password changed
+ *       401:
+ *         description: Current password is incorrect, or invalid/expired token
+ */
+router.post("/admin/change-password", requireAdmin, asyncHandler(changeAdminPassword));
+
+/**
+ * @openapi
+ * /auth/admin/forgot-password/request:
+ *   post:
+ *     summary: Admin forgot password - request OTP
+ *     description: Sends an email OTP to a registered admin's email to start the password reset flow.
+ *     tags: [Admin]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email: { type: string, example: "admin@mitra.app" }
+ *     responses:
+ *       200:
+ *         description: OTP sent
+ *       404:
+ *         description: No admin account found for this email
+ */
+router.post("/admin/forgot-password/request", asyncHandler(requestAdminPasswordResetOtp));
+
+/**
+ * @openapi
+ * /auth/admin/forgot-password/verify-otp:
+ *   post:
+ *     summary: Admin forgot password - verify OTP
+ *     description: Verifies the OTP sent to the admin's email and returns a short-lived reset token to use with /auth/admin/forgot-password/reset.
+ *     tags: [Admin]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email, otp]
+ *             properties:
+ *               email: { type: string }
+ *               otp: { type: string }
+ *     responses:
+ *       200:
+ *         description: OTP verified, reset token issued
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 resetToken: { type: string }
+ *       400:
+ *         description: Invalid or expired OTP
+ *       404:
+ *         description: No admin account found for this email
+ */
+router.post("/admin/forgot-password/verify-otp", asyncHandler(verifyAdminPasswordResetOtp));
+
+/**
+ * @openapi
+ * /auth/admin/forgot-password/reset:
+ *   post:
+ *     summary: Admin forgot password - set new password
+ *     description: Sets a new password for the admin using the reset token issued by /auth/admin/forgot-password/verify-otp.
+ *     tags: [Admin]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [resetToken, newPassword]
+ *             properties:
+ *               resetToken: { type: string }
+ *               newPassword: { type: string, minLength: 6 }
+ *     responses:
+ *       200:
+ *         description: Password reset
+ *       400:
+ *         description: Invalid or expired reset token
+ */
+router.post("/admin/forgot-password/reset", asyncHandler(resetAdminPassword));
 
 export default router;

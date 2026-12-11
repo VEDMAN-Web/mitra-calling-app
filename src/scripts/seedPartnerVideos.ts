@@ -36,7 +36,7 @@ async function main() {
       const videoPath = path.join(VIDEOS_DIR, videoFile);
 
       console.log(`Uploading ${videoFile} -> ${partner.name} (${partner._id}) ...`);
-      const videoUrl = await uploadVideoToCloudinary(videoPath, videoFile, String(partner._id));
+      const videoUrl = await uploadVideoToCloudinary(videoPath, videoFile, "partnerPreviewClips");
       videoUrls.push(videoUrl);
       console.log(`  done: ${videoUrl}`);
     }

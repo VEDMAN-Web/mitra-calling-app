@@ -77,15 +77,15 @@ export async function uploadPreviewVideo(req: Request, res: Response) {
 
   const partner = await Partner.findById(req.actor!.id).select("previewUrl");
   if (!partner) {
-    await fs.promises.unlink(file.path).catch(() => {});
+    await fs.promises.unlink(file.path).catch(() => { });
     throw new HttpError(404, "Partner not found");
   }
 
   let previewUrl: string;
   try {
-    previewUrl = await uploadVideoToCloudinary(file.path, file.originalname, String(partner._id));
+    previewUrl = await uploadVideoToCloudinary(file.path, file.filename, "partnerPreviewClips");
   } finally {
-    await fs.promises.unlink(file.path).catch(() => {});
+    await fs.promises.unlink(file.path).catch(() => { });
   }
 
   const oldVideoId = partner.previewUrl ? extractCloudinaryVideoId(partner.previewUrl) : null;
@@ -94,7 +94,7 @@ export async function uploadPreviewVideo(req: Request, res: Response) {
   await partner.save();
 
   if (oldVideoId) {
-    await deleteVideoFromCloudinary(oldVideoId).catch(() => {});
+    await deleteVideoFromCloudinary(oldVideoId).catch(() => { });
   }
 
   res.status(201).json({ partner });
@@ -102,7 +102,7 @@ export async function uploadPreviewVideo(req: Request, res: Response) {
 
 export async function uploadVideos(req: Request, res: Response) {
   const files = (req.files as Express.Multer.File[] | undefined) ?? [];
-  const cleanup = () => Promise.all(files.map((f) => fs.promises.unlink(f.path).catch(() => {})));
+  const cleanup = () => Promise.all(files.map((f) => fs.promises.unlink(f.path).catch(() => { })));
 
   if (files.length !== 3) {
     await cleanup();
@@ -118,9 +118,7 @@ export async function uploadVideos(req: Request, res: Response) {
   const oldVideos = partner.videos;
   let videoUrls: string[];
   try {
-    videoUrls = await Promise.all(
-      files.map((f) => uploadVideoToCloudinary(f.path, f.originalname, String(partner._id)))
-    );
+    videoUrls = await Promise.all(files.map((f) => uploadVideoToCloudinary(f.path, f.filename, "partnerPreviewClips")));
   } finally {
     await cleanup();
   }
@@ -132,7 +130,7 @@ export async function uploadVideos(req: Request, res: Response) {
     await Promise.all(
       oldVideos.map((url) => {
         const videoId = extractCloudinaryVideoId(url);
-        return videoId ? deleteVideoFromCloudinary(videoId).catch(() => {}) : Promise.resolve();
+        return videoId ? deleteVideoFromCloudinary(videoId).catch(() => { }) : Promise.resolve();
       })
     );
   }
@@ -146,15 +144,15 @@ export async function uploadReel(req: Request, res: Response) {
 
   const partner = await Partner.findById(req.actor!.id).select("reels");
   if (!partner) {
-    await fs.promises.unlink(file.path).catch(() => {});
+    await fs.promises.unlink(file.path).catch(() => { });
     throw new HttpError(404, "Partner not found");
   }
 
   let reelUrl: string;
   try {
-    reelUrl = await uploadVideoToCloudinary(file.path, file.originalname, String(partner._id));
+    reelUrl = await uploadVideoToCloudinary(file.path, file.filename, "partnerReels");
   } finally {
-    await fs.promises.unlink(file.path).catch(() => {});
+    await fs.promises.unlink(file.path).catch(() => { });
   }
 
   partner.reels = [...(partner.reels ?? []), reelUrl];
@@ -163,18 +161,39 @@ export async function uploadReel(req: Request, res: Response) {
   res.status(201).json({ partner });
 }
 
+export async function deleteReel(req: Request, res: Response) {
+  const index = Number(req.params.index);
+
+  const partner = await Partner.findById(req.actor!.id).select("reels");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  const reels = partner.reels ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= reels.length) {
+    throw new HttpError(400, "Invalid reel index");
+  }
+
+  const [removedUrl] = reels.splice(index, 1);
+  partner.reels = reels;
+  await partner.save();
+
+  const videoId = extractCloudinaryVideoId(removedUrl);
+  if (videoId) await deleteVideoFromCloudinary(videoId).catch(() => {});
+
+  res.json({ partner });
+}
+
 export async function uploadAsset(req: Request, res: Response) {
   const file = req.file;
   if (!file) throw new HttpError(400, "asset file is required");
 
   const partner = await Partner.findById(req.actor!.id).select("assets");
   if (!partner) {
-    await fs.promises.unlink(file.path).catch(() => {});
+    await fs.promises.unlink(file.path).catch(() => { });
     throw new HttpError(404, "Partner not found");
   }
 
   if ((partner.assets?.length ?? 0) >= 5) {
-    await fs.promises.unlink(file.path).catch(() => {});
+    await fs.promises.unlink(file.path).catch(() => { });
     throw new HttpError(400, "Already has 5 gallery images");
   }
 
@@ -222,7 +241,7 @@ export async function deleteMe(req: Request, res: Response) {
   await Promise.all(
     streamVideos.map((url) => {
       const videoId = extractCloudinaryVideoId(url);
-      return videoId ? deleteVideoFromCloudinary(videoId).catch(() => {}) : Promise.resolve();
+      return videoId ? deleteVideoFromCloudinary(videoId).catch(() => { }) : Promise.resolve();
     })
   );
 
@@ -241,7 +260,7 @@ export async function submitVerification(req: Request, res: Response) {
   if (!idImage || !selfieImage) throw new HttpError(400, "idImage and selfieImage files are required");
 
   const removeUploads = () =>
-    Promise.all([idImage, selfieImage].map((f) => fs.promises.unlink(f.path).catch(() => {})));
+    Promise.all([idImage, selfieImage].map((f) => fs.promises.unlink(f.path).catch(() => { })));
 
   const partner = await Partner.findById(req.actor!.id);
   if (!partner) {

@@ -1,7 +1,7 @@
 import "dotenv/config";
 
 import http from "http";
-import express from "express";
+import express, { Request } from "express";
 import swaggerUi from "swagger-ui-express";
 import { connectDB } from "./config/db";
 import apiRoutes from "./routes";
@@ -16,11 +16,18 @@ import { markStaleRingingCallsMissed } from "./sockets/calls.socket";
 import { endAllOngoingCallsOnStartup } from "./shared/services/call.service";
 import { startHeartbeat } from "./shared/services/heartbeat.service";
 import { logPushStatus } from "./common/utils/onesignal";
+import { seedAdminFromEnv } from "./shared/services/adminSeed.service";
 
 const app = express();
 const httpServer = http.createServer(app);
 const io = initChatSocket(httpServer);
-app.use(express.json());
+app.use(
+  express.json({
+    verify: (req: Request, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
@@ -41,6 +48,7 @@ const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/mitra_
 logPushStatus();
 
 connectDB(MONGODB_URI)
+  .then(() => seedAdminFromEnv())
   .then(() => sweepOnStartup())
   .then(() => markStaleRingingCallsMissed())
   .then(() => endAllOngoingCallsOnStartup(io))
