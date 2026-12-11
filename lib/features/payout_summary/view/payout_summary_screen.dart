@@ -266,8 +266,9 @@ class _TotalCard extends StatelessWidget {
           const SizedBox(height: 8),
           row(AppStrings.fixedDailyPay, summary.fixedPay),
           line,
-          row(AppStrings.giftBonusEarned, summary.giftBonus),
-          line,
+          // Gift UI disabled:
+          // row(AppStrings.giftBonusEarned, summary.giftBonus),
+          // line,
           row(AppStrings.finalDayPayout, summary.totalPayout, bold: true),
         ],
       ),

@@ -36,16 +36,10 @@ void _fillRequired(
   String path, {
   bool age = true,
   bool previewVideo = true,
-  bool videos = true,
   bool gallery = true,
 }) {
   if (age) bloc.add(const CreateProfileAgeChanged('25'));
   if (previewVideo) bloc.add(CreateProfilePreviewVideoPicked(path));
-  if (videos) {
-    for (var i = 0; i < 3; i++) {
-      bloc.add(CreateProfileVideoPicked(i, path));
-    }
-  }
   if (gallery) {
     bloc.add(CreateProfileGalleryPicked([path, path, path]));
   }
@@ -75,22 +69,6 @@ void main() {
   });
 
   group('required media', () {
-    test('exactly 3 videos: fewer or more never satisfies it', () async {
-      final bloc = await _started(FakeApi());
-      bloc.add(const CreateProfileVideoPicked(0, 'a'));
-      bloc.add(const CreateProfileVideoPicked(1, 'b'));
-      await Future<void>.delayed(Duration.zero);
-      expect(bloc.state.videosComplete, isFalse);
-      bloc.add(const CreateProfileVideoPicked(2, 'c'));
-      await Future<void>.delayed(Duration.zero);
-      expect(bloc.state.videosComplete, isTrue);
-      // Replacing a slot keeps it at 3, not 4.
-      bloc.add(const CreateProfileVideoPicked(1, 'b2'));
-      await Future<void>.delayed(Duration.zero);
-      expect(bloc.state.videosPicked, 3);
-      await bloc.close();
-    });
-
     test('gallery accepts 3 to 5 and never more than 5', () async {
       final bloc = await _started(FakeApi());
       bloc.add(const CreateProfileGalleryPicked(['a', 'b']));
@@ -145,46 +123,36 @@ void main() {
       expect(api.paths('PATCH'), contains('/partners/me'));
       expect(
         api.paths('POST'),
-        containsAll([
-          '/partners/me/preview-video',
-          '/partners/me/videos',
-          '/partners/me/assets',
-        ]),
+        contains('/partners/me/assets'),
       );
-      // Order matches the swagger doc's 3 upload endpoints.
+      // Order matches the swagger doc's upload endpoints.
       final order = api.requests
           .where((r) => r.path.startsWith('/partners/me/'))
           .map((r) => r.path)
           .toList();
+      // The preview video/reel step is hidden from this flow.
       expect(order, [
-        '/partners/me/preview-video',
-        '/partners/me/videos',
+        '/partners/me/assets',
+        '/partners/me/assets',
         '/partners/me/assets',
       ]);
 
-      final videosCall = api.requests.firstWhere(
-        (r) => r.path == '/partners/me/videos',
-      );
-      final videosForm = videosCall.data as FormData;
-      expect(videosForm.files.map((f) => f.key), [
-        'videos',
-        'videos',
-        'videos',
-      ]);
-
-      final assetsCall = api.requests.firstWhere(
-        (r) => r.path == '/partners/me/assets',
-      );
-      final assetsForm = assetsCall.data as FormData;
-      expect(assetsForm.files, hasLength(3));
-      expect(assetsForm.files.every((f) => f.key == 'assets'), isTrue);
+      // One `asset` file per request.
+      final assetsCalls = api.requests
+          .where((r) => r.path == '/partners/me/assets')
+          .toList();
+      expect(assetsCalls, hasLength(3));
+      for (final call in assetsCalls) {
+        final files = (call.data as FormData).files;
+        expect(files.map((f) => f.key), ['asset']);
+      }
       await bloc.close();
     });
 
     test('a failure partway through stops the rest and is reported', () async {
       final api = FakeApi();
-      api.routes['POST /partners/me/videos'] = (_) => const FakeReply({
-        'message': 'Exactly 3 videos are required',
+      api.routes['POST /partners/me/assets'] = (_) => const FakeReply({
+        'message': 'Add 3 to 5 photos',
       }, status: 400);
       final bloc = await _started(api);
       final path = _fileOfSize(1024).path;
@@ -196,59 +164,8 @@ void main() {
         (s) => s.status == CreateProfileStatus.failure,
       );
 
-      expect(bloc.state.error, 'Exactly 3 videos are required');
-      // The preview video did upload; the gallery never got the chance to.
-      expect(api.paths('POST'), contains('/partners/me/preview-video'));
-      expect(api.paths('POST'), isNot(contains('/partners/me/assets')));
-      await bloc.close();
-    });
-
-    test(
-      'a preview video that fails to encode stops the rest and is reported',
-      () async {
-        final api = FakeApi()..autoResolvePreviewVideo = false;
-        final bloc = await _started(api);
-        final path = _fileOfSize(1024).path;
-        bloc.add(const CreateProfileNameChanged('Priya'));
-        bloc.add(const CreateProfileLanguageToggled('Hindi'));
-        _fillRequired(bloc, path);
-        // Once uploaded, the clip is reported as having failed to encode.
-        api.routes['GET /partners/me'] = (_) =>
-            FakeReply({'partner': api.partner, 'previewVideoStatus': 'FAILED'});
-        bloc.add(const CreateProfileSubmitted());
-        await bloc.stream.firstWhere(
-          (s) => s.status == CreateProfileStatus.failure,
-        );
-
-        expect(bloc.state.error, AppStrings.previewVideoFailed);
-        expect(api.paths('POST'), contains('/partners/me/preview-video'));
-        expect(api.paths('POST'), isNot(contains('/partners/me/videos')));
-        await bloc.close();
-      },
-    );
-
-    test('a preview video stuck processing eventually times out', () async {
-      final api = FakeApi()..autoResolvePreviewVideo = false;
-      final deps = await fakeDependencies(api);
-      final bloc = CreateProfileBloc(
-        repository: deps.partners,
-        pollInterval: const Duration(milliseconds: 5),
-        pollTimeout: const Duration(milliseconds: 20),
-      );
-      bloc.add(const CreateProfileStarted());
-      await bloc.stream.firstWhere(
-        (s) => s.status != CreateProfileStatus.loading,
-      );
-      final path = _fileOfSize(1024).path;
-      bloc.add(const CreateProfileNameChanged('Priya'));
-      bloc.add(const CreateProfileLanguageToggled('Hindi'));
-      _fillRequired(bloc, path);
-      bloc.add(const CreateProfileSubmitted());
-      await bloc.stream.firstWhere(
-        (s) => s.status == CreateProfileStatus.failure,
-      );
-
-      expect(bloc.state.error, AppStrings.previewVideoTimedOut);
+      expect(bloc.state.error, 'Add 3 to 5 photos');
+      expect(api.paths('POST'), isNot(contains('/partners/me/preview-video')));
       await bloc.close();
     });
 
@@ -317,8 +234,6 @@ void main() {
       await tester.pumpAndSettle();
 
       for (final key in const [
-        'preview-video-tile',
-        'video-slot-0',
         'gallery-add-tile',
       ]) {
         await tester.ensureVisible(find.byKey(Key(key)));
@@ -328,7 +243,7 @@ void main() {
         expect(find.text('Take a photo'), findsNothing);
         expect(find.text('Choose from gallery'), findsNothing);
       }
-      expect(find.text(AppStrings.previewVideoSelected), findsOneWidget);
+      expect(find.byKey(const Key('preview-video-tile')), findsNothing);
       await teardown(tester);
     });
 
@@ -349,8 +264,6 @@ void main() {
       await tester.tap(find.text(AppStrings.continueLabel));
       await tester.pumpAndSettle();
       expect(find.text(AppStrings.ageRequired), findsOneWidget);
-      expect(find.text(AppStrings.previewVideoRequired), findsOneWidget);
-      expect(find.text(AppStrings.profileVideosRequired), findsOneWidget);
       expect(find.text(AppStrings.galleryPhotosRequired), findsOneWidget);
       await teardown(tester);
     });

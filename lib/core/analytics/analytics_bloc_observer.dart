@@ -145,9 +145,13 @@ class AnalyticsBlocObserver extends BlocObserver {
           durationSeconds: to.elapsedSeconds,
           result: to.unanswered
               ? 'unanswered'
-              : (from.phase == OutgoingCallPhase.active ? 'completed' : 'failed'),
+              : (from.phase == OutgoingCallPhase.active
+                    ? 'completed'
+                    : 'failed'),
         );
-      case OutgoingCallPhase.idle || OutgoingCallPhase.ringing || OutgoingCallPhase.active:
+      case OutgoingCallPhase.idle ||
+          OutgoingCallPhase.ringing ||
+          OutgoingCallPhase.active:
         break;
     }
   }

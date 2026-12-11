@@ -27,22 +27,20 @@ class CallSocketService {
   });
 
   /// The called user accepted a call this partner started.
-  Stream<dynamic> get accepted =>
-      _socket.on(SocketEvents.callAccepted).map((data) {
-        logAgoraPartner(
-          'socket event "${SocketEvents.callAccepted}" raw=$data',
-        );
-        return data;
-      });
+  Stream<dynamic> get accepted => _socket.on(SocketEvents.callAccepted).map((
+    data,
+  ) {
+    logAgoraPartner('socket event "${SocketEvents.callAccepted}" raw=$data');
+    return data;
+  });
 
   /// The called user declined a call this partner started.
-  Stream<dynamic> get declined =>
-      _socket.on(SocketEvents.callDeclined).map((data) {
-        logAgoraPartner(
-          'socket event "${SocketEvents.callDeclined}" raw=$data',
-        );
-        return data;
-      });
+  Stream<dynamic> get declined => _socket.on(SocketEvents.callDeclined).map((
+    data,
+  ) {
+    logAgoraPartner('socket event "${SocketEvents.callDeclined}" raw=$data');
+    return data;
+  });
 
   /// `call:start`; ack `{call, channel, token}` or `{error}`.
   Future<dynamic> start(String userId) async {

@@ -27,7 +27,9 @@ class LoginState extends Equatable {
   /// Message under the field, or null when there is nothing to say.
   String? get validationMessage {
     if (isValid || !showValidation) return null;
-    return email.trim().isEmpty ? AppStrings.emailRequired : AppStrings.invalidEmail;
+    return email.trim().isEmpty
+        ? AppStrings.emailRequired
+        : AppStrings.invalidEmail;
   }
 
   LoginState copyWith({

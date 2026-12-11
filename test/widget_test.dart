@@ -157,16 +157,8 @@ void main() {
     await tester.tap(find.text('Hindi'));
     await tester.enterText(find.byKey(const Key('age-field')), '25');
     await tester.pump();
-    // Continue stays disabled with the preview video, videos and gallery
+    // Continue stays disabled with the preview video and gallery
     // still missing, and says so once tapped.
-    await tester.ensureVisible(find.byKey(const Key('preview-video-tile')));
-    await tester.tap(find.byKey(const Key('preview-video-tile')));
-    await tester.pump();
-    for (var i = 0; i < 3; i++) {
-      await tester.ensureVisible(find.byKey(Key('video-slot-$i')));
-      await tester.tap(find.byKey(Key('video-slot-$i')));
-      await tester.pump();
-    }
     await tester.ensureVisible(find.byKey(const Key('gallery-add-tile')));
     await tester.tap(find.byKey(const Key('gallery-add-tile')));
     await tester.pumpAndSettle();
@@ -174,7 +166,7 @@ void main() {
     expect(find.text('5/5'), findsOneWidget);
 
     await tester.ensureVisible(find.text(AppStrings.continueLabel));
-    // Saving here uploads 3 real files (preview video, videos, gallery)
+    // Saving here uploads real files (preview video, gallery)
     // and polls once for the preview clip's encoding status, which —
     // like the selfie step below — needs the real event loop rather
     // than the test's fake clock.
@@ -187,8 +179,6 @@ void main() {
     });
     expect(find.text(AppStrings.verifyIdentity), findsOneWidget);
     expect(api.paths('PATCH'), contains('/partners/me'));
-    expect(api.paths('POST'), contains('/partners/me/preview-video'));
-    expect(api.paths('POST'), contains('/partners/me/videos'));
     expect(api.paths('POST'), contains('/partners/me/assets'));
 
     await tester.ensureVisible(find.text(AppStrings.startVerification));
@@ -409,7 +399,7 @@ void main() {
     final deps = await fakeDependencies(api);
     await tester.pumpWidget(_harness(deps, AppRoutes.wallet, null));
     await tester.pumpAndSettle();
-    expect(find.text('₹1250'), findsOneWidget);
+    expect(find.text('💎1250'), findsOneWidget);
     await tester.tap(find.text(AppStrings.withdraw));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '100');

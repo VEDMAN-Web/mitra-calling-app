@@ -37,12 +37,14 @@ class PartnerRepository {
     required String name,
     required List<String> languages,
     required String bio,
+    int? age,
     String? avatarPath,
   }) async {
     final fields = {
       'name': name.trim(),
       'languages': languages,
       'bio': bio.trim(),
+      'age': ?age,
     };
     final body = avatarPath == null
         ? await _api.updateMe(fields)
@@ -64,20 +66,33 @@ class PartnerRepository {
       path,
       onSendProgress: onProgress,
     );
-    return Json.string(Json.map(body)['previewVideoStatus']) ?? 'PROCESSING';
+    return _previewStatusFrom(body) ?? 'PROCESSING';
   }
 
   /// The preview clip's current encoding status
   /// (`UPLOADING`/`PROCESSING`/`READY`/`FAILED`), read fresh from the
   /// partner's own record.
   Future<String?> fetchPreviewVideoStatus() async =>
-      Json.string(Json.map(await _api.getMe())['previewVideoStatus']);
+      _previewStatusFrom(await _api.getMe());
+
+  /// The status may sit at the top level or inside the `partner` object.
+  static String? _previewStatusFrom(Object? body) {
+    final map = Json.map(body);
+    return Json.string(map['previewVideoStatus']) ??
+        Json.string(Json.map(map['partner'])['previewVideoStatus']);
+  }
 
   /// Replaces the partner's profile videos. The server requires exactly 3.
   Future<void> uploadProfileVideos(
     List<String> paths, {
     void Function(int sent, int total)? onProgress,
   }) => _api.uploadProfileVideos(paths, onSendProgress: onProgress);
+
+  /// Adds one reel (video) to the partner's profile.
+  Future<void> uploadReel(
+    String path, {
+    void Function(int sent, int total)? onProgress,
+  }) => _api.uploadReel(path, onSendProgress: onProgress);
 
   /// Replaces the partner's gallery photos. The server requires 3 to 5.
   Future<void> uploadGalleryPhotos(

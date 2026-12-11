@@ -10,12 +10,20 @@ import 'auth_interceptor.dart';
 
 /// A file to send in a multipart request.
 class UploadFile {
-  const UploadFile({required this.field, required this.path, this.filename});
+  const UploadFile({
+    required this.field,
+    required this.path,
+    this.filename,
+    this.contentType,
+  });
 
   /// Form field name, e.g. `avatar` or `idImage`.
   final String field;
   final String path;
   final String? filename;
+
+  /// Explicit MIME type, for when it can't be inferred from the file name.
+  final String? contentType;
 }
 
 /// The single HTTP entry point for the app.
@@ -107,6 +115,8 @@ class ApiClient {
     List<UploadFile> files = const [],
     bool auth = true,
     ProgressCallback? onSendProgress,
+    Duration? sendTimeout,
+    Duration? receiveTimeout,
   }) async {
     final form = FormData();
     fields.forEach((key, value) {
@@ -123,7 +133,13 @@ class ApiClient {
       form.files.add(
         MapEntry(
           file.field,
-          await MultipartFile.fromFile(file.path, filename: file.filename),
+          await MultipartFile.fromFile(
+            file.path,
+            filename: file.filename,
+            contentType: file.contentType == null
+                ? null
+                : DioMediaType.parse(file.contentType!),
+          ),
         ),
       );
     }
@@ -131,7 +147,11 @@ class ApiClient {
       () => _dio.request<dynamic>(
         path,
         data: form,
-        options: _options(auth).copyWith(method: method),
+        options: _options(auth).copyWith(
+          method: method,
+          sendTimeout: sendTimeout,
+          receiveTimeout: receiveTimeout,
+        ),
         onSendProgress: onSendProgress,
       ),
     );

@@ -63,7 +63,9 @@ class CreateProfileState extends Equatable {
 
   /// What to show under the Age field, or null if it's fine.
   String? get ageError {
-    if (isEditing || !showValidation) return null;
+    if (!showValidation) return null;
+    // When editing, an empty age is left as it was; only a typed one is checked.
+    if (isEditing && ageText.trim().isEmpty) return null;
     if (ageText.trim().isEmpty) return AppStrings.ageRequired;
     if (!isAgeValid) return AppStrings.ageMinimum;
     return null;
@@ -80,8 +82,9 @@ class CreateProfileState extends Equatable {
       profile != null &&
       profile!.displayName.trim().isNotEmpty &&
       profile!.languages.isNotEmpty &&
-      (isEditing ||
-          (isAgeValid && hasPreviewVideo && videosComplete && galleryValid));
+      (isEditing
+          ? (ageText.trim().isEmpty || isAgeValid)
+          : (isAgeValid && galleryValid /* && hasPreviewVideo: hidden */ ));
 
   static const Object _keep = Object();
 

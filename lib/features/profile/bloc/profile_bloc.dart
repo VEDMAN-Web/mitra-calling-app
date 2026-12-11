@@ -19,6 +19,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     // Also used to refresh after Edit profile returns, and to retry.
     on<ProfileStarted>(_onStarted);
     on<ProfileLogoutRequested>(_onLogoutRequested);
+    on<ProfileMediaUploadRequested>(_onMediaUpload);
   }
 
   final PartnerRepository _repository;
@@ -46,6 +47,55 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         state.copyWith(isRefreshing: false, error: ApiException.messageOf(e)),
       );
     }
+  }
+
+  Future<void> _onMediaUpload(
+    ProfileMediaUploadRequested event,
+    Emitter<ProfileState> emit,
+  ) async {
+    if (state.isUploading || event.paths.isEmpty) return;
+    emit(
+      state.copyWith(
+        isUploading: true,
+        uploadProgress: null,
+        uploadError: null,
+      ),
+    );
+    void progress(int sent, int total) =>
+        emit(state.copyWith(uploadProgress: total <= 0 ? null : sent / total));
+    try {
+      if (event.isReel) {
+        await _repository.uploadReel(event.paths.first, onProgress: progress);
+      } else {
+        await _repository.uploadGalleryPhotos(
+          event.paths,
+          onProgress: progress,
+        );
+      }
+    } catch (e) {
+      emit(
+        state.copyWith(
+          isUploading: false,
+          uploadProgress: null,
+          uploadError: ApiException.messageOf(e),
+        ),
+      );
+      return;
+    }
+    // The upload worked; a failed refresh only means the grid updates on the
+    // next pull-to-refresh, so it is not reported as an upload failure.
+    PartnerProfile? fresh;
+    try {
+      fresh = await _repository.fetchProfile();
+    } catch (_) {}
+    emit(
+      state.copyWith(
+        profile: fresh,
+        isUploading: false,
+        uploadProgress: null,
+        uploadDone: state.uploadDone + 1,
+      ),
+    );
   }
 
   Future<void> _onLogoutRequested(

@@ -151,13 +151,17 @@ class AnalyticsService {
   // ── Calls ────────────────────────────────────────────────────────────
 
   /// [direction] is `incoming` or `outgoing`.
-  void logCall(String event, String direction, {int? durationSeconds, String? result}) =>
-      logEvent(event, {
-        'call_direction': direction,
-        'call_type': 'video',
-        'duration_seconds': ?durationSeconds,
-        'result': ?result,
-      });
+  void logCall(
+    String event,
+    String direction, {
+    int? durationSeconds,
+    String? result,
+  }) => logEvent(event, {
+    'call_direction': direction,
+    'call_type': 'video',
+    'duration_seconds': ?durationSeconds,
+    'result': ?result,
+  });
 
   // ── Chat ─────────────────────────────────────────────────────────────
 
@@ -175,7 +179,9 @@ class AnalyticsService {
   /// Call this from the future favourite toggle.
   void logFavourite({required bool added, required String itemType}) =>
       logEvent(
-        added ? AnalyticsEvents.favouriteAdded : AnalyticsEvents.favouriteRemoved,
+        added
+            ? AnalyticsEvents.favouriteAdded
+            : AnalyticsEvents.favouriteRemoved,
         {'item_type': itemType},
       );
 

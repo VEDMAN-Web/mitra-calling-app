@@ -1,29 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
-import '../../../core/widgets/avatars.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/partner_app_bar.dart';
-import 'profile_media.dart';
+import '../../../data/models/partner_profile.dart';
 
-/// Detail view of a tapped post or reel (placeholder content for now).
+/// A tapped post (the image) or reel (basic video playback). No captions,
+/// counts or other details are shown.
 class ProfileMediaDetailScreen extends StatelessWidget {
   const ProfileMediaDetailScreen({
     super.key,
     required this.media,
+    required this.isReel,
     required this.name,
     this.avatarUrl,
   });
 
-  final ProfileMedia media;
+  final PartnerMedia media;
+  final bool isReel;
   final String name;
   final String? avatarUrl;
 
   @override
   Widget build(BuildContext context) {
-    final photo = RingAvatar.imageFor(url: avatarUrl);
+    if (isReel) return ReelFullScreenPlayer(url: media.url);
+    return PostFullScreenViewer(url: media.url);
+  }
+
+  // Previous in-page post layout, kept for reference.
+  // ignore: unused_element
+  Widget _inPageLayout(BuildContext context) {
     return Scaffold(
       body: LightBackground(
         child: SafeArea(
@@ -31,176 +40,263 @@ class ProfileMediaDetailScreen extends StatelessWidget {
             child: Column(
               children: [
                 PartnerAppBar(
-                  title: media.isReel ? AppStrings.reel : AppStrings.post,
+                  title: isReel ? AppStrings.reel : AppStrings.post,
                 ),
                 Expanded(
-                  child: ListView(
+                  child: Padding(
                     padding: const EdgeInsets.fromLTRB(
                       AppDimensions.pagePadding,
                       AppDimensions.sm,
                       AppDimensions.pagePadding,
                       AppDimensions.xxl,
                     ),
-                    children: [
-                      Row(
-                        children: [
-                          ClipOval(
-                            child: SizedBox.square(
-                              dimension: 38,
-                              child: photo == null
-                                  ? LetterAvatar(
-                                      name: name,
-                                      size: 38,
-                                      fontSize: 16,
-                                    )
-                                  : Image(
-                                      image: photo,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) => LetterAvatar(
-                                        name: name,
-                                        size: 38,
-                                        fontSize: 16,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.heading,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      ClipRRect(
+                    child: Center(
+                      child: ClipRRect(
                         borderRadius: BorderRadius.circular(
                           AppDimensions.radiusLg,
                         ),
-                        child: AspectRatio(
-                          aspectRatio: media.isReel ? 9 / 14 : 1,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(gradient: media.gradient),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Icon(
-                                  media.icon,
-                                  size: 96,
-                                  color: AppColors.white.withValues(
-                                    alpha: 0.35,
+                        child: Image.network(
+                          media.url,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (_, child, progress) =>
+                              progress == null
+                              ? child
+                              : const SizedBox(
+                                  height: 200,
+                                  child: Center(
+                                    child: CircularProgressIndicator(),
                                   ),
                                 ),
-                                if (media.isReel)
-                                  Container(
-                                    padding: const EdgeInsets.all(14),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Colors.black.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                    ),
-                                    child: const Icon(
-                                      Icons.play_arrow_rounded,
-                                      size: 44,
-                                      color: AppColors.white,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
+                          errorBuilder: (_, _, _) => const _MediaError(),
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.favorite_rounded,
-                            color: AppColors.pinkDeep,
-                            size: 26,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            compactCount(media.likes),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.heading,
-                            ),
-                          ),
-                          const SizedBox(width: 18),
-                          const Icon(
-                            Icons.chat_bubble_outline_rounded,
-                            color: AppColors.heading,
-                            size: 24,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            compactCount(media.comments),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.heading,
-                            ),
-                          ),
-                          const Spacer(),
-                          if (media.isReel) ...[
-                            const Icon(
-                              Icons.play_arrow_rounded,
-                              color: AppColors.textSecondary,
-                              size: 20,
-                            ),
-                            Text(
-                              compactCount(media.views),
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '$name  ',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            TextSpan(text: media.caption),
-                          ],
-                        ),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          height: 1.4,
-                          color: AppColors.heading,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        media.daysAgo == 1
-                            ? '1 day ago'
-                            : '${media.daysAgo} days ago',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _MediaError extends StatelessWidget {
+  const _MediaError();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+    height: 200,
+    child: Center(
+      child: Icon(
+        Icons.broken_image_outlined,
+        size: 40,
+        color: AppColors.textSecondary,
+      ),
+    ),
+  );
+}
+
+/// Full-screen reel player. Plays as soon as it opens; tap to pause or
+/// resume; the close button (or system back) returns to the profile.
+class ReelFullScreenPlayer extends StatefulWidget {
+  const ReelFullScreenPlayer({super.key, required this.url});
+
+  final String url;
+
+  @override
+  State<ReelFullScreenPlayer> createState() => _ReelFullScreenPlayerState();
+}
+
+class _ReelFullScreenPlayerState extends State<ReelFullScreenPlayer> {
+  VideoPlayerController? _controller;
+  bool _failed = false;
+  bool _disposed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    final uri = Uri.tryParse(widget.url.trim());
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+      _failed = true;
+      return;
+    }
+    final controller = VideoPlayerController.networkUrl(uri);
+    _controller = controller;
+    controller.addListener(_onChange);
+    try {
+      await controller.initialize();
+      if (_disposed) return;
+      await controller.setLooping(true);
+      await controller.play();
+    } catch (_) {
+      if (!_disposed) setState(() => _failed = true);
+      return;
+    }
+    if (!_disposed) setState(() {});
+  }
+
+  void _onChange() {
+    if (_disposed) return;
+    final c = _controller;
+    if (c != null && c.value.hasError && !_failed) {
+      _failed = true;
+    }
+    setState(() {});
+  }
+
+  void _toggle() {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized) return;
+    c.value.isPlaying ? c.pause() : c.play();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _controller
+      ?..removeListener(_onChange)
+      ..dispose();
+    _controller = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _controller;
+    final ready = c != null && c.value.isInitialized && !_failed;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_failed)
+            const Center(
+              child: Icon(
+                Icons.error_outline_rounded,
+                size: 48,
+                color: Colors.white70,
+              ),
+            )
+          else if (!ready)
+            const Center(child: CircularProgressIndicator(color: Colors.white))
+          else
+            GestureDetector(
+              key: const Key('reel-player'),
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggle,
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: c.value.aspectRatio == 0
+                      ? 9 / 16
+                      : c.value.aspectRatio,
+                  child: VideoPlayer(c),
+                ),
+              ),
+            ),
+          if (ready && !c.value.isPlaying && !c.value.isBuffering)
+            IgnorePointer(
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withValues(alpha: 0.4),
+                  ),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    size: 52,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          if (ready && c.value.isBuffering)
+            const IgnorePointer(
+              child: Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: IconButton(
+                  key: const Key('reel-close'),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black.withValues(alpha: 0.35),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Full-screen, pinch-to-zoom image preview for a tapped post.
+class PostFullScreenViewer extends StatelessWidget {
+  const PostFullScreenViewer({super.key, required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          InteractiveViewer(
+            key: const Key('post-viewer'),
+            minScale: 1,
+            maxScale: 4,
+            child: Center(
+              child: Image.network(
+                url,
+                fit: BoxFit.contain,
+                loadingBuilder: (_, child, progress) => progress == null
+                    ? child
+                    : const Center(
+                        child: CircularProgressIndicator(color: Colors.white),
+                      ),
+                errorBuilder: (_, _, _) => const Center(
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    size: 48,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: IconButton(
+                  key: const Key('post-close'),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black.withValues(alpha: 0.35),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

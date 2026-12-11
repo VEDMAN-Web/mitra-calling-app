@@ -74,7 +74,8 @@ class OutgoingCallState extends Equatable {
   final int noticeId;
 
   bool get isInCall =>
-      phase == OutgoingCallPhase.connecting || phase == OutgoingCallPhase.active;
+      phase == OutgoingCallPhase.connecting ||
+      phase == OutgoingCallPhase.active;
 
   static const Object _keep = Object();
 
@@ -112,24 +113,23 @@ class OutgoingCallState extends Equatable {
     String message, {
     bool isError = false,
     bool unanswered = false,
-  }) =>
-      OutgoingCallState(
-        unanswered: unanswered,
-        user: user,
-        phase: phase,
-        callId: callId,
-        channel: channel,
-        token: token,
-        isEnding: isEnding,
-        remoteUid: remoteUid,
-        elapsedSeconds: elapsedSeconds,
-        isMuted: isMuted,
-        isSpeakerOn: isSpeakerOn,
-        isReconnecting: isReconnecting,
-        notice: message,
-        noticeIsError: isError,
-        noticeId: noticeId + 1,
-      );
+  }) => OutgoingCallState(
+    unanswered: unanswered,
+    user: user,
+    phase: phase,
+    callId: callId,
+    channel: channel,
+    token: token,
+    isEnding: isEnding,
+    remoteUid: remoteUid,
+    elapsedSeconds: elapsedSeconds,
+    isMuted: isMuted,
+    isSpeakerOn: isSpeakerOn,
+    isReconnecting: isReconnecting,
+    notice: message,
+    noticeIsError: isError,
+    noticeId: noticeId + 1,
+  );
 
   @override
   List<Object?> get props => [

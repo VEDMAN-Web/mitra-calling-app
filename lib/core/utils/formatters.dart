@@ -16,12 +16,12 @@ class Formatters {
     'Dec',
   ];
 
-  /// 500 → "₹500", 12.5 → "₹12.50".
+  /// 500 → "💎500", 12.5 → "💎12.50" (diamond replaces the ₹ symbol).
   static String rupees(num amount) => amount == amount.roundToDouble()
-      ? '₹${amount.round()}'
-      : '₹${amount.toStringAsFixed(2)}';
+      ? '💎${amount.round()}'
+      : '💎${amount.toStringAsFixed(2)}';
 
-  /// 12550 paise → "₹125.50".
+  /// 12550 paise → "💎125.50".
   static String paise(int paise) => rupees(paise / 100);
 
   /// 120 → "💎120".

@@ -2,7 +2,7 @@ class AppStrings {
   AppStrings._();
 
   static const String appName = 'mitra';
-  static const String appTitle = 'Mitra Partner';
+  static const String appTitle = 'Dream Meet Partner App';
   static const String partner = 'Partner';
   static const String continueLabel = 'Continue';
   static const String save = 'Save';
@@ -11,10 +11,13 @@ class AppStrings {
       'You were online for $minutes minutes and completed $calls calls';
 
   // 01 Splash
-  static const String splashTagline =
-      'Daily attendance pay\n+ bonus from gifts';
-  static const String splashFooter =
-      'Go online. Talk to users. Track your gift bonus.';
+  // Gift UI disabled:
+  // static const String splashTagline =
+  //     'Daily attendance pay\n+ bonus from gifts';
+  // static const String splashFooter =
+  //     'Go online. Talk to users. Track your gift bonus.';
+  static const String splashTagline = 'Daily attendance pay';
+  static const String splashFooter = 'Go online. Talk to users.';
 
   // 02 Quick login
   static const String loginTitle = 'Partner login';
@@ -22,8 +25,10 @@ class AppStrings {
       'Sign in with your email to mark attendance, go online and start '
       'taking calls.';
   static const String emailHint = 'Enter email address';
-  static const String loginFooter =
-      'Your earnings include daily pay + 50% of gift value received from users.';
+  // Gift UI disabled:
+  // static const String loginFooter =
+  //     'Your earnings include daily pay + 50% of gift value received from users.';
+  static const String loginFooter = 'Your earnings include daily pay.';
   static const String emailRequired = 'Please enter your email address';
   static const String invalidEmail = 'Enter a valid email address';
 
@@ -31,9 +36,13 @@ class AppStrings {
   static const String welcome = 'Welcome';
   static const String becomeA = 'Become a ';
   static const String mitraPartner = 'Mitra Partner';
+  // Gift UI disabled:
+  // static const String becomeSubtitle =
+  //     'You will be paid a fixed daily amount for showing up and talking to '
+  //     'users. Gifts bring extra bonus.';
   static const String becomeSubtitle =
       'You will be paid a fixed daily amount for showing up and talking to '
-      'users. Gifts bring extra bonus.';
+      'users.';
   static const String fixedDailyPay = 'Fixed daily pay';
   static const String fixedDailyPayDesc =
       'Attendance-based payout handled directly by Mitra';
@@ -107,6 +116,7 @@ class AppStrings {
   static const String uploadDocumentHint = 'Clear and readable • JPG or PNG';
   static const String idDocumentSelected = 'ID document selected';
   static const String tapToUpload = 'Tap to choose a photo';
+  static const String tapToUploadVideo = 'Tap to choose a video';
   static const String uploadIdNote =
       'Once approved, your account can be switched online from the dashboard.';
 
@@ -149,8 +159,12 @@ class AppStrings {
   static const String totalTalkTime = 'Total talk time';
   static const String avgCallDuration = 'Avg call duration';
   static const String totalDayPayout = 'Total day payout: ';
+  // Gift UI disabled:
+  // static const String totalDayPayoutDesc =
+  //     'Fixed pay + gift bonus. Final settlement is done directly by your '
+  //     'team, not through app withdrawal.';
   static const String totalDayPayoutDesc =
-      'Fixed pay + gift bonus. Final settlement is done directly by your '
+      'Final settlement is done directly by your '
       'team, not through app withdrawal.';
 
   // Bottom navigation
@@ -221,7 +235,7 @@ class AppStrings {
   static const String noWithdrawals = 'No in-app withdrawals';
   static const String noWithdrawalsDesc =
       'Partners do not cash out through the app. Mitra settles the total '
-      'directly in person after combining attendance pay and gift bonus.';
+      'directly in person based on your attendance pay.';
   static const String settlementMethod = 'Settlement method';
   static const String settlementMethodDesc =
       'Handled directly by your operations/admin team';
@@ -241,8 +255,8 @@ class AppStrings {
   static const String calls = 'Calls';
   static const String post = 'Post';
   static const String reel = 'Reel';
-  static const String noPostsYet = 'No posts yet';
-  static const String noReelsYet = 'No reels yet';
+  static const String noPostsYet = 'No Posts Yet';
+  static const String noReelsYet = 'No Reels Yet';
   static const String verifiedPartner = 'Verified Partner';
   static const String partnerIdPrefix = 'Partner ID • ';
   static const String editProfile = 'Edit profile';
@@ -252,7 +266,7 @@ class AppStrings {
       'Approved and eligible to go online';
   static const String kpiPayoutPolicy = 'KPI & payout policy';
   static const String kpiPayoutPolicyDesc =
-      'Calls, talk time, attendance pay and gift bonus rules';
+      'Calls, talk time and attendance pay rules';
   static const String availabilitySettings = 'Availability settings';
   static const String availabilitySettingsDesc =
       'Go online / offline and notification preferences';
@@ -299,6 +313,12 @@ class AppStrings {
 
   // Profile & verification
   static const String profileSaved = 'Profile saved';
+  static const String addPost = 'Add Post';
+  static const String addReel = 'Add Reel';
+  static const String postUploaded = 'Post added';
+  static const String reelUploaded = 'Reel added';
+  static const String uploadingPosts = 'Uploading post…';
+  static const String uploadingReel = 'Uploading reel…';
   static const String photoPickFailed = 'Couldn’t open your photos';
   static const String cameraFailed = 'Couldn’t open the camera';
   static const String missingIdDocument =
@@ -384,7 +404,7 @@ class AppStrings {
   static const String earnedToday = 'Earned today';
   static const String withdraw = 'Withdraw';
   static const String withdrawMoney = 'Withdraw money';
-  static const String amountHint = 'Amount in ₹';
+  static const String amountHint = 'Amount in 💎';
   static const String requestWithdrawal = 'Request withdrawal';
   static const String withdrawalRequested = 'Withdrawal requested';
   static const String invalidAmount = 'Enter a valid amount';

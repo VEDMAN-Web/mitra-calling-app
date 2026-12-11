@@ -34,9 +34,32 @@ class PartnerApiService {
     ProgressCallback? onSendProgress,
   }) => _client.multipart(
     ApiEndpoints.previewVideo,
-    files: [UploadFile(field: 'previewVideo', path: path)],
+    files: [
+      UploadFile(
+        field: 'previewVideo',
+        path: path,
+        contentType: _videoMimeType(path),
+      ),
+    ],
     onSendProgress: onSendProgress,
+    // Videos are large; the default 60s send window is too tight on mobile
+    // networks.
+    sendTimeout: const Duration(minutes: 5),
+    receiveTimeout: const Duration(minutes: 2),
   );
+
+  /// Gallery videos can have an unusual or missing extension, which would
+  /// make the upload go out as `application/octet-stream` and be rejected.
+  static String _videoMimeType(String path) {
+    final ext = path.contains('.') ? path.split('.').last.toLowerCase() : '';
+    return switch (ext) {
+      'mov' => 'video/quicktime',
+      '3gp' => 'video/3gpp',
+      'webm' => 'video/webm',
+      'mkv' => 'video/x-matroska',
+      _ => 'video/mp4',
+    };
+  }
 
   /// Replaces the profile videos. Must be exactly 3, field `videos`.
   Future<dynamic> uploadProfileVideos(
@@ -48,15 +71,42 @@ class PartnerApiService {
     onSendProgress: onSendProgress,
   );
 
-  /// Replaces the gallery. Must be 3 to 5, field `assets`.
-  Future<dynamic> uploadGalleryAssets(
+  /// Adds one reel: `multipart/form-data`, video file in field `reel`.
+  Future<dynamic> uploadReel(String path, {ProgressCallback? onSendProgress}) =>
+      _client.multipart(
+        ApiEndpoints.reels,
+        files: [
+          UploadFile(
+            field: 'reel',
+            path: path,
+            contentType: _videoMimeType(path),
+          ),
+        ],
+        onSendProgress: onSendProgress,
+        sendTimeout: const Duration(minutes: 5),
+        receiveTimeout: const Duration(minutes: 2),
+      );
+
+  /// Uploads gallery photos. The endpoint takes one file per request,
+  /// field `asset`, so each photo is its own POST. [onSendProgress] reports
+  /// progress across all of them.
+  Future<void> uploadGalleryAssets(
     List<String> paths, {
-    ProgressCallback? onSendProgress,
-  }) => _client.multipart(
-    ApiEndpoints.assets,
-    files: [for (final p in paths) UploadFile(field: 'assets', path: p)],
-    onSendProgress: onSendProgress,
-  );
+    void Function(int sent, int total)? onSendProgress,
+  }) async {
+    for (var i = 0; i < paths.length; i++) {
+      await _client.multipart(
+        ApiEndpoints.assets,
+        files: [UploadFile(field: 'asset', path: paths[i])],
+        onSendProgress: onSendProgress == null
+            ? null
+            : (sent, total) => onSendProgress(
+                i * 1000 + (total <= 0 ? 0 : (sent * 1000 ~/ total)),
+                paths.length * 1000,
+              ),
+      );
+    }
+  }
 
   Future<dynamic> submitVerification({
     required String idType,

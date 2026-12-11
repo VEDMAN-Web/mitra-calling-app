@@ -26,10 +26,7 @@ class UsersScreen extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const PartnerAppBar(
-                    title: AppStrings.users,
-                    showBack: false,
-                  ),
+                  const PartnerAppBar(title: AppStrings.users, showBack: false),
                   Expanded(
                     child: state.isLoading
                         ? const _UsersShimmerGrid()

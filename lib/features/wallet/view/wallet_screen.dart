@@ -526,7 +526,7 @@ class _WithdrawSheetState extends State<_WithdrawSheet> {
             style: AppTypography.field,
             decoration: InputDecoration(
               hintText: AppStrings.amountHint,
-              prefixText: '₹ ',
+              prefixText: '💎 ',
               errorText: _error,
               isDense: true,
               border: border,

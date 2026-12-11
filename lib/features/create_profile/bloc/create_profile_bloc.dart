@@ -13,7 +13,7 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
   CreateProfileBloc({
     required this._repository,
     bool isEditing = false,
-    this.pollInterval = const Duration(milliseconds: 300),
+    this.pollInterval = const Duration(seconds: 2),
     this.pollTimeout = const Duration(minutes: 5),
   }) : super(CreateProfileState(isEditing: isEditing)) {
     on<CreateProfileStarted>(_onStarted);
@@ -158,25 +158,12 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
         name: profile.displayName,
         languages: profile.languages,
         bio: profile.about,
+        age: state.isAgeValid ? state.age : null,
         avatarPath: state.avatarPath,
       );
       if (!state.isEditing) {
-        await _uploadPreviewVideoAndWait(state.previewVideoPath!, emit);
-        emit(
-          state.copyWith(
-            submitStepLabel: AppStrings.uploadingProfileVideos,
-            submitProgress: 0.0,
-          ),
-        );
-        await _repository.uploadProfileVideos(
-          state.videoPaths.whereType<String>().toList(),
-          onProgress: (sent, total) => emit(
-            state.copyWith(
-              submitStepLabel: AppStrings.uploadingProfileVideos,
-              submitProgress: total <= 0 ? null : sent / total,
-            ),
-          ),
-        );
+        // Preview video / reel hidden from this flow:
+        // await _uploadPreviewVideoAndWait(state.previewVideoPath!, emit);
         emit(
           state.copyWith(
             submitStepLabel: AppStrings.uploadingGalleryPhotos,
@@ -213,10 +200,8 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
     }
   }
 
-  /// Uploads the preview clip, then — since encoding happens on the
-  /// server after the upload call returns — polls the partner's own
-  /// record until it reports `READY` (success), `FAILED` (surfaced as an
-  /// error, same as any other failed step), or [pollTimeout] passes.
+  /// Uploads the preview clip; a `FAILED` status in the response is
+  /// surfaced as an error like any other failed step.
   Future<void> _uploadPreviewVideoAndWait(
     String path,
     Emitter<CreateProfileState> emit,
@@ -236,28 +221,10 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
         ),
       ),
     );
-    if (status == 'READY') return;
+    // The upload call is the whole client-side job: the server encodes the
+    // clip in the background, so there is nothing to wait on here.
     if (status == 'FAILED') {
       throw const ApiException(AppStrings.previewVideoFailed);
-    }
-    emit(
-      state.copyWith(
-        submitStepLabel: AppStrings.processingPreviewVideo,
-        submitProgress: null,
-      ),
-    );
-    final deadline = DateTime.now().add(pollTimeout);
-    while (true) {
-      await Future<void>.delayed(pollInterval);
-      if (isClosed) return;
-      status = await _repository.fetchPreviewVideoStatus() ?? status;
-      if (status == 'READY') return;
-      if (status == 'FAILED') {
-        throw const ApiException(AppStrings.previewVideoFailed);
-      }
-      if (DateTime.now().isAfter(deadline)) {
-        throw const ApiException(AppStrings.previewVideoTimedOut);
-      }
     }
   }
 }

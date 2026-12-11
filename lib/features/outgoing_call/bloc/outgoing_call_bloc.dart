@@ -226,9 +226,8 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
         );
       case EngineRemoteJoined(:final uid):
         emit(state.copyWith(remoteUid: uid, isReconnecting: false));
-        _clock ??= Stream<void>.periodic(
-          const Duration(seconds: 1),
-        ).listen((_) => add(const _OutgoingTicked()));
+        _clock ??= Stream<void>.periodic(const Duration(seconds: 1))
+            .listen((_) => add(const _OutgoingTicked()));
       case EngineRemoteLeft(:final dropped):
         emit(state.copyWith(remoteUid: null, isReconnecting: dropped));
       case EngineReconnecting():
@@ -323,14 +322,18 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
       CallEndReason.outOfDiamonds => AppStrings.callEndedOutOfDiamonds,
       CallEndReason.connectionLost => AppStrings.callEndedConnectionLost,
       _ => AppStrings.callEndedAfter(
-        Formatters.duration(event.ended.durationSeconds ?? state.elapsedSeconds),
+        Formatters.duration(
+          event.ended.durationSeconds ?? state.elapsedSeconds,
+        ),
       ),
     };
     emit(
       state
           .copyWith(phase: OutgoingCallPhase.ended, isEnding: false)
           .withNotice(
-            wasUnanswered ? AppStrings.callNoAnswerFrom(state.user.name) : message,
+            wasUnanswered
+                ? AppStrings.callNoAnswerFrom(state.user.name)
+                : message,
             unanswered: wasUnanswered,
           ),
     );

@@ -54,7 +54,7 @@ class DashboardScreen extends StatelessWidget {
           child: BlocBuilder<DashboardBloc, DashboardState>(
             builder: (context, state) {
               final summary = state.summary;
-              final gifts = state.gifts;
+              // Gift UI disabled: final gifts = state.gifts;
               return RefreshIndicator(
                 onRefresh: () async {
                   bloc.add(const DashboardStarted());
@@ -72,10 +72,10 @@ class DashboardScreen extends StatelessWidget {
                           isToggling: state.isToggling,
                           onToggle: (v) => bloc.add(DashboardOnlineToggled(v)),
                         ),
-                        if (summary != null && gifts != null)
+                        if (summary != null)
                           _Body(
                             summary: summary,
-                            gifts: gifts,
+                            // Gift UI disabled: gifts: gifts,
                             onOpenRewards: onOpenRewards,
                             onOpenUsers: onOpenUsers,
                           )
@@ -119,9 +119,10 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final minHeight = (MediaQuery.sizeOf(context).height * 0.41).clamp(
-      250.0,
-      380.0,
+    // Reduced from 0.41 / 250–380 to make the header shorter.
+    final minHeight = (MediaQuery.sizeOf(context).height * 0.33).clamp(
+      200.0,
+      300.0,
     );
     return Container(
       constraints: BoxConstraints(minHeight: minHeight),
@@ -178,19 +179,6 @@ class _Header extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     const Spacer(),
-                    Container(
-                      width: 42,
-                      height: 42,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.16),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.28),
-                        ),
-                      ),
-                      child: const Text('🔔', style: TextStyle(fontSize: 21)),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 22),
@@ -383,13 +371,13 @@ class _Toggle extends StatelessWidget {
 class _Body extends StatelessWidget {
   const _Body({
     required this.summary,
-    required this.gifts,
+    // Gift UI disabled: required this.gifts,
     required this.onOpenRewards,
     required this.onOpenUsers,
   });
 
   final DashboardSummary summary;
-  final GiftSummary gifts;
+  // Gift UI disabled: final GiftSummary gifts;
   final VoidCallback onOpenRewards;
   final VoidCallback onOpenUsers;
 
@@ -407,38 +395,6 @@ class _Body extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _EarningCard(
-                    gradient: AppColors.fixedPayGradient,
-                    icon: Icons.account_balance_wallet_rounded,
-                    label: AppStrings.todaysFixedPay,
-                    amount: Formatters.rupees(summary.fixedPay),
-                    note: AppStrings.fixedPayNote,
-                    onTap: openPayout,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _EarningCard(
-                    gradient: AppColors.giftBonusGradient,
-                    icon: Icons.card_giftcard_rounded,
-                    label: AppStrings.todaysGiftBonus,
-                    amount: Formatters.rupees(summary.giftBonus),
-                    note: AppStrings.fromGifts(
-                      Formatters.diamonds(gifts.giftDiamonds),
-                      gifts.sharePercent,
-                    ),
-                    onTap: onOpenRewards,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 26),
           const _SectionTitle(AppStrings.todaysKpis),
           const SizedBox(height: 15),
           Row(
@@ -471,17 +427,17 @@ class _Body extends StatelessWidget {
           const SizedBox(height: 26),
           _UsersPreviewSection(onSeeAll: onOpenUsers),
           const SizedBox(height: 15),
-          PressableScale(
-            analyticsName: 'payout_banner',
-            onTap: openPayout,
-            scale: 0.99,
-            child: _PayoutBanner(
-              title:
-                  '${AppStrings.totalDayPayout}'
-                  '${Formatters.rupees(summary.totalPayout)}',
-              text: AppStrings.totalDayPayoutDesc,
-            ),
-          ),
+          // PressableScale(
+          //   analyticsName: 'payout_banner',
+          //   onTap: openPayout,
+          //   scale: 0.99,
+          //   child: _PayoutBanner(
+          //     title:
+          //         '${AppStrings.totalDayPayout}'
+          //         '${Formatters.rupees(summary.totalPayout)}',
+          //     text: AppStrings.totalDayPayoutDesc,
+          //   ),
+          // ),
         ],
       ),
     );

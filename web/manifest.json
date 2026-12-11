@@ -1,6 +1,6 @@
 {
-    "name": "mitra_partner_app",
-    "short_name": "mitra_partner_app",
+    "name": "Dream Meet Partner App",
+    "short_name": "Dream Meet Partner App",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

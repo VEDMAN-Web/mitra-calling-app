@@ -39,15 +39,15 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     try {
       final profile = _repository.fetchProfile();
       final summary = _repository.fetchDashboard();
-      final gifts = _repository.fetchGiftSummary();
+      // Gift UI disabled: final gifts = _repository.fetchGiftSummary();
       // Runs in parallel and throws the first failure.
-      await Future.wait([profile, summary, gifts]);
+      await Future.wait([profile, summary]);
       final today = await summary;
       emit(
         state.copyWith(
           profile: await profile,
           summary: today,
-          gifts: await gifts,
+          // Gift UI disabled: gifts: await gifts,
           isOnline: today.isOnline,
           isRefreshing: false,
         ),

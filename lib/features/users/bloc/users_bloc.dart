@@ -19,10 +19,7 @@ class UsersBloc extends Bloc<UsersEvent, UsersState> {
 
   final PartnerRepository _repository;
 
-  Future<void> _onStarted(
-    UsersStarted event,
-    Emitter<UsersState> emit,
-  ) async {
+  Future<void> _onStarted(UsersStarted event, Emitter<UsersState> emit) async {
     if (state.isRefreshing) return;
     emit(state.copyWith(isRefreshing: true, error: null));
     try {

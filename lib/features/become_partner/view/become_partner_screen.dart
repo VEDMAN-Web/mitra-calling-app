@@ -65,17 +65,16 @@ class BecomePartnerScreen extends StatelessWidget {
                         const ListCard(
                           children: [
                             ListCardRow(
-                              leading: IconTile(
-                                icon: Icons.currency_rupee_rounded,
-                              ),
+                              leading: IconTile(icon: Icons.diamond_rounded),
                               title: AppStrings.fixedDailyPay,
                               subtitle: AppStrings.fixedDailyPayDesc,
                             ),
-                            ListCardRow(
-                              leading: IconTile(emoji: '🎁'),
-                              title: AppStrings.giftBonus50,
-                              subtitle: AppStrings.giftBonus50Desc,
-                            ),
+                            // Gift UI disabled:
+                            // ListCardRow(
+                            //   leading: IconTile(emoji: '🎁'),
+                            //   title: AppStrings.giftBonus50,
+                            //   subtitle: AppStrings.giftBonus50Desc,
+                            // ),
                             ListCardRow(
                               leading: IconTile(emoji: '📊'),
                               title: AppStrings.kpisTracked,
@@ -163,7 +162,7 @@ class _Hero extends StatelessWidget {
                 ],
               ),
               child: Icon(
-                Icons.currency_rupee_rounded,
+                Icons.diamond_rounded,
                 color: AppColors.white,
                 size: coin * 0.55,
               ),

@@ -13,6 +13,7 @@ class ApiEndpoints {
   static const String previewVideo = '/partners/me/preview-video';
   static const String videos = '/partners/me/videos';
   static const String assets = '/partners/me/assets';
+  static const String reels = '/partners/me/reels';
   static const String verification = '/partners/verification';
   static const String availability = '/partners/availability';
   static const String dashboard = '/partners/dashboard';

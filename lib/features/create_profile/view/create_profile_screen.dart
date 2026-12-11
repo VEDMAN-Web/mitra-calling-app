@@ -132,16 +132,6 @@ class _FormState extends State<_Form> {
     }
   }
 
-  Future<void> _pickVideoSlot(int slot) async {
-    final bloc = context.read<CreateProfileBloc>();
-    try {
-      final path = await context.read<MediaPicker>().pickVideo();
-      if (path != null) bloc.add(CreateProfileVideoPicked(slot, path));
-    } catch (_) {
-      if (mounted) AppSnackbar.error(context, AppStrings.videoPickFailed);
-    }
-  }
-
   /// [room] is how many more photos fit before the 5-photo limit.
   Future<void> _pickGalleryPhotos(int room) async {
     final bloc = context.read<CreateProfileBloc>();
@@ -228,16 +218,13 @@ class _FormState extends State<_Form> {
               label: AppStrings.age,
               controller: _age,
               fieldKey: const Key('age-field'),
-              readOnly: widget.isEditing,
               helper: AppStrings.ageHint,
               keyboardType: TextInputType.number,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(2),
               ],
-              onChanged: widget.isEditing
-                  ? null
-                  : (v) => bloc.add(CreateProfileAgeChanged(v)),
+              onChanged: (v) => bloc.add(CreateProfileAgeChanged(v)),
             ),
             BlocBuilder<CreateProfileBloc, CreateProfileState>(
               buildWhen: (p, c) => p.ageError != c.ageError,
@@ -275,14 +262,14 @@ class _FormState extends State<_Form> {
               maxLines: 3,
               onChanged: (v) => bloc.add(CreateProfileAboutChanged(v)),
             ),
-            // Preview video, profile videos and the gallery are asked for
+            // Preview video and the gallery are asked for
             // only once, when the profile is first created.
             if (!widget.isEditing) ...[
               const SizedBox(height: 22),
-              _PreviewVideoSection(onTap: _pickPreviewVideo),
-              const SizedBox(height: 22),
-              _ProfileVideosSection(onPickSlot: _pickVideoSlot),
-              const SizedBox(height: 22),
+              // Reel/preview video hidden here; Add Reel lives on the Profile
+              // screen.
+              // _PreviewVideoSection(onTap: _pickPreviewVideo),
+              // const SizedBox(height: 22),
               _GalleryPhotosSection(onAddPhotos: _pickGalleryPhotos),
             ],
             const SizedBox(height: 14),
@@ -509,7 +496,7 @@ class _PreviewVideoSection extends StatelessWidget {
                         child: Text(
                           state.hasPreviewVideo
                               ? AppStrings.previewVideoSelected
-                              : AppStrings.tapToUpload,
+                              : AppStrings.tapToUploadVideo,
                           style: AppTypography.rowTitle.copyWith(
                             fontSize: 14,
                             color: state.hasPreviewVideo
@@ -527,107 +514,6 @@ class _PreviewVideoSection extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-/// The 3 required profile-video slots, side by side.
-class _ProfileVideosSection extends StatelessWidget {
-  const _ProfileVideosSection({required this.onPickSlot});
-
-  final ValueChanged<int> onPickSlot;
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocBuilder<CreateProfileBloc, CreateProfileState>(
-      buildWhen: (p, c) =>
-          p.videoPaths != c.videoPaths || p.showValidation != c.showValidation,
-      builder: (context, state) {
-        final showError = state.showValidation && !state.videosComplete;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _SectionHeader(
-              label: AppStrings.profileVideos,
-              count:
-                  '${state.videosPicked}/${CreateProfileState.requiredVideos}',
-            ),
-            const SizedBox(height: 4),
-            Text(AppStrings.profileVideosHint, style: AppTypography.caption),
-            const SizedBox(height: AppDimensions.sm),
-            Row(
-              children: [
-                for (var i = 0; i < state.videoPaths.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 10),
-                  Expanded(
-                    child: _VideoSlot(
-                      key: Key('video-slot-$i'),
-                      filled: state.videoPaths[i] != null,
-                      label: '${AppStrings.profileVideos} ${i + 1}',
-                      error: showError,
-                      onTap: () => onPickSlot(i),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            if (showError) _FieldError(AppStrings.profileVideosRequired),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _VideoSlot extends StatelessWidget {
-  const _VideoSlot({
-    super.key,
-    required this.filled,
-    required this.label,
-    required this.error,
-    required this.onTap,
-  });
-
-  final bool filled;
-  final String label;
-  final bool error;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return PressableScale(
-      onTap: onTap,
-      scale: 0.97,
-      child: DashedBorderBox(
-        color: error && !filled ? AppColors.decline : AppColors.dashedBorder,
-        background: AppColors.requestCardBg,
-        radius: AppDimensions.radiusMd,
-        child: SizedBox(
-          height: 84,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                filled ? Icons.check_circle_rounded : Icons.add_rounded,
-                size: 22,
-                color: filled ? AppColors.success : AppColors.purpleBright,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                filled ? label : AppStrings.tapToUpload,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: filled ? AppColors.success : AppColors.purpleDeep,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
