@@ -26,8 +26,9 @@ export async function updateMe(req: Request, res: Response) {
   const existing = await Partner.findById(req.actor!.id).select("avatarUrl");
   if (!existing) throw new HttpError(404, "Partner not found");
 
-  const { name, languages, bio, avatarUrl: avatarUrlField, phone, email } = req.body as {
+  const { name, age, languages, bio, avatarUrl: avatarUrlField, phone, email } = req.body as {
     name?: string;
+    age?: string | number;
     languages?: string[];
     bio?: string;
     avatarUrl?: string;
@@ -47,6 +48,7 @@ export async function updateMe(req: Request, res: Response) {
       {
         $set: {
           ...(name && { name }),
+          ...(age !== undefined && { age: Number(age) }),
           ...(languages && { languages }),
           ...(bio !== undefined && { bio }),
           ...(avatarUrl !== undefined && { avatarUrl }),
