@@ -36,6 +36,11 @@ export async function updateMe(req: Request, res: Response) {
     email?: string;
   };
 
+  if (age !== undefined) {
+    const n = Number(age);
+    if (!Number.isInteger(n) || n < 18) throw new HttpError(400, "Age must be a number, 18 or above");
+  }
+
   const avatarFile = req.file;
   const avatarUrl = avatarFile ? await uploadedFileUrl(avatarFile) : avatarUrlField;
 
