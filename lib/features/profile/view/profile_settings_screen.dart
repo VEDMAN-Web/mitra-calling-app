@@ -71,13 +71,15 @@ class _SettingsList extends StatelessWidget {
   final DashboardSummary summary;
   final VoidCallback onOpenAvailability;
 
-  Future<void> _confirmLogout(BuildContext context) {
+  Future<void> _confirmLogout(BuildContext context, {bool delete = false}) {
     final bloc = context.read<ProfileBloc>();
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) =>
-          BlocProvider.value(value: bloc, child: const _LogoutDialog()),
+      builder: (_) => BlocProvider.value(
+        value: bloc,
+        child: _LogoutDialog(deleteAccount: delete),
+      ),
     );
   }
 
@@ -245,6 +247,18 @@ class _SettingsList extends StatelessWidget {
               trailing: const RowChevron(),
               onTap: () => _confirmLogout(context),
             ),
+            ListCardRow(
+              padding: rowPadding,
+              leading: const IconTile(
+                icon: Icons.delete_forever_rounded,
+                iconColor: AppColors.decline,
+              ),
+              title: AppStrings.deleteAccount,
+              analyticsName: AppStrings.deleteAccount,
+              subtitle: AppStrings.deleteAccountDesc,
+              trailing: const RowChevron(),
+              onTap: () => _confirmLogout(context, delete: true),
+            ),
           ],
         ),
         const SizedBox(height: 15),
@@ -257,12 +271,15 @@ class _SettingsList extends StatelessWidget {
   }
 }
 
-/// Asks before logging out, then shows progress until the request ends.
+/// Asks before logging out (or deleting the account), then shows progress
+/// until the request ends.
 ///
 /// On success the screen's listener replaces the whole stack with Login.
 /// On failure the dialog closes and the screen shows the error.
 class _LogoutDialog extends StatelessWidget {
-  const _LogoutDialog();
+  const _LogoutDialog({this.deleteAccount = false});
+
+  final bool deleteAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -294,32 +311,48 @@ class _LogoutDialog extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const _LogoutBadge(),
+                    _LogoutBadge(
+                      icon: deleteAccount
+                          ? Icons.delete_forever_rounded
+                          : Icons.logout_rounded,
+                    ),
                     const SizedBox(height: AppDimensions.xl),
                     Text(
-                      AppStrings.logoutConfirm,
+                      deleteAccount
+                          ? AppStrings.deleteAccountConfirm
+                          : AppStrings.logoutConfirm,
                       textAlign: TextAlign.center,
                       style: AppTypography.appBarTitle,
                     ),
                     const SizedBox(height: AppDimensions.sm),
                     Text(
-                      AppStrings.logoutConfirmDesc,
+                      deleteAccount
+                          ? AppStrings.deleteAccountConfirmDesc
+                          : AppStrings.logoutConfirmDesc,
                       textAlign: TextAlign.center,
                       style: AppTypography.subtitle,
                     ),
                     const SizedBox(height: AppDimensions.xxl),
                     PrimaryButton(
-                      key: const Key('logout-confirm'),
-                      label: AppStrings.logout,
+                      key: Key(
+                        deleteAccount ? 'delete-account-confirm' : 'logout-confirm',
+                      ),
+                      label: deleteAccount
+                          ? AppStrings.deleteAccount
+                          : AppStrings.logout,
                       isLoading: busy,
                       gradient: _logoutGradient,
-                      leading: const Icon(
-                        Icons.logout_rounded,
+                      leading: Icon(
+                        deleteAccount
+                            ? Icons.delete_forever_rounded
+                            : Icons.logout_rounded,
                         size: 20,
                         color: AppColors.white,
                       ),
                       onPressed: () => context.read<ProfileBloc>().add(
-                        const ProfileLogoutRequested(),
+                        deleteAccount
+                            ? const ProfileDeleteAccountRequested()
+                            : const ProfileLogoutRequested(),
                       ),
                     ),
                     const SizedBox(height: AppDimensions.md),
@@ -364,7 +397,9 @@ const LinearGradient _logoutGradient = LinearGradient(
 
 /// Gradient logout icon in soft pink halos.
 class _LogoutBadge extends StatelessWidget {
-  const _LogoutBadge();
+  const _LogoutBadge({this.icon = Icons.logout_rounded});
+
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -394,11 +429,7 @@ class _LogoutBadge extends StatelessWidget {
               ),
             ],
           ),
-          child: const Icon(
-            Icons.logout_rounded,
-            size: 26,
-            color: AppColors.white,
-          ),
+          child: Icon(icon, size: 26, color: AppColors.white),
         ),
       ),
     );

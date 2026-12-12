@@ -16,6 +16,12 @@ class ProfileLogoutRequested extends ProfileEvent {
   const ProfileLogoutRequested();
 }
 
+/// Permanently deletes the account on the server, then clears the session.
+/// Reuses the logout progress/result flags so the screen behaves the same.
+class ProfileDeleteAccountRequested extends ProfileEvent {
+  const ProfileDeleteAccountRequested();
+}
+
 /// Uploads new posts (images, via the asset API) or one reel (video), then
 /// refreshes the profile so the new media shows up.
 class ProfileMediaUploadRequested extends ProfileEvent {

@@ -27,4 +27,7 @@ class AuthApiService {
 
   /// Ends the session on the server; sent with the Bearer token.
   Future<dynamic> logout() => _client.post(ApiEndpoints.logout);
+
+  /// Permanently deletes the partner account; sent with the Bearer token.
+  Future<dynamic> deleteAccount() => _client.delete(ApiEndpoints.me);
 }

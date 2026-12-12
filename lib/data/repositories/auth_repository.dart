@@ -38,6 +38,14 @@ class AuthRepository {
     await _storage.clear();
   }
 
+  /// Deletes the account on the server, then clears the saved session.
+  ///
+  /// If the request fails it throws and the session is kept.
+  Future<void> deleteAccount() async {
+    await _api.deleteAccount();
+    await _storage.clear();
+  }
+
   Future<AuthSession> _saveSession(Object? body) async {
     final session = AuthSession.fromJson(Json.map(body));
     await _storage.saveToken(session.token);

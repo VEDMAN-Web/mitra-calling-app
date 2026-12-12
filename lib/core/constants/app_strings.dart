@@ -326,6 +326,13 @@ class AppStrings {
   static const String logoutConfirmDesc =
       'You will need to verify your phone number again to sign in.';
   static const String loggedOut = 'You have been logged out';
+  static const String deleteAccount = 'Delete account';
+  static const String deleteAccountDesc =
+      'Permanently remove your account and data';
+  static const String deleteAccountConfirm = 'Delete your account?';
+  static const String deleteAccountConfirmDesc =
+      'Your profile, photos, videos and account data will be permanently '
+      'deleted. This cannot be undone.';
   static const String cancel = 'Cancel';
 
   // Common states

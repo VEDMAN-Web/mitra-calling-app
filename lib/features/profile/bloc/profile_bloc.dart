@@ -19,6 +19,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     // Also used to refresh after Edit profile returns, and to retry.
     on<ProfileStarted>(_onStarted);
     on<ProfileLogoutRequested>(_onLogoutRequested);
+    on<ProfileDeleteAccountRequested>(_onDeleteAccountRequested);
     on<ProfileMediaUploadRequested>(_onMediaUpload);
   }
 
@@ -101,12 +102,22 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
   Future<void> _onLogoutRequested(
     ProfileLogoutRequested event,
     Emitter<ProfileState> emit,
+  ) => _endSession(emit, _auth.logout);
+
+  Future<void> _onDeleteAccountRequested(
+    ProfileDeleteAccountRequested event,
+    Emitter<ProfileState> emit,
+  ) => _endSession(emit, _auth.deleteAccount);
+
+  Future<void> _endSession(
+    Emitter<ProfileState> emit,
+    Future<void> Function() request,
   ) async {
     // Ignore repeat taps while a request is running or after logging out.
     if (state.isLoggingOut || state.loggedOut) return;
     emit(state.copyWith(isLoggingOut: true, logoutError: null));
     try {
-      await _auth.logout();
+      await request();
       emit(state.copyWith(isLoggingOut: false, loggedOut: true));
     } catch (e) {
       // The session is kept so the partner stays signed in.
