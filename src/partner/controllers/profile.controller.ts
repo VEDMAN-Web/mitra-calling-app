@@ -26,14 +26,20 @@ export async function updateMe(req: Request, res: Response) {
   const existing = await Partner.findById(req.actor!.id).select("avatarUrl");
   if (!existing) throw new HttpError(404, "Partner not found");
 
-  const { name, languages, bio, avatarUrl: avatarUrlField, phone, email } = req.body as {
+  const { name, age, languages, bio, avatarUrl: avatarUrlField, phone, email } = req.body as {
     name?: string;
+    age?: string | number;
     languages?: string[];
     bio?: string;
     avatarUrl?: string;
     phone?: string;
     email?: string;
   };
+
+  if (age !== undefined) {
+    const n = Number(age);
+    if (!Number.isInteger(n) || n < 18) throw new HttpError(400, "Age must be a number, 18 or above");
+  }
 
   const avatarFile = req.file;
   const avatarUrl = avatarFile ? await uploadedFileUrl(avatarFile) : avatarUrlField;
@@ -47,6 +53,7 @@ export async function updateMe(req: Request, res: Response) {
       {
         $set: {
           ...(name && { name }),
+          ...(age !== undefined && { age: Number(age) }),
           ...(languages && { languages }),
           ...(bio !== undefined && { bio }),
           ...(avatarUrl !== undefined && { avatarUrl }),

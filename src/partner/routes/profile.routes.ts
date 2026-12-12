@@ -24,7 +24,7 @@ router.get("/me", asyncHandler(getMe));
  * @openapi
  * /partners/me:
  *   patch:
- *     summary: Edit my partner profile (display name, languages, bio, avatar, phone, email)
+ *     summary: Edit my partner profile (display name, age, languages, bio, avatar, phone, email)
  *     description: Updates one or more of the authenticated partner's editable profile fields. Omitted fields are left unchanged.
  *     tags: [Partner Profile]
  *     requestBody:
@@ -34,6 +34,7 @@ router.get("/me", asyncHandler(getMe));
  *             type: object
  *             properties:
  *               name: { type: string, description: "New display name shown to users." }
+ *               age: { type: number, minimum: 18, description: "Partner's age; must be at least 18." }
  *               languages: { type: array, items: { type: string }, description: "Languages this partner speaks." }
  *               bio: { type: string, description: "Short bio shown on the partner's profile." }
  *               avatar: { type: string, format: binary, description: "Profile photo file - uploaded and stored, served back as avatarUrl" }
@@ -44,6 +45,7 @@ router.get("/me", asyncHandler(getMe));
  *             type: object
  *             properties:
  *               name: { type: string, description: "New display name shown to users." }
+ *               age: { type: number, minimum: 18, description: "Partner's age; must be at least 18." }
  *               languages: { type: array, items: { type: string }, description: "Languages this partner speaks." }
  *               bio: { type: string, description: "Short bio shown on the partner's profile." }
  *               avatarUrl: { type: string, description: "Direct URL to use as the avatar instead of uploading a file." }

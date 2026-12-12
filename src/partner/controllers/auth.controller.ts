@@ -36,7 +36,7 @@ export async function verifyOtp(req: Request, res: Response) {
       isSelfRegistered: true,
       isReal: true,
       isOnline: false,
-      verificationStatus: "in_review",
+      verificationStatus: "not_submitted",
       phone,
       name: `Partner ${phone.slice(-4)}`,
     });
@@ -91,7 +91,7 @@ export async function verifyEmailOtp(req: Request, res: Response) {
       isSelfRegistered: true,
       isReal: true,
       isOnline: false,
-      verificationStatus: "in_review",
+      verificationStatus: "not_submitted",
       email: normalizedEmail,
       name: `Partner ${normalizedEmail.split("@")[0]}`,
     });
