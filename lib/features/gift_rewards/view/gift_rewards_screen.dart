@@ -156,13 +156,13 @@ class _Content extends StatelessWidget {
                 ),
             ],
           ),
-        if (gifts.isLoadingMore) const LoadMoreIndicator(),
-        const SizedBox(height: 15),
-        const TipCard(
-          title: AppStrings.howThisWorks,
-          text: AppStrings.howThisWorksDesc,
-          padding: EdgeInsets.fromLTRB(16, 20, 16, 18),
-        ),
+        // if (gifts.isLoadingMore) const LoadMoreIndicator(),
+        // const SizedBox(height: 15),
+        // const TipCard(
+        //   title: AppStrings.howThisWorks,
+        //   text: AppStrings.howThisWorksDesc,
+        //   padding: EdgeInsets.fromLTRB(16, 20, 16, 18),
+        // ),
       ],
     );
   }

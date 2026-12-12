@@ -2,6 +2,7 @@ import '../../core/network/api_client.dart';
 import '../../core/storage/session_storage.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/json_parsing.dart';
+import '../models/blocked_user.dart';
 import '../models/earnings_models.dart';
 import '../models/gift_record.dart';
 import '../models/id_document_type.dart';
@@ -99,6 +100,35 @@ class PartnerRepository {
     List<String> paths, {
     void Function(int sent, int total)? onProgress,
   }) => _api.uploadGalleryAssets(paths, onSendProgress: onProgress);
+
+  /// Users this partner has blocked, newest first as the server sends them.
+  Future<List<BlockedUser>> fetchBlockedUsers() async {
+    final body = Json.map(await _api.getBlocks());
+    return [
+      for (final item in Json.list(body['blocks']))
+        BlockedUser.fromJson(Json.map(item)),
+    ];
+  }
+
+  Future<void> blockUser(String userId) async {
+    await _api.blockUser(userId);
+  }
+
+  Future<void> unblockUser(String userId) async {
+    await _api.unblockUser(userId);
+  }
+
+  Future<void> reportUser({
+    required String userId,
+    required ReportReason reason,
+    String? note,
+  }) async {
+    await _api.reportUser(
+      userId: userId,
+      reason: reason.apiValue,
+      note: note?.trim(),
+    );
+  }
 
   /// Uploads the ID and selfie; the status becomes in_review.
   Future<void> submitVerification({

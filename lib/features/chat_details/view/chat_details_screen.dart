@@ -17,6 +17,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/tip_card.dart';
 import '../../../data/models/chat_models.dart';
 import '../../../data/repositories/chat_repository.dart';
+import '../../safety/view/user_safety_actions.dart';
 import '../bloc/chat_details_bloc.dart';
 
 class ChatDetailsScreen extends StatelessWidget {
@@ -108,6 +109,42 @@ class _ChatHeader extends StatelessWidget {
               ],
             ),
           ),
+          if (chat.userId.isNotEmpty)
+            PopupMenuButton<String>(
+              key: const Key('chat-safety-menu'),
+              icon: const Icon(
+                Icons.more_vert_rounded,
+                color: AppColors.heading,
+              ),
+              onSelected: (value) async {
+                if (value == 'report') {
+                  await showReportUserSheet(
+                    context,
+                    userId: chat.userId,
+                    name: chat.name,
+                  );
+                } else {
+                  final blocked = await blockUserFlow(
+                    context,
+                    userId: chat.userId,
+                    name: chat.name,
+                  );
+                  if (blocked && context.mounted) {
+                    Navigator.of(context).maybePop();
+                  }
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'report',
+                  child: Text(AppStrings.reportUser),
+                ),
+                PopupMenuItem(
+                  value: 'block',
+                  child: Text(AppStrings.blockUser),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -131,20 +168,18 @@ class _MessageListState extends State<_MessageList> {
     super.didUpdateWidget(old);
     final before = old.state.messages.items;
     final after = widget.state.messages.items;
-    if (after.isEmpty || identical(before, after)) return;
+    if (before.isEmpty || after.isEmpty || identical(before, after)) return;
     final newest = after.last;
-    final isNew = before.isEmpty || before.last.id != newest.id;
-    if (!isNew || before.isEmpty) return;
-    // Follow the conversation: always for the partner's own message,
-    // otherwise only if they were already reading the latest messages.
-    final nearBottom =
-        !_scroll.hasClients ||
-        _scroll.position.maxScrollExtent - _scroll.position.pixels < 240;
+    if (before.last.id == newest.id) return;
+    // The list is reversed (offset 0 is the latest message), so the first
+    // load and older pages need no scrolling. Follow new messages: always for
+    // the partner's own, otherwise only if already reading the latest ones.
+    final nearBottom = !_scroll.hasClients || _scroll.position.pixels < 240;
     if (newest.isMine || nearBottom) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_scroll.hasClients) return;
         _scroll.animateTo(
-          _scroll.position.maxScrollExtent,
+          0,
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
@@ -172,47 +207,54 @@ class _MessageListState extends State<_MessageList> {
       );
     }
     final messages = state.messages.items;
+    final items = <Widget>[
+      Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          decoration: BoxDecoration(
+            color: AppColors.incomingBubble,
+            borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+          ),
+          child: const Text(
+            AppStrings.today,
+            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          ),
+        ),
+      ),
+      const SizedBox(height: 22),
+      if (messages.isEmpty && !state.hasCallRequest)
+        const EmptyStateView(message: AppStrings.noMessages, emoji: '💬'),
+      for (final m in messages) ...[
+        _Bubble(message: m),
+        const SizedBox(height: 13),
+      ],
+      if (state.messages.isLoadingMore) const LoadMoreIndicator(),
+      if (state.hasCallRequest) ...[
+        const SizedBox(height: 18),
+        _CallRequestCard(
+          onLater: () => bloc.add(const ChatCallRequestDeferred()),
+          onAccept: () => bloc.add(const ChatCallRequestAccepted()),
+        ),
+      ],
+      const SizedBox(height: 13),
+      const TipCard(
+        prefix: AppStrings.rememberPrefix,
+        text: AppStrings.rememberText,
+      ),
+    ];
+    // Reversed so the list opens at the latest message with no scrolling;
+    // the Align keeps short chats at the top like before.
     return LoadMoreListener(
       onLoadMore: () => bloc.add(const ChatDetailsMoreRequested()),
-      child: ListView(
-        controller: _scroll,
-        reverse: false,
-        padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
-        children: [
-          Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-              decoration: BoxDecoration(
-                color: AppColors.incomingBubble,
-                borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-              ),
-              child: const Text(
-                AppStrings.today,
-                style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-              ),
-            ),
-          ),
-          const SizedBox(height: 22),
-          if (messages.isEmpty && !state.hasCallRequest)
-            const EmptyStateView(message: AppStrings.noMessages, emoji: '💬'),
-          for (final m in messages) ...[
-            _Bubble(message: m),
-            const SizedBox(height: 13),
-          ],
-          if (state.messages.isLoadingMore) const LoadMoreIndicator(),
-          if (state.hasCallRequest) ...[
-            const SizedBox(height: 18),
-            _CallRequestCard(
-              onLater: () => bloc.add(const ChatCallRequestDeferred()),
-              onAccept: () => bloc.add(const ChatCallRequestAccepted()),
-            ),
-          ],
-          const SizedBox(height: 13),
-          const TipCard(
-            prefix: AppStrings.rememberPrefix,
-            text: AppStrings.rememberText,
-          ),
-        ],
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ListView(
+          controller: _scroll,
+          reverse: true,
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
+          children: items.reversed.toList(),
+        ),
       ),
     );
   }

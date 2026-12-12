@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
+import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/avatars.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../data/models/partner_user.dart';
 import '../../outgoing_call/view/outgoing_call_screen.dart';
 import '../../outgoing_call/view/user_busy_dialog.dart';
+import '../../safety/view/user_safety_actions.dart';
+import '../bloc/users_bloc.dart';
 
 /// A user's name and photo with a video-call button, used by the Users tab
 /// grid and the Home screen's Users preview section.
@@ -170,8 +174,59 @@ class UserCallTile extends StatelessWidget {
               ],
             ),
           ),
+          // Report / Block menu, floated over the card's top-right corner so
+          // the existing layout is untouched.
+          Positioned(
+            top: 2,
+            right: 2,
+            child: PopupMenuButton<String>(
+              key: Key('user-menu-${user.id}'),
+              tooltip: '',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 140),
+              icon: const Icon(
+                Icons.more_vert_rounded,
+                size: 20,
+                color: AppColors.textSecondary,
+              ),
+              iconSize: 20,
+              style: IconButton.styleFrom(
+                minimumSize: const Size(32, 32),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onSelected: (value) => _onMenu(context, value),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'report',
+                  child: Text(AppStrings.reportUser),
+                ),
+                PopupMenuItem(
+                  value: 'block',
+                  child: Text(AppStrings.blockUser),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _onMenu(BuildContext context, String value) async {
+    if (value == 'report') {
+      await showReportUserSheet(context, userId: user.id, name: user.name);
+      return;
+    }
+    final blocked = await blockUserFlow(
+      context,
+      userId: user.id,
+      name: user.name,
+    );
+    if (!blocked || !context.mounted) return;
+    // Refresh the Users list so the blocked user's card goes away.
+    try {
+      context.read<UsersBloc>().add(const UsersStarted());
+    } catch (_) {}
   }
 }

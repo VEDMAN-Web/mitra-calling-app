@@ -7,7 +7,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/router/app_router.dart';
-import '../../../core/widgets/mitra_logo.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/state_views.dart';
@@ -166,9 +166,7 @@ class _LoginContentState extends State<_LoginContent> {
         child: Column(
           children: [
             const Spacer(flex: 23),
-            const MitraLogo(fontSize: 46),
-            const SizedBox(height: 10),
-            const PartnerBadge(fontSize: 12),
+            const AppLogo(size: 150),
             const Spacer(flex: 20),
             const SizedBox(height: 24),
             const Text(
@@ -221,15 +219,6 @@ class _LoginContentState extends State<_LoginContent> {
               ),
             ),
             const SizedBox(height: 22),
-            Text(
-              AppStrings.loginFooter,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 10,
-                color: Colors.white.withValues(alpha: 0.75),
-              ),
-            ),
-            const SizedBox(height: AppDimensions.lg),
           ],
         ),
       ),

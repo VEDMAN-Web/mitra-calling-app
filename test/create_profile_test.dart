@@ -121,10 +121,7 @@ void main() {
       );
 
       expect(api.paths('PATCH'), contains('/partners/me'));
-      expect(
-        api.paths('POST'),
-        contains('/partners/me/assets'),
-      );
+      expect(api.paths('POST'), contains('/partners/me/assets'));
       // Order matches the swagger doc's upload endpoints.
       final order = api.requests
           .where((r) => r.path.startsWith('/partners/me/'))
@@ -151,9 +148,8 @@ void main() {
 
     test('a failure partway through stops the rest and is reported', () async {
       final api = FakeApi();
-      api.routes['POST /partners/me/assets'] = (_) => const FakeReply({
-        'message': 'Add 3 to 5 photos',
-      }, status: 400);
+      api.routes['POST /partners/me/assets'] = (_) =>
+          const FakeReply({'message': 'Add 3 to 5 photos'}, status: 400);
       final bloc = await _started(api);
       final path = _fileOfSize(1024).path;
       bloc.add(const CreateProfileNameChanged('Priya'));
@@ -189,6 +185,48 @@ void main() {
         );
         expect(api.paths('PATCH'), contains('/partners/me'));
         expect(api.paths('POST'), isEmpty);
+        await bloc.close();
+      },
+    );
+
+    Future<(FakeApi, CreateProfileBloc)> editing() async {
+      final api = FakeApi();
+      final deps = await fakeDependencies(api);
+      final bloc = CreateProfileBloc(
+        repository: deps.partners,
+        isEditing: true,
+      );
+      bloc.add(const CreateProfileStarted());
+      await bloc.stream.firstWhere(
+        (s) => s.status != CreateProfileStatus.loading,
+      );
+      return (api, bloc);
+    }
+
+    test('PATCH /partners/me carries the edited age as a number', () async {
+      final (api, bloc) = await editing();
+      bloc.add(const CreateProfileAgeChanged('27'));
+      bloc.add(const CreateProfileSubmitted());
+      await bloc.stream.firstWhere(
+        (s) => s.status == CreateProfileStatus.saved,
+      );
+      final patch = api.requests.firstWhere(
+        (r) => r.method == 'PATCH' && r.path == '/partners/me',
+      );
+      expect((patch.data as Map)['age'], 27);
+      expect(bloc.state.profile!.age, 27);
+      await bloc.close();
+    });
+
+    test(
+      'an under-18 age in edit mode is blocked before any request',
+      () async {
+        final (api, bloc) = await editing();
+        bloc.add(const CreateProfileAgeChanged('17'));
+        bloc.add(const CreateProfileSubmitted());
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(api.paths('PATCH'), isEmpty);
+        expect(bloc.state.ageError, AppStrings.ageMinimum);
         await bloc.close();
       },
     );
@@ -233,9 +271,7 @@ void main() {
       await tester.pumpWidget(harness(deps));
       await tester.pumpAndSettle();
 
-      for (final key in const [
-        'gallery-add-tile',
-      ]) {
+      for (final key in const ['gallery-add-tile']) {
         await tester.ensureVisible(find.byKey(Key(key)));
         await tester.tap(find.byKey(Key(key)));
         await tester.pumpAndSettle();

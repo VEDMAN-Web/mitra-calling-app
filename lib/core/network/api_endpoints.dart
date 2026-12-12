@@ -21,6 +21,11 @@ class ApiEndpoints {
   static const String giftsSummary = '/partners/gifts/summary';
   static const String gifts = '/partners/gifts';
 
+  // Partner Safety
+  static const String blocks = '/partners/blocks';
+  static String block(String userId) => '/partners/blocks/$userId';
+  static const String reports = '/partners/reports';
+
   // Partner Wallet
   static const String wallet = '/partners/wallet';
   static const String walletTransactions = '/partners/wallet/transactions';

@@ -14,6 +14,8 @@ import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../data/models/earnings_models.dart';
 import '../../../data/models/partner_profile.dart';
+import '../../safety/view/help_safety_screen.dart';
+import '../../web_page/view/web_page_screen.dart';
 import '../bloc/profile_bloc.dart';
 
 /// Profile-related options (edit profile, verification, wallet, availability,
@@ -139,15 +141,15 @@ class _SettingsList extends StatelessWidget {
                 bloc.add(const ProfileStarted());
               },
             ),
-            ListCardRow(
-              padding: rowPadding,
-              leading: const IconTile(emoji: '💰'),
-              title: AppStrings.walletPayouts,
-              analyticsName: AppStrings.walletPayouts,
-              subtitle: AppStrings.walletPayoutsDesc,
-              trailing: const RowChevron(),
-              onTap: () => navigator.pushNamed(AppRoutes.wallet),
-            ),
+            // ListCardRow(
+            //   padding: rowPadding,
+            //   leading: const IconTile(emoji: '💰'),
+            //   title: AppStrings.walletPayouts,
+            //   analyticsName: AppStrings.walletPayouts,
+            //   subtitle: AppStrings.walletPayoutsDesc,
+            //   trailing: const RowChevron(),
+            //   onTap: () => navigator.pushNamed(AppRoutes.wallet),
+            // ),
             ListCardRow(
               padding: rowPadding,
               leading: const IconTile(emoji: '📊'),
@@ -157,23 +159,79 @@ class _SettingsList extends StatelessWidget {
               trailing: const RowChevron(),
               onTap: () => navigator.pushNamed(AppRoutes.payoutSummary),
             ),
+            // ListCardRow(
+            //   padding: rowPadding,
+            //   leading: const IconTile(emoji: '🟢'),
+            //   title: AppStrings.availabilitySettings,
+            //   analyticsName: AppStrings.availabilitySettings,
+            //   subtitle: AppStrings.availabilitySettingsDesc,
+            //   trailing: const RowChevron(),
+            //   onTap: onOpenAvailability,
+            // ),
+            // ListCardRow(
+            //   padding: rowPadding,
+            //   leading: const IconTile(emoji: '🛟'),
+            //   title: AppStrings.helpSafety,
+            //   analyticsName: AppStrings.helpSafety,
+            //   subtitle: AppStrings.helpSafetyDesc,
+            //   trailing: const RowChevron(),
+            //   onTap: () => navigator.push(
+            //     MaterialPageRoute<void>(
+            //       settings: const RouteSettings(name: 'help_safety'),
+            //       builder: (_) => const HelpSafetyScreen(),
+            //     ),
+            //   ),
+            // ),
             ListCardRow(
               padding: rowPadding,
-              leading: const IconTile(emoji: '🟢'),
-              title: AppStrings.availabilitySettings,
-              analyticsName: AppStrings.availabilitySettings,
-              subtitle: AppStrings.availabilitySettingsDesc,
+              leading: const IconTile(icon: Icons.description_rounded),
+              title: AppStrings.termsConditions,
+              analyticsName: AppStrings.termsConditions,
+              subtitle: AppStrings.termsConditionsDesc,
               trailing: const RowChevron(),
-              onTap: onOpenAvailability,
+              onTap: () => navigator.push(
+                MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: 'terms-conditions'),
+                  builder: (_) => const WebPageScreen(
+                    title: AppStrings.termsConditions,
+                    url: 'https://crushcallspartnerapp.blogspot.com/p/terms-conditions.html',
+                  ),
+                ),
+              ),
             ),
             ListCardRow(
               padding: rowPadding,
-              leading: const IconTile(emoji: '🛟'),
-              title: AppStrings.helpSafety,
-              analyticsName: AppStrings.helpSafety,
-              subtitle: AppStrings.helpSafetyDesc,
+              leading: const IconTile(icon: Icons.privacy_tip_rounded),
+              title: AppStrings.privacyPolicy,
+              analyticsName: AppStrings.privacyPolicy,
+              subtitle: AppStrings.privacyPolicyDesc,
               trailing: const RowChevron(),
-              onTap: () {},
+              onTap: () => navigator.push(
+                MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: 'privacy-policy'),
+                  builder: (_) => const WebPageScreen(
+                    title: AppStrings.privacyPolicy,
+                    url: 'https://crushcallspartnerapp.blogspot.com/p/privacy-policy.html',
+                  ),
+                ),
+              ),
+            ),
+            ListCardRow(
+              padding: rowPadding,
+              leading: const IconTile(icon: Icons.support_agent_rounded),
+              title: AppStrings.helpSupport,
+              analyticsName: AppStrings.helpSupport,
+              subtitle: AppStrings.helpSupportDesc,
+              trailing: const RowChevron(),
+              onTap: () => navigator.push(
+                MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: 'help-support'),
+                  builder: (_) => const WebPageScreen(
+                    title: AppStrings.helpSupport,
+                    url: 'https://crushcallspartnerapp.blogspot.com/p/help-support.html',
+                  ),
+                ),
+              ),
             ),
             ListCardRow(
               padding: rowPadding,

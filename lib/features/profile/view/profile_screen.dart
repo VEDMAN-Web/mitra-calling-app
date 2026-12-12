@@ -416,14 +416,6 @@ class _ProfileInfo extends StatelessWidget {
               // ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            '${AppStrings.partnerIdPrefix}${profile.partnerId}',
-            style: const TextStyle(
-              fontSize: 11.5,
-              color: AppColors.textSecondary,
-            ),
-          ),
           if (profile.about.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(

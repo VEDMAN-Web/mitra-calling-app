@@ -5,7 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/config/splash_duration.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
-import '../../../core/widgets/mitra_logo.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/partner_repository.dart';
 import '../bloc/splash_bloc.dart';
@@ -102,13 +102,7 @@ class _SplashBody extends StatelessWidget {
                             child: child,
                           ),
                         ),
-                        child: const Column(
-                          children: [
-                            MitraLogo(fontSize: 62),
-                            SizedBox(height: 22),
-                            PartnerBadge(fontSize: 15),
-                          ],
-                        ),
+                        child: AppLogo(size: (w * 0.62).clamp(180.0, 280.0)),
                       ),
                       const Spacer(flex: 13),
                       const Padding(

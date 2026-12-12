@@ -7,7 +7,7 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../core/widgets/mitra_logo.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/shimmer_loading.dart';
@@ -163,20 +163,7 @@ class _Header extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            MitraLogo(fontSize: 26),
-                            SizedBox(width: 8),
-                            PartnerBadge(fontSize: 10),
-                          ],
-                        ),
-                      ),
-                    ),
+                    const AppLogo(size: 52),
                     const SizedBox(width: 8),
                     const Spacer(),
                   ],

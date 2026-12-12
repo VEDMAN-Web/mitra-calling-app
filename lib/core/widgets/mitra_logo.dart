@@ -4,7 +4,7 @@ import '../constants/app_colors.dart';
 import '../constants/app_strings.dart';
 import '../constants/app_typography.dart';
 
-/// "mitra♡" wordmark (same construction as the user app's logo).
+/// "Crush Call♡" wordmark.
 class MitraLogo extends StatelessWidget {
   const MitraLogo({
     super.key,

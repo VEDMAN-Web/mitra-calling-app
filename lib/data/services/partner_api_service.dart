@@ -108,6 +108,32 @@ class PartnerApiService {
     }
   }
 
+  // Partner Safety
+
+  /// Users I have blocked.
+  Future<dynamic> getBlocks() => _client.get(ApiEndpoints.blocks);
+
+  /// Blocks a user (idempotent).
+  Future<dynamic> blockUser(String userId) =>
+      _client.post(ApiEndpoints.block(userId));
+
+  Future<dynamic> unblockUser(String userId) =>
+      _client.delete(ApiEndpoints.block(userId));
+
+  /// Files a safety report: `{userId, reason, note?}`.
+  Future<dynamic> reportUser({
+    required String userId,
+    required String reason,
+    String? note,
+  }) => _client.post(
+    ApiEndpoints.reports,
+    data: {
+      'userId': userId,
+      'reason': reason,
+      if (note != null && note.isNotEmpty) 'note': note,
+    },
+  );
+
   Future<dynamic> submitVerification({
     required String idType,
     required String idImagePath,

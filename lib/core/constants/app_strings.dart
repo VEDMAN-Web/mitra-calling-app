@@ -1,8 +1,8 @@
 class AppStrings {
   AppStrings._();
 
-  static const String appName = 'mitra';
-  static const String appTitle = 'Dream Meet Partner App';
+  static const String appName = 'Crush Call';
+  static const String appTitle = 'Crush Call : Partner App';
   static const String partner = 'Partner';
   static const String continueLabel = 'Continue';
   static const String save = 'Save';
@@ -35,7 +35,7 @@ class AppStrings {
   // 03 Become a partner
   static const String welcome = 'Welcome';
   static const String becomeA = 'Become a ';
-  static const String mitraPartner = 'Mitra Partner';
+  static const String mitraPartner = 'Crush Call Partner';
   // Gift UI disabled:
   // static const String becomeSubtitle =
   //     'You will be paid a fixed daily amount for showing up and talking to '
@@ -45,7 +45,7 @@ class AppStrings {
       'users.';
   static const String fixedDailyPay = 'Fixed daily pay';
   static const String fixedDailyPayDesc =
-      'Attendance-based payout handled directly by Mitra';
+      'Attendance-based payout handled directly by Crush Call';
   static const String giftBonus50 = '50% gift bonus';
   static const String giftBonus50Desc =
       'Keep half of the value of gifts sent by users';
@@ -152,7 +152,7 @@ class AppStrings {
   static const String youAreOffline = 'You’re Offline';
   static const String todaysFixedPay = 'Today’s fixed pay';
   static const String fixedPayNote =
-      'Attendance marked • settled by Mitra directly';
+      'Attendance marked • settled by Crush Call directly';
   static const String todaysGiftBonus = 'Today’s gift bonus';
   static const String todaysKpis = 'Today’s KPIs';
   static const String callsCompleted = 'Calls completed';
@@ -220,7 +220,7 @@ class AppStrings {
   static const String totalGifts = 'Total gifts';
   static const String howThisWorks = 'How this works';
   static const String howThisWorksDesc =
-      'If a user sends a ₹100 gift, your bonus is ₹50. Mitra keeps the '
+      'If a user sends a ₹100 gift, your bonus is ₹50. Crush Call keeps the '
       'remaining ₹50 before fees and costs.';
   static const String valuePrefix = 'value ';
 
@@ -234,7 +234,7 @@ class AppStrings {
   static const String minutes = 'minutes';
   static const String noWithdrawals = 'No in-app withdrawals';
   static const String noWithdrawalsDesc =
-      'Partners do not cash out through the app. Mitra settles the total '
+      'Partners do not cash out through the app. Crush Call settles the total '
       'directly in person based on your attendance pay.';
   static const String settlementMethod = 'Settlement method';
   static const String settlementMethodDesc =
@@ -270,6 +270,41 @@ class AppStrings {
   static const String availabilitySettings = 'Availability settings';
   static const String availabilitySettingsDesc =
       'Go online / offline and notification preferences';
+  static const String blockedUsers = 'Blocked users';
+  static const String noBlockedUsers = 'You haven’t blocked anyone.';
+  static const String safetyInfo =
+      'To report or block someone, open your chat with them and tap the ⋮ '
+      'menu. Blocked users can’t call or message you, and they are never '
+      'told they were blocked.';
+  static String blockedOn(String date) => 'Blocked on $date';
+  static const String unblock = 'Unblock';
+  static const String unblockTitle = 'Unblock this user?';
+  static String unblockMessage(String name) =>
+      '$name will be able to call and message you again.';
+  static const String block = 'Block';
+  static const String blockUser = 'Block user';
+  static const String reportUser = 'Report user';
+  static String blockTitle(String name) => 'Block $name?';
+  static const String blockMessage =
+      'They won’t be able to call or message you, and they won’t be told '
+      'you blocked them.';
+  static const String userBlocked = 'User blocked';
+  static String reportTitle(String name) => 'Report $name';
+  static const String reportSubtitle =
+      'Tell us what happened. Our team will review it.';
+  static const String reportNoteHint = 'Add details (optional)';
+  static const String reportReasonRequired = 'Please choose a reason';
+  static const String submitReport = 'Submit report';
+  static const String reportSent = 'Report sent. Thank you.';
+  static const String somethingWentWrong = 'Something went wrong. Try again.';
+  static const String termsConditions = 'Terms & Conditions';
+  static const String termsConditionsDesc = 'Read our terms of use';
+  static const String privacyPolicy = 'Privacy Policy';
+  static const String privacyPolicyDesc = 'How we handle your data';
+  static const String helpSupport = 'Help & Support';
+  static const String helpSupportDesc = 'Get help and contact us';
+  static const String pageLoadFailed =
+      "Couldn't load this page. Check your connection and try again.";
   static const String helpSafety = 'Help & safety';
   static const String helpSafetyDesc =
       'Support, blocked users and reporting tools';
@@ -287,7 +322,7 @@ class AppStrings {
       'Balance, withdrawals and payout details';
   static const String logout = 'Log out';
   static const String logoutDesc = 'Sign out of this device';
-  static const String logoutConfirm = 'Log out of Mitra Partner?';
+  static const String logoutConfirm = 'Log out of Crush Call Partner?';
   static const String logoutConfirmDesc =
       'You will need to verify your phone number again to sign in.';
   static const String loggedOut = 'You have been logged out';
@@ -360,7 +395,7 @@ class AppStrings {
 
   // Video calls.
   static const String incomingCall = 'Incoming call';
-  static const String mitraVideoCall = 'Mitra video call';
+  static const String mitraVideoCall = 'Crush Call video call';
   static const String speaker = 'Speaker';
   static const String flip = 'Flip';
   static const String callConnecting = 'Connecting…';
@@ -432,7 +467,7 @@ class AppStrings {
   static const String ifsc = 'IFSC code';
   static const String panOptional = 'PAN (optional)';
   static const String payoutAccountNote =
-      'Any change is reviewed by Mitra before you can withdraw.';
+      'Any change is reviewed by Crush Call before you can withdraw.';
   static const String payoutSaved = 'Payout details saved • pending review';
   static const String savePayoutDetails = 'Save payout details';
 }
