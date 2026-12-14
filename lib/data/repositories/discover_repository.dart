@@ -79,6 +79,18 @@ class DiscoverRepository {
     return PartnerVideosResponse.fromJson(response.data);
   }
 
+  /// `GET /api/discover/{partnerId}/videos/fallback`: the partner's next
+  /// unwatched video, ignoring the real-call check. Used when the partner
+  /// is on a call or did not answer. Throws `ApiException` on failure.
+  Future<PartnerVideosResponse> getPartnerVideosFallback(
+    String partnerId,
+  ) async {
+    final response = await _api.get(
+      ApiEndpoints.partnerVideosFallback(partnerId),
+    );
+    return PartnerVideosResponse.fromJson(response.data);
+  }
+
   /// `POST /api/discover/{partnerId}/videos/watched` with `{url}`: the
   /// partner's video [url] (as sent by [getPartnerVideos]) was watched.
   /// Throws `ApiException` on failure.

@@ -33,6 +33,7 @@ import '../../reels/bloc/reels_bloc.dart';
 import '../../reels/view/reels_screen.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../video_call/view/diamonds_ran_out_dialog.dart';
+import '../../video_call/view/video_call_screen.dart';
 import '../../permissions/view/permissions_sheet.dart';
 import '../../profile/bloc/profile_bloc.dart';
 import '../../profile/view/profile_screen.dart';
@@ -77,13 +78,20 @@ class HomeScreen extends StatelessWidget {
             freeCall: ctx.read<FreeCallRepository>(),
           ),
         ),
-        // Real (Agora) video calls, started when the videos API says `real`.
+        // Real (Agora) video calls with partners who are real and free.
         BlocProvider(
-          create: (ctx) => RealCallBloc(
-            repository: ctx.read<RealCallRepository>(),
-            engine: ctx.read<RealCallEngine>(),
-            permissions: PermissionService(),
-          ),
+          create: (ctx) {
+            final discoverCalls = ctx.read<DiscoverVideoCallBloc>();
+            return RealCallBloc(
+              repository: ctx.read<RealCallRepository>(),
+              engine: ctx.read<RealCallEngine>(),
+              permissions: PermissionService(),
+              // A video call is on or being fetched: decline incoming calls.
+              isOtherCallActive: () =>
+                  discoverCalls.state.videoCall != null ||
+                  discoverCalls.state.checkingProfile != null,
+            );
+          },
         ),
         // Diamond balance and packs of the Coins tab, shared with the
         // Discover header chip. (Moved up from WalletScreen unchanged; Home
@@ -141,6 +149,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   /// The real (Agora) call screen.
   Route<void>? _realCallRoute;
+
+  /// The video call (recorded video) screen.
+  Route<void>? _videoCallRoute;
 
   /// Who the last real call was with, read by the "Call ended" SnackBar's
   /// Report/Block action; set from the state just before it ends.
@@ -244,6 +255,39 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           FadeTransition(opacity: animation, child: child),
     );
     _realCallRoute = route;
+    navigator.push(route);
+  }
+
+  /// Shows / removes the video call screen with the state's `videoCall`.
+  void _onVideoCallChanged(BuildContext context, DiscoverVideoCallState state) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final old = _videoCallRoute;
+    if (old != null && old.isActive) navigator.removeRoute(old);
+    _videoCallRoute = null;
+    final profile = state.videoCall;
+    final url = state.videos?.callVideoUrl(0);
+    if (profile == null || url == null) return;
+    MessageNotificationBanner.hide();
+    final bloc = context.read<DiscoverVideoCallBloc>();
+    void send(DiscoverVideoCallEvent event) {
+      if (!bloc.isClosed) bloc.add(event);
+    }
+
+    final route = PageRouteBuilder<void>(
+      opaque: true,
+      transitionDuration: const Duration(milliseconds: 350),
+      reverseTransitionDuration: const Duration(milliseconds: 200),
+      pageBuilder: (_, _, _) => VideoCallScreen(
+        profile: profile,
+        videoUrl: url,
+        onEnd: () => send(const DiscoverVideoCallEnded()),
+        onPlaybackStarted: () => send(const DiscoverVideoCallPlaybackStarted()),
+        onPlaybackFailed: () => send(const DiscoverVideoCallPlaybackFailed()),
+      ),
+      transitionsBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+    );
+    _videoCallRoute = route;
     navigator.push(route);
   }
 
@@ -386,6 +430,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       // Home is going away: do not leave a call screen behind.
       route.navigator?.removeRoute(route);
     }
+    final video = _videoCallRoute;
+    if (video != null && video.isActive) video.navigator?.removeRoute(video);
     // Home is going away (e.g. logout): no message banner left behind.
     MessageNotificationBanner.hide();
     // Logged out or session expired: close the chat socket.
@@ -458,7 +504,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listenWhen: (a, b) => b.notice != 0 && b.notice != a.notice,
           listener: _showMessageNotification,
         ),
-        // The videos API said `real`: start the real (Agora) call.
+        // A real, free partner: start the real (Agora) call.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) => a.realCall != b.realCall && b.realCall != null,
           listener: (context, state) => context.read<RealCallBloc>().add(
@@ -469,6 +515,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         BlocListener<RealCallBloc, RealCallState>(
           listenWhen: (a, b) => a.profile != b.profile,
           listener: _onRealCallChanged,
+        ),
+        // Video call (recorded video): its screen on / off.
+        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
+          listenWhen: (a, b) => a.videoCall != b.videoCall,
+          listener: _onVideoCallChanged,
         ),
         // A real call went unanswered for 10 s: the fallback video API
         // decides what shows instead, while the connecting screen stays up

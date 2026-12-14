@@ -32,9 +32,8 @@ class DiscoverVideoCallState extends Equatable {
   /// other call (and the call icons) off meanwhile. Null when none.
   final ProfileModel? realCall;
 
-  /// The partner whose video call is on screen; null when none (no longer
-  /// set: every call is now real or "The Host is Busy", kept only so
-  /// callers that still read it keep compiling).
+  /// The partner whose video call (a recorded video) is on screen; null
+  /// when none.
   final ProfileModel? videoCall;
 
   /// No longer set (the free-call / diamonds dialog before a video call no
@@ -45,8 +44,7 @@ class DiscoverVideoCallState extends Equatable {
   /// nothing else may start meanwhile.
   final ProfileModel? checkingProfile;
 
-  /// No longer set (there is no more `/videos` fetch); kept only so
-  /// callers that still read it compile.
+  /// The videos API (or fallback) answer [videoCall] plays.
   final PartnerVideosResponse? videos;
 
   /// No longer meaningful (paired with [videoCall], which is no longer

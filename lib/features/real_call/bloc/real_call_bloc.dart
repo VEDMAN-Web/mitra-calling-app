@@ -35,7 +35,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     required PermissionService permissions,
     this.realCallDuration = const Duration(seconds: 60),
     this.noAnswerTimeout = const Duration(seconds: 10),
-  }) : _repository = repository,
+    bool Function()? isOtherCallActive,
+  }) : _isOtherCallActive = isOtherCallActive,
+       _repository = repository,
        _engine = engine,
        _permissions = permissions,
        super(const RealCallState()) {
@@ -59,6 +61,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       _repository.incomingCalls.listen((c) => add(_RealCallIncoming(c))),
     ];
   }
+
+  /// Whether a video call outside this bloc is on (or being set up): an
+  /// incoming call meanwhile is declined.
+  final bool Function()? _isOtherCallActive;
 
   final RealCallRepository _repository;
   final RealCallEngine _engine;
@@ -85,6 +91,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   bool _cancelSilently = false;
   Timer? _ticker;
 
+  /// [noAnswerTimeout] passed, or the partner cut the ringing call: the
+  /// fallback flow now decides this call, so a later `call:accepted` (or
+  /// declined / missed / ended) is ignored.
+  bool _unanswered = false;
+
+  /// The partner cut the ringing call: there is no call left to `call:end`.
+  bool _partnerCut = false;
+
   /// Auto-ends the call after [realCallDuration] in the channel.
   Timer? _autoEndTimer;
 
@@ -99,6 +113,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     final profile = event.profile;
     _cancelRequested = false;
     _cancelSilently = false;
+    _unanswered = false;
+    _partnerCut = false;
     _callId = null;
     ChatLog.log('CALL_REAL', 'start: partnerId=${profile.id}');
     ChatLog.log(
@@ -178,6 +194,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     final id = _callId;
     // Events of another call (or after this one ended) are not ours.
     if (!state.isCallActive || id == null || e.event.callId != id) return;
+    if (_unanswered) return;
     switch (e.event.name) {
       case 'call:accepted':
         if (state.status != RealCallStatus.ringing) return;
@@ -187,7 +204,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         await _joinAgoraChannel(id, channel, emit);
       case 'call:declined':
         ChatLog.log(ChatLog.agora, 'call:declined callId=$id');
-        _finish(emit, AppStrings.realCallDeclined);
+        if (state.status == RealCallStatus.ringing) {
+          _onPartnerCut(emit);
+        } else {
+          _finish(emit, AppStrings.realCallDeclined);
+        }
       case 'call:missed':
         ChatLog.log(ChatLog.agora, 'call:missed callId=$id');
         // While incoming (we never answered in time either): dismiss
@@ -208,6 +229,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         // responded: we never joined anything, so just dismiss.
         if (state.status == RealCallStatus.incoming) {
           _finish(emit, '', silent: true);
+        } else if (state.status == RealCallStatus.ringing &&
+            reason != 'out_of_diamonds') {
+          _onPartnerCut(emit);
         } else {
           _finish(
             emit,
@@ -229,6 +253,15 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           emit(state.copyWith(diamondBalance: balance.toInt()));
         }
     }
+  }
+
+  /// The partner declined, hung up or dropped while the call was ringing:
+  /// the fallback flow starts at once, without waiting for [noAnswerTimeout].
+  void _onPartnerCut(Emitter<RealCallState> emit) {
+    _noAnswerTimer?.cancel();
+    _unanswered = true;
+    _partnerCut = true;
+    emit(state.copyWith(noAnswerNotice: state.noAnswerNotice + 1));
   }
 
   /// Joins the Agora channel for [callId] (the caller's `call:accepted`
@@ -272,7 +305,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     Emitter<RealCallState> emit,
   ) async {
     final call = event.call;
-    if (state.isCallActive) {
+    if (state.isCallActive || (_isOtherCallActive?.call() ?? false)) {
       ChatLog.log(
         ChatLog.agora,
         'call:incoming callId=${call.callId} while busy: auto-declining',
@@ -411,6 +444,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       _cancelRequested = true;
       return;
     }
+    // Already unanswered: close at once, so a fallback answer arriving while
+    // `call:end` is pending cannot reopen anything.
+    if (_unanswered) {
+      final partnerCut = _partnerCut;
+      _finish(emit, AppStrings.realCallCancelled);
+      if (!partnerCut) await _endOnServer(id);
+      return;
+    }
     final seconds = state.seconds;
     final wasActive = state.status == RealCallStatus.active;
     await _endOnServer(id);
@@ -439,9 +480,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       _cancelSilently = true;
       return;
     }
-    await _endOnServer(id);
-    if (emit.isDone || !state.isCallActive) return;
+    // Closed first, so the video call that replaces this one (and the next
+    // tap) never waits for the `call:end` ack.
+    final partnerCut = _partnerCut;
     _finish(emit, '', silent: true);
+    if (!partnerCut) await _endOnServer(id);
   }
 
   /// `call:end` must be sent even when the channel is left locally: it
@@ -486,6 +529,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _autoEndTimer = null;
     _noAnswerTimer?.cancel();
     _noAnswerTimer = null;
+    _unanswered = false;
+    _partnerCut = false;
     _callId = null;
     unawaited(_engine.leave());
     ChatLog.log('CALL_REAL', 'finished: ${silent ? 'fallback (no answer)' : message}');
@@ -511,6 +556,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         state.status != RealCallStatus.ringing) {
       return;
     }
+    _unanswered = true;
     emit(state.copyWith(noAnswerNotice: state.noAnswerNotice + 1));
   }
 
@@ -523,7 +569,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       await s.cancel();
     }
     final id = _callId;
-    if (id != null) {
+    if (id != null && !_partnerCut) {
       if (state.status == RealCallStatus.incoming) {
         // Never answered: decline it, not call:end (it was never ongoing).
         unawaited(_respondOnServer(id, false));

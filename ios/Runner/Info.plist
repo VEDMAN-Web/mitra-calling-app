@@ -5,15 +5,15 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Mitra uses the camera for video calls.</string>
+	<string>Crush Call uses the camera for video calls.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Mitra needs your photos so you can choose a profile picture.</string>
+	<string>Crush Call needs your photos so you can choose a profile picture.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Mitra uses the microphone for voice and video calls.</string>
+	<string>Crush Call uses the microphone for voice and video calls.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Dream Meet : Real video call</string>
+	<string>Crush Call: Real Video Calls</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -21,7 +21,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>mitra_user_app</string>
+	<string>Crush Call</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

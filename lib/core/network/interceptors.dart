@@ -80,7 +80,7 @@ class DebugLogInterceptor extends Interceptor {
   static String? _labelFor(RequestOptions options) {
     final path = options.uri.path;
     if (path.endsWith('/call-log')) return 'CALL LOG API';
-    if (RegExp(r'/api/discover/[^/]+/videos$').hasMatch(path)) {
+    if (RegExp(r'/api/discover/[^/]+/videos(/fallback)?$').hasMatch(path)) {
       return 'VIDEO API';
     }
     if (path.endsWith(ApiEndpoints.discover)) return 'DISCOVER API';

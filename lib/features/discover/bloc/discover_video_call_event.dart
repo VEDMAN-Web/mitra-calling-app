@@ -30,10 +30,19 @@ class DiscoverVideoCallDialogDismissed extends DiscoverVideoCallEvent {
   const DiscoverVideoCallDialogDismissed();
 }
 
-/// End was pressed on the call screen. No longer reachable: the Discover
-/// video-call screen never opens any more (every call is real or busy).
+/// The video call screen closes: End was pressed or the video finished.
 class DiscoverVideoCallEnded extends DiscoverVideoCallEvent {
   const DiscoverVideoCallEnded();
+}
+
+/// The partner's video actually started playing (sends "watched" once).
+class DiscoverVideoCallPlaybackStarted extends DiscoverVideoCallEvent {
+  const DiscoverVideoCallPlaybackStarted();
+}
+
+/// The player could not open the partner's video.
+class DiscoverVideoCallPlaybackFailed extends DiscoverVideoCallEvent {
+  const DiscoverVideoCallPlaybackFailed();
 }
 
 /// The call screen's timer shows [seconds]. No longer reachable, for the
@@ -53,9 +62,8 @@ class DiscoverRealCallFinished extends DiscoverVideoCallEvent {
   const DiscoverRealCallFinished();
 }
 
-/// [profile]'s real (Agora) call went unanswered for 10 s: shown at once
-/// as "The Host is Busy" (no fallback video), while the pending real call
-/// is cancelled quietly.
+/// [profile]'s real (Agora) call went unanswered for 10 s: the fallback
+/// videos API decides what shows instead.
 class DiscoverVideoCallFallbackRequested extends DiscoverVideoCallEvent {
   const DiscoverVideoCallFallbackRequested(this.profile);
 
@@ -77,4 +85,3 @@ class DiscoverVideoCallContinueRequested extends DiscoverVideoCallEvent {
 class DiscoverVideoCallContinueDismissed extends DiscoverVideoCallEvent {
   const DiscoverVideoCallContinueDismissed();
 }
-

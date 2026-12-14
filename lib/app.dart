@@ -202,7 +202,7 @@ class _AppBody extends StatelessWidget {
             key: ValueKey(localeState.language),
             navigatorKey: appNavigatorKey,
             navigatorObservers: [AnalyticsRouteObserver()],
-            title: 'Dream Meet : Real video call',
+            title: 'Crush Call: Real Video Calls',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,
             locale: localeState.language.locale,

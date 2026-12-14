@@ -21,6 +21,7 @@ import 'package:mitra_user_app/core/widgets/status_indicator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_checkout.dart';
+import 'support/fake_video_platform.dart';
 
 Map<String, dynamic> _profileJson(int i) => {
   'id': '6b05172000000000000000${i.toString().padLeft(2, '0')}',
@@ -168,6 +169,14 @@ class _FakeApiService extends Fake implements ApiService {
   /// Next profile index for the Discover list.
   int _discoverCursor = 0;
 
+  /// Extra fields on every Discover profile (`isReal`, `isOnCall`).
+  Map<String, dynamic> profileExtra = const {};
+
+  /// `video.url` of the videos / fallback APIs (null: no video left), and
+  /// every video, fallback and watched request.
+  String? callVideo;
+  final List<String> videoRequests = [];
+
   @override
   Future<ApiResponse<dynamic>> post(
     String path, {
@@ -176,6 +185,10 @@ class _FakeApiService extends Fake implements ApiService {
     Options? options,
     CancelToken? cancelToken,
   }) async {
+    if (path.endsWith('/videos/watched')) {
+      videoRequests.add('POST $path ${(data as Map)['url']}');
+      return const ApiResponse(statusCode: 200, data: {'success': true});
+    }
     if (path == '/api/diamonds/razorpay/order') {
       diamondPurchaseBodies.add(data);
       await Future<void>.delayed(purchaseDelay);
@@ -283,6 +296,15 @@ class _FakeApiService extends Fake implements ApiService {
     Options? options,
     CancelToken? cancelToken,
   }) async {
+    if (path.endsWith('/videos') || path.endsWith('/videos/fallback')) {
+      videoRequests.add('GET $path');
+      return ApiResponse(
+        statusCode: 200,
+        data: {
+          'video': callVideo == null ? null : {'url': callVideo},
+        },
+      );
+    }
     if (path == '/api/chats') {
       chatsCalls++;
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -396,7 +418,10 @@ class _FakeApiService extends Fake implements ApiService {
         'hasMore': end < totalProfiles,
         'profiles': [
           for (var i = start; i < end; i++)
-            _profileJson(repeatEvery == null ? i : i % repeatEvery!),
+            {
+              ..._profileJson(repeatEvery == null ? i : i % repeatEvery!),
+              ...profileExtra,
+            },
         ],
       },
     );
@@ -487,6 +512,7 @@ Future<_Harness> _openLogin(
   _FakePermissionService? perms,
   _FakeImagePicker? picker,
   bool purchaseDialog = false,
+  bool profileVideo = false,
   Map<String, Object> prefsValues = const {},
 }) async {
   SharedPreferences.setMockInitialValues(prefsValues);
@@ -503,7 +529,7 @@ Future<_Harness> _openLogin(
       paymentCheckout: FakeCheckout(),
       startupPopups: StartupPopups(
         showPurchaseDialog: purchaseDialog,
-        profileVideo: false,
+        profileVideo: profileVideo,
       ),
     ),
   );
@@ -571,6 +597,83 @@ Future<void> _releasePermissions(
 }
 
 void main() {
+  group('Video call from a Discover card', () {
+    const url = 'https://cdn.test/call.mp4';
+    const id = '6b0517200000000000000000';
+    const videos = 'GET /api/discover/$id/videos';
+    final screen = find.byKey(const ValueKey('video-call'));
+    final busy = find.byKey(const ValueKey('host-busy-dialog'));
+
+    Future<void> frames(WidgetTester tester) async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<FakeVideoPlatform> tapCall(
+      WidgetTester tester,
+      _FakeApiService api,
+    ) async {
+      final video = FakeVideoPlatform.install();
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(1230, 2520);
+      addTearDown(tester.view.reset);
+      await _openLogin(tester, api: api, profileVideo: true);
+      await _agreeAndOpenPermissions(tester);
+      await tester.tap(find.byKey(const ValueKey('video-call-$id')));
+      await frames(tester);
+      return video;
+    }
+
+    for (final (name, extra, request) in [
+      ('not real', <String, dynamic>{}, videos),
+      ('on a call', {'isReal': true, 'isOnCall': true}, '$videos/fallback'),
+    ]) {
+      testWidgets('$name: video screen, watched once it plays, closes when '
+          'the video ends', (tester) async {
+        final api = _FakeApiService()
+          ..profileExtra = extra
+          ..callVideo = url;
+        final video = await tapCall(tester, api);
+        expect(screen, findsOneWidget);
+        expect(find.byKey(const ValueKey('real-call-screen')), findsNothing);
+        expect(video.opened, [url]);
+        expect(api.videoRequests, [request]);
+
+        video.position = const Duration(seconds: 1);
+        await frames(tester);
+        expect(api.videoRequests, [
+          request,
+          'POST /api/discover/$id/videos/watched $url',
+        ]);
+
+        video.complete();
+        await frames(tester);
+        expect(screen, findsNothing);
+        expect(busy, findsNothing);
+        expect(api.videoRequests, hasLength(2));
+        await tester.pumpWidget(const SizedBox());
+      });
+
+      testWidgets('$name, no video: "Partner is Busy", closes to Discover', (
+        tester,
+      ) async {
+        final api = _FakeApiService()..profileExtra = extra;
+        await tapCall(tester, api);
+        expect(screen, findsNothing);
+        expect(busy, findsOneWidget);
+        expect(find.text('Partner is Busy'), findsOneWidget);
+        expect(api.videoRequests, [request]);
+        await tester.tap(find.byKey(const ValueKey('host-busy-close')));
+        await frames(tester);
+        expect(busy, findsNothing);
+        // Back on Discover (refreshed, so that partner may be gone).
+        expect(find.byType(DiscoverProfileCard), findsWidgets);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  });
+
   group('Startup popups on Home', () {
     Future<_Harness> loginWithDialog(
       WidgetTester tester, {
@@ -932,10 +1035,10 @@ void main() {
 
   group('Agreement gate', () {
     testWidgets(
-      'login UI: DREAM MEET title, no tagline/icon, agreement dialog',
+      'login UI: CRUSH CALL title, no tagline/icon, agreement dialog',
       (tester) async {
         await _openLogin(tester);
-        expect(find.text('DREAM MEET'), findsOneWidget);
+        expect(find.text('CRUSH CALL'), findsOneWidget);
         expect(find.text('Mitra'), findsNothing);
         expect(find.textContaining('Meet new people'), findsNothing);
         expect(find.byIcon(Icons.bolt_rounded), findsNothing);

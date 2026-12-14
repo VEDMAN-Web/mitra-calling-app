@@ -11,11 +11,7 @@ import 'package:mitra_user_app/features/discover/bloc/discover_bloc.dart';
 import 'package:mitra_user_app/features/discover/bloc/discover_video_call_bloc.dart';
 
 /// The Discover list and check-eligibility; everything else is unused.
-/// There is no more `/videos` request: [DiscoverVideoCallBloc] decides
-/// real-vs-busy from each [ProfileModel.isReal] it is handed directly, so
-/// the real-call and no-answer-fallback scenarios live in
-/// `real_call_test.dart` instead, alongside `DiscoverVideoCallBloc`'s
-/// `checkCallEligibility` usage after a real call.
+/// The video and fallback API scenarios live in `call_flow_test.dart`.
 class _FakeRepo extends Fake implements DiscoverRepository {
   /// Discover batches: each call returns the next name prefix.
   int profileCalls = 0;
@@ -111,7 +107,7 @@ void main() {
     });
   });
 
-  group('every tap decides real-vs-busy from isReal at once', () {
+  group('every tap follows isReal', () {
     test('a real partner connects directly, no request', () async {
       final freeCall = await makeFreeCall();
       fakeAsync((async) {
@@ -125,8 +121,8 @@ void main() {
       });
     });
 
-    test('a not-real partner shows "The Host is Busy" at once, then a '
-        'fresh Discover list', () async {
+    test('a not-real partner with a failed videos request shows "Partner '
+        'is Busy", then a fresh Discover list', () async {
       final freeCall = await makeFreeCall();
       fakeAsync((async) {
         final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)

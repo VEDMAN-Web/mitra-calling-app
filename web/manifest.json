@@ -1,6 +1,6 @@
 {
     "name": "Crush Call: Real Video Calls",
-    "short_name": "Crush Calls",
+    "short_name": "Crush Call",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

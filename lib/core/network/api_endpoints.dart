@@ -63,6 +63,10 @@ class ApiEndpoints {
   static String partnerVideos(String partnerId) =>
       '$discover/${Uri.encodeComponent(partnerId)}/videos';
 
+  /// GET: the partner's next unwatched video, skipping the real-call check.
+  static String partnerVideosFallback(String partnerId) =>
+      '${partnerVideos(partnerId)}/fallback';
+
   /// POST `{url}`: records that one of the partner's videos was watched.
   static String partnerVideoWatched(String partnerId) =>
       '${partnerVideos(partnerId)}/watched';

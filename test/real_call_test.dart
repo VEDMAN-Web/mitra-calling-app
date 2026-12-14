@@ -250,7 +250,8 @@ void main() {
       },
     );
 
-    test('not a real partner: "The Host is Busy" at once, no real call', () async {
+    test('not a real partner: no real call; a failed videos request shows '
+        '"Partner is Busy"', () async {
       final repo = _FakeDiscover();
       final b = await bloc(repo);
       b.add(const DiscoverVideoCallRequested(_partner));
@@ -391,12 +392,14 @@ void main() {
       },
     );
 
-    test('declined: ringing screen closes with a message, no Agora', () async {
+    test('declined while ringing: the fallback notice fires at once, no '
+        'message, no Agora', () async {
       await startAndRing();
       transport.server('call:declined', {'callId': 'call1'});
       await _settle();
-      expect(bloc.state.status, RealCallStatus.idle);
-      expect(bloc.state.endMessage, 'The host declined the call');
+      expect(bloc.state.noAnswerNotice, 1);
+      expect(bloc.state.status, RealCallStatus.ringing);
+      expect(bloc.state.endNotice, 0);
       expect(engine.log.where((l) => l.startsWith('join')), isEmpty);
     });
 
@@ -804,7 +807,7 @@ void main() {
     }
 
     test(
-      'no answer: "The Host is Busy" at once (no fallback video), the '
+      'no answer and a failed fallback request: "Partner is Busy", the '
       'real call is cancelled quietly, and ending it does not open the '
       'Continue Call dialog a second time',
       () async {
