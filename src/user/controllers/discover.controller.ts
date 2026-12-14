@@ -284,9 +284,18 @@ export async function listFavorites(req: Request, res: Response) {
   const favoriteIds = [...me.favorites].reverse().slice((page - 1) * limit, page * limit);
 
   const partners = await Partner.find({ _id: { $in: favoriteIds } }).select(
-    "name age bio selfieImageUrl languages isOnline"
+    "name age bio selfieImageUrl languages isOnline isReal"
   );
   const partnerById = new Map(partners.map((p) => [String(p._id), p]));
+
+  const busyPartnerIds = new Set(
+    (
+      await CallLog.find({
+        partnerId: { $in: favoriteIds },
+        status: { $in: ACTIVE_CALL_STATUSES },
+      }).select("partnerId")
+    ).map((c) => String(c.partnerId))
+  );
 
   res.json({
     page,
@@ -303,6 +312,8 @@ export async function listFavorites(req: Request, res: Response) {
         selfieImageUrl: toAbsoluteMediaUrl(p.selfieImageUrl),
         languages: p.languages,
         isOnline: p.isOnline,
+        isReal: p.isReal,
+        isOnCall: busyPartnerIds.has(String(p._id)),
         isFavorited: true,
       })),
   });

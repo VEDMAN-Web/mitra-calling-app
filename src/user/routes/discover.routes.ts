@@ -208,6 +208,8 @@ router.post("/:partnerId/favorite", asyncHandler(toggleFavorite));
  *                       selfieImageUrl: { type: string }
  *                       languages: { type: array, items: { type: string } }
  *                       isOnline: { type: boolean }
+ *                       isReal: { type: boolean }
+ *                       isOnCall: { type: boolean }
  *                       isFavorited: { type: boolean }
  */
 router.get("/favorites", asyncHandler(listFavorites));
