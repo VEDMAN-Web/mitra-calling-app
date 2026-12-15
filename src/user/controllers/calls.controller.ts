@@ -4,6 +4,7 @@ import { Partner } from "../../models/Partner";
 import { User } from "../../models/User";
 import { HttpError } from "../../common/utils/HttpError";
 import { getRatePerMinute } from "../../shared/services/callRate.service";
+import { generateAgoraToken, uidFromId } from "../../common/utils/agora";
 
 export async function checkCallEligibility(req: Request, res: Response) {
   const { partnerId } = req.body as { partnerId?: string };
@@ -20,6 +21,21 @@ export async function checkCallEligibility(req: Request, res: Response) {
   res.json({
     hasEnoughDiamonds: user.diamondBalance >= ratePerMinute,
   });
+}
+
+export async function getAgoraToken(req: Request, res: Response) {
+  const { partnerId } = req.body as { partnerId?: string };
+  if (!partnerId || !Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
+
+  const partner = await Partner.findById(partnerId).select("_id");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  // Generate a unique channel name and uid for the caller
+  const channelName = `bg_${req.userId}_${Date.now()}`;
+  const uid = uidFromId(req.userId!);
+  const token = generateAgoraToken(channelName, uid);
+
+  res.json({ channel: channelName, token, uid });
 }
 
 // Disabled: diamonds are now deducted automatically on the backend, once per minute, as soon as

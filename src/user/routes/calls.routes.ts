@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { listCallHistory } from "../../shared/controllers/calls.controller";
-import { checkCallEligibility, deductCallDiamonds } from "../controllers/calls.controller";
+import { checkCallEligibility, deductCallDiamonds, getAgoraToken } from "../controllers/calls.controller";
 
 const router = Router();
 
@@ -87,5 +87,39 @@ router.post("/check-eligibility", requireUserAuth, asyncHandler(checkCallEligibi
  *         description: User not found
  */
 router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
+
+/**
+ * @openapi
+ * /calls/agora-token:
+ *   post:
+ *     summary: Get an Agora RTC token for a background connection
+ *     description: Generates an Agora channel name and RTC token for the caller to establish a background Agora connection while playing fake/fallback videos. Does NOT ring the partner, create a call record, deduct diamonds, or trigger any billing.
+ *     tags: [Calls]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [partnerId]
+ *             properties:
+ *               partnerId: { type: string, description: "MongoDB ObjectId of the partner the user intends to connect with." }
+ *     responses:
+ *       200:
+ *         description: Agora token and channel details
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 channel: { type: string, description: "Generated Agora channel name." }
+ *                 token: { type: string, description: "Agora RTC token valid for 1 hour." }
+ *                 uid: { type: integer, description: "Numeric UID derived from the authenticated user's ID." }
+ *       400:
+ *         description: Valid partnerId is required
+ *       404:
+ *         description: Partner not found
+ */
+router.post("/agora-token", requireUserAuth, asyncHandler(getAgoraToken));
 
 export default router;
