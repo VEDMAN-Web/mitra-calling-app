@@ -1,0 +1,31 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Add publisher token utility to agora.ts and create agoraPublisher.service.ts — the Agora Media Pull REST client that starts and stops cloud players per call session. This feature is fully self-contained: it touches only src/common/utils/agora.ts (additive) and creates one new file. FEAT-002 depends on this feature's exports.",
+  "status": "completed",
+  "steps": [
+    "Step 1 — Modify src/common/utils/agora.ts. Add two exports below the existing ones. (a) `export const PUBLISHER_UID: number = parseInt(process.env.AGORA_PUBLISHER_UID ?? '999999', 10);` — reads env var, defaults to 999999. (b) `export function generatePublisherToken(channelName: string): string { return generateAgoraToken(channelName, PUBLISHER_UID); }` — reuses the existing generateAgoraToken. Do NOT touch the existing generateAgoraToken or uidFromId exports.",
+    "Step 2 — Create src/shared/services/agoraPublisher.service.ts. Full implementation as specified in the plan file at e:\\Mohit Kikani - SBT Client Project Work\\project\\mitra-calling-app\\.agents\\tasks\\agora-publisher-plan.md. Key implementation requirements follow.",
+    "Step 2a — Interface and Map: `export interface PublisherSession { callId: string; cloudPlayerId: string; startedAt: Date; }` and `const activeSessions = new Map<string, PublisherSession>();`",
+    "Step 2b — Helper: `function makeAuthHeader(): string { const key = process.env.AGORA_CUSTOMER_KEY ?? ''; const secret = process.env.AGORA_CUSTOMER_SECRET ?? ''; if (!key || !secret) { throw new Error('AGORA_CUSTOMER_KEY and AGORA_CUSTOMER_SECRET must be set'); } return 'Basic ' + Buffer.from(key + ':' + secret).toString('base64'); }`. Never log the return value.",
+    "Step 2c — `startPublisher(callId, channel, videoUrl)`: (1) Duplicate guard: if activeSessions.has(callId), log warning 'AgoraPublisher: session already active for callId=...' and return existing session. (2) Build request body: { player: { streamUrl: videoUrl, channelName: channel, uid: PUBLISHER_UID, token: generatePublisherToken(channel), videoOptions: { width: 720, height: 1280, frameRate: 15, bitrate: 800, codec: 'H264' } } }. (3) Build URL: `https://api.agora.io/${process.env.AGORA_REGION ?? 'na'}/v1/projects/${process.env.AGORA_APP_ID}/cloud-player/players`. (4) POST with Content-Type: application/json, Authorization header from makeAuthHeader(), X-Request-ID: crypto.randomUUID(). (5) Parse response body as JSON. On status 200 or 201: extract player.id as cloudPlayerId, create PublisherSession, store in activeSessions, log 'AgoraPublisher: started cloudPlayerId=... for callId=...', return session. On status 409: extract X-Resource-ID header; if present, DELETE that player (call stopPlayerById helper), then retry the POST once; on second failure return null. On any other non-2xx status: log 'AgoraPublisher: create failed status=... callId=...' (do NOT log the body which may contain token), return null. Catch all thrown errors, log message, return null.",
+    "Step 2d — Internal helper `stopPlayerById(cloudPlayerId: string): Promise<void>`: DELETE `https://api.agora.io/${region}/v1/projects/${appId}/cloud-player/players/${cloudPlayerId}` with Authorization header. On 404: log 'AgoraPublisher: player ... already gone'. On other non-2xx: log status code. Never throw.",
+    "Step 2e — `stopPublisher(callId)`: look up session in activeSessions. If not found, log 'AgoraPublisher: no session for callId=... (already stopped or never started)' and return. Call stopPlayerById(session.cloudPlayerId). Remove from activeSessions regardless of stopPlayerById outcome. Log 'AgoraPublisher: stopped callId=...'.",
+    "Step 2f — `stopAllPublishers()`: iterate activeSessions, call stopPublisher for each key. Wrap in try/catch. Log 'AgoraPublisher: stopping N dangling sessions on startup'."
+  ],
+  "acceptance_criteria": [
+    "npm run build produces zero TypeScript errors",
+    "src/common/utils/agora.ts exports PUBLISHER_UID (number) and generatePublisherToken(channelName: string): string without changing existing exports",
+    "src/shared/services/agoraPublisher.service.ts exports startPublisher, stopPublisher, stopAllPublishers with the correct signatures",
+    "activeSessions Map prevents duplicate publishers: calling startPublisher twice with the same callId returns the existing session on the second call",
+    "No credential values (Authorization header value, tokens, customer key/secret) appear in any log output",
+    "startPublisher catches all thrown errors and returns null — it never propagates an exception to the caller"
+  ],
+  "verification": [
+    "npm run build — zero TypeScript errors",
+    "npm run test:e2e — 36/36 checks passed (no regressions from agora.ts edit)",
+    "npm run test:unit — all checks passed"
+  ],
+  "blocked_reason": null,
+  "findings": "agoraPublisher.service.ts uses Node's built-in `https` module (not global fetch) for all HTTP calls because tsconfig.json sets lib:[\"ES2020\"] without DOM types — the global fetch is available at runtime (Node 26) but TypeScript would not type-check it without DOM. The https module approach is fully typed via @types/node. FEAT-002 implementer: (1) import { startPublisher, stopPublisher, stopAllPublishers } from './agoraPublisher.service'; (2) import { PUBLISHER_UID, generatePublisherToken } from '../../common/utils/agora'; (3) The 409 conflict-retry logic in startPublisher calls doCreate() twice — first attempt on 409 deletes the conflicting player then the second doCreate() is the retry. (4) activeSessions Map is module-level and persists across the process lifetime, guarding against duplicate publishers per callId. (5) The race-condition guard (after Agora POST response, check if callId was already removed from map) is implemented: if stopPublisher was called before the POST returned, the session is not stored and the new player is immediately deleted."
+}
