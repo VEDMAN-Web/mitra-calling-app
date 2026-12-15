@@ -35,6 +35,8 @@ class AuthInterceptor extends Interceptor {
 class DebugLogInterceptor extends Interceptor {
   static const Set<String> _secretKeys = {
     'token',
+    'rtctoken',
+    'agoratoken',
     'accesstoken',
     'refreshtoken',
     'authorization',
@@ -61,6 +63,15 @@ class DebugLogInterceptor extends Interceptor {
   }
 
   static String _mask(Object? body) => _redact(body).toString();
+
+  /// The token-only API's body holds an Agora token under a name this class
+  /// may not know: only its field names are ever logged.
+  static String _body(RequestOptions options, Object? data) {
+    if (options.uri.path.endsWith(ApiEndpoints.callToken)) {
+      return data is Map ? 'fields: ${data.keys.join(', ')}' : '(hidden)';
+    }
+    return _mask(data);
+  }
 
   /// Indented JSON (falls back to plain text), secrets masked.
   static String _pretty(Object? value) {
@@ -140,7 +151,7 @@ class DebugLogInterceptor extends Interceptor {
     if (label == null) {
       _log(
         '<-- ${response.statusCode} ${options.uri}\n'
-        '${_mask(response.data)}',
+        '${_body(options, response.data)}',
       );
     } else {
       _detailed(
@@ -161,7 +172,7 @@ class DebugLogInterceptor extends Interceptor {
     if (label == null) {
       _log(
         '<-- ERROR ${err.response?.statusCode} ${options.uri} '
-        '(${err.type.name}) ${_mask(err.response?.data)}',
+        '(${err.type.name}) ${_body(options, err.response?.data)}',
       );
     } else {
       final cause = err.error;

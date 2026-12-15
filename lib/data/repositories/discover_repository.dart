@@ -4,6 +4,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
 import '../../core/network/chat_socket_service.dart';
 import '../models/call_eligibility_response.dart';
+import '../models/call_token.dart';
 import '../models/discover_response.dart';
 import '../models/favorites_response.dart';
 import '../models/partner_details_response.dart';
@@ -155,5 +156,16 @@ class DiscoverRepository {
       data: {'partnerId': partnerId},
     );
     return CallEligibilityResponse.fromJson(response.data);
+  }
+
+  /// `POST /api/calls/agora-token` with `{partnerId}`: the channel and token
+  /// for the connection behind a partner's video.
+  /// Throws `ApiException` on failure.
+  Future<CallToken> getCallToken(String partnerId) async {
+    final response = await _api.post(
+      ApiEndpoints.callToken,
+      data: {'partnerId': partnerId},
+    );
+    return CallToken.fromJson(response.data);
   }
 }

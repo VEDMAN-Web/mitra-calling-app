@@ -14,6 +14,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/media/microphone_service.dart';
+import '../../../core/network/chat_log.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../data/models/profile_model.dart';
@@ -235,6 +236,10 @@ class _VideoCallViewState extends State<VideoCallScreen>
     }
     if (value.isCompleted) {
       _videoDone = true;
+      ChatLog.fakeCall(
+        'video playback completed',
+        partnerId: widget.profile.id,
+      );
       widget.onEnd();
     }
   }
@@ -300,6 +305,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
   void _onEndPressed() {
     // Ignore the tap that opened the call carrying over onto End.
     if (_closed || !_endArmed) return;
+    ChatLog.fakeCall('End pressed', partnerId: widget.profile.id);
     widget.onEnd();
   }
 

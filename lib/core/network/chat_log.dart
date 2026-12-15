@@ -23,6 +23,16 @@ class ChatLog {
     if (kDebugMode) debugPrint('[$tag] $message');
   }
 
+  /// One step of a fake / fallback video call, debug builds only:
+  /// `[FAKE_CALL] <time> partnerId=.. channelName=.. <event>`. Never pass a
+  /// token.
+  static void fakeCall(String event, {String? partnerId, String? channel}) =>
+      log(
+        'FAKE_CALL',
+        '${DateTime.now().toIso8601String()} '
+        'partnerId=${partnerId ?? '-'} channelName=${channel ?? '-'} $event',
+      );
+
   /// The real failure behind a user-facing message: exception and stack.
   static void failure(String where, Object e, [StackTrace? stack]) {
     // Unexpected failures (not plain API / network errors) go to Crashlytics.

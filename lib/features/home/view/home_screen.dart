@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/analytics/analytics_service.dart';
+import '../../../core/call/background_call_session.dart';
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
 import '../../../core/constants/app_strings.dart';
@@ -153,6 +155,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// The video call (recorded video) screen.
   Route<void>? _videoCallRoute;
 
+  /// The Agora connection behind the video call screen's video.
+  late final BackgroundCallSession _backgroundCall;
+
   /// Who the last real call was with, read by the "Call ended" SnackBar's
   /// Report/Block action; set from the state just before it ends.
   ProfileModel? _lastCallPartner;
@@ -264,9 +269,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final old = _videoCallRoute;
     if (old != null && old.isActive) navigator.removeRoute(old);
     _videoCallRoute = null;
+    // Ended, finished, failed or replaced: disconnect first.
+    unawaited(_backgroundCall.stop());
     final profile = state.videoCall;
     final url = state.videos?.callVideoUrl(0);
     if (profile == null || url == null) return;
+    unawaited(_backgroundCall.start(profile.id));
     MessageNotificationBanner.hide();
     final bloc = context.read<DiscoverVideoCallBloc>();
     void send(DiscoverVideoCallEvent event) {
@@ -295,6 +303,15 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final engine = context.read<RealCallEngine>();
+    final tokenManager = context.read<TokenManager>();
+    _backgroundCall = BackgroundCallSession(
+      engine: engine is BackgroundCallEngine
+          ? engine as BackgroundCallEngine
+          : null,
+      fetchToken: context.read<DiscoverRepository>().getCallToken,
+      userId: () => tokenManager.userId,
+    );
     // Profile Details (opened from Discover or Favorites) uses the same
     // call flow as the Discover video icon, and the chats already loaded.
     final discoverCalls = context.read<DiscoverVideoCallBloc>();
@@ -432,6 +449,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
     final video = _videoCallRoute;
     if (video != null && video.isActive) video.navigator?.removeRoute(video);
+    unawaited(_backgroundCall.stop());
     // Home is going away (e.g. logout): no message banner left behind.
     MessageNotificationBanner.hide();
     // Logged out or session expired: close the chat socket.

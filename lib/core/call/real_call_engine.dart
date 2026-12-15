@@ -62,6 +62,22 @@ abstract class RealCallEngine {
   Future<void> dispose();
 }
 
+/// A connection held behind a partner's video: in the channel, but nothing
+/// is published (camera and microphone stay with the video call screen) and
+/// nothing remote is played. It reports no [RealCallEngineEvent]s, so the
+/// real-call flow never sees it.
+abstract class BackgroundCallEngine {
+  Future<void> joinBackground({
+    required String channel,
+    required String token,
+    required int uid,
+    String partnerId,
+  });
+
+  /// Leaves the background connection; a real call's is left alone.
+  Future<void> leaveBackground();
+}
+
 /// The server's `uidFromId()`: the last 8 hex digits of the Mongo id.
 int agoraUidFromId(String id) {
   final tail = id.length > 8 ? id.substring(id.length - 8) : id;
@@ -70,10 +86,25 @@ int agoraUidFromId(String id) {
 
 /// [RealCallEngine] over `agora_rtc_engine` (communication profile, both
 /// sides publish camera and microphone).
-class AgoraRealCallEngine implements RealCallEngine {
+class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
   final _events = StreamController<RealCallEngineEvent>.broadcast();
   RtcEngine? _engine;
   String _channel = '';
+
+  /// [_engine] is a [joinBackground] connection.
+  bool _background = false;
+
+  /// Who and where the background connection is, for its debug logs.
+  String _backgroundPartner = '';
+  String _backgroundChannel = '';
+
+  /// Bumped by every [leave], so a background join that is still being set
+  /// up knows it was cancelled.
+  int _generation = 0;
+
+  /// The release in progress: the native engine is shared, so the next join
+  /// waits for it.
+  Future<void>? _releasing;
 
   @override
   Stream<RealCallEngineEvent> get events => _events.stream;
@@ -206,12 +237,108 @@ class AgoraRealCallEngine implements RealCallEngine {
   }
 
   @override
-  Future<void> leave() async {
+  Future<void> joinBackground({
+    required String channel,
+    required String token,
+    required int uid,
+    String partnerId = '',
+  }) async {
+    if (AgoraConfig.appId.isEmpty) {
+      throw StateError('Video calling is not configured (Agora App ID).');
+    }
+    final released = leave();
+    final generation = _generation;
+    bool cancelled() => generation != _generation;
+    await released;
+    if (cancelled()) return;
+    final engine = createAgoraRtcEngine();
+    _engine = engine;
+    _background = true;
+    _backgroundPartner = partnerId;
+    _backgroundChannel = channel;
+    void trace(String event) =>
+        ChatLog.fakeCall(event, partnerId: partnerId, channel: channel);
+    // Cancelled while a step was pending: that step may have revived the
+    // released engine. Left alone if another call owns it by now.
+    Future<void> discard() async {
+      if (_engine == null) await (_releasing = _release(engine));
+    }
+
+    await engine.initialize(
+      const RtcEngineContext(
+        appId: AgoraConfig.appId,
+        channelProfile: ChannelProfileType.channelProfileCommunication,
+      ),
+    );
+    if (cancelled()) return discard();
+    engine.registerEventHandler(
+      RtcEngineEventHandler(
+        onJoinChannelSuccess: (connection, elapsed) => trace(
+          'onJoinChannelSuccess localUid=${connection.localUid} '
+          'elapsedMs=$elapsed',
+        ),
+        onLeaveChannel: (connection, stats) =>
+            trace('onLeaveChannel durationSeconds=${stats.duration}'),
+        onError: (err, msg) => trace('onError code=$err message=$msg'),
+        onConnectionStateChanged: (connection, state, reason) {
+          trace('connection state=$state reason=$reason');
+          if (state == ConnectionStateType.connectionStateFailed &&
+              !cancelled()) {
+            unawaited(leave());
+          }
+        },
+      ),
+    );
+    await engine.disableAudio();
+    await engine.disableVideo();
+    if (cancelled()) return discard();
+    trace('joinChannel() called uid=$uid');
+    await engine.joinChannel(
+      token: token,
+      channelId: channel,
+      uid: uid,
+      options: const ChannelMediaOptions(
+        clientRoleType: ClientRoleType.clientRoleBroadcaster,
+        channelProfile: ChannelProfileType.channelProfileCommunication,
+        publishCameraTrack: false,
+        publishMicrophoneTrack: false,
+        autoSubscribeAudio: false,
+        autoSubscribeVideo: false,
+      ),
+    );
+    if (cancelled()) return discard();
+  }
+
+  @override
+  Future<void> leaveBackground() async {
+    if (_engine == null || _background) await leave();
+  }
+
+  @override
+  Future<void> leave() {
+    _generation++;
     final engine = _engine;
-    if (engine == null) return;
+    if (engine == null) return _releasing ?? Future<void>.value();
     _engine = null;
+    final background = _background;
+    _background = false;
+    return _releasing = _release(engine, background: background);
+  }
+
+  Future<void> _release(RtcEngine engine, {bool background = false}) async {
+    void trace(String event) {
+      if (!background) return;
+      ChatLog.fakeCall(
+        event,
+        partnerId: _backgroundPartner,
+        channel: _backgroundChannel,
+      );
+    }
+
     try {
+      trace('leaveChannel() called');
       await engine.leaveChannel();
+      trace('leaveChannel() returned');
       await engine.stopPreview();
     } catch (e) {
       ChatLog.failure('agora leave failed', e);

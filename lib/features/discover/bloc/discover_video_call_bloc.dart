@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/network/chat_log.dart';
 import '../../../data/models/partner_videos_response.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -116,11 +117,20 @@ class DiscoverVideoCallBloc
     String partnerId, {
     required bool fallback,
   }) async {
+    final api = fallback ? 'fallback videos API' : 'videos API';
+    ChatLog.fakeCall('$api request', partnerId: partnerId);
     try {
-      return fallback
+      final videos = fallback
           ? await _repository.getPartnerVideosFallback(partnerId)
           : await _repository.getPartnerVideos(partnerId);
+      ChatLog.fakeCall(
+        '$api response: flag=${videos.flag} '
+        'hasVideo=${videos.callVideoUrl(0) != null}',
+        partnerId: partnerId,
+      );
+      return videos;
     } catch (e) {
+      ChatLog.fakeCall('$api FAILED: $e', partnerId: partnerId);
       debugPrint(
         '[CALL CHECK] ${fallback ? 'fallback ' : ''}videos '
         'partner=$partnerId failed: $e',
@@ -151,6 +161,10 @@ class DiscoverVideoCallBloc
       return;
     }
     _unwatchedUrl = videos.video ?? videos.videos.first;
+    ChatLog.fakeCall(
+      'video URL received: ${videos.callVideoUrl(0)}',
+      partnerId: profile.id,
+    );
     emit(
       state._copy(
         videoCall: profile,
@@ -171,6 +185,7 @@ class DiscoverVideoCallBloc
     final url = _unwatchedUrl;
     if (partnerId == null || url == null) return;
     _unwatchedUrl = null;
+    ChatLog.fakeCall('video playback started', partnerId: partnerId);
     unawaited(
       Future.sync(() => _repository.markVideoWatched(partnerId, url))
           .catchError((Object e) {
@@ -185,6 +200,7 @@ class DiscoverVideoCallBloc
     Emitter<DiscoverVideoCallState> emit,
   ) {
     if (state.videoCall == null) return;
+    ChatLog.fakeCall('video playback FAILED', partnerId: state.videoCall!.id);
     emit(
       state._copy(
         clearVideoCall: true,
