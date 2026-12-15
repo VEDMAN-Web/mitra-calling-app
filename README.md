@@ -32,7 +32,8 @@ Requires a running MongoDB instance (default: `mongodb://localhost:27017/mitra_c
 | `MONGODB_URI`      | MongoDB connection string                             | `mongodb://localhost:27017/mitra_calling_app` |
 | `JWT_SECRET`       | Secret used to sign JWTs                              | —                                              |
 | `JWT_EXPIRES_IN`    | JWT expiry                                            | `30d`                                         |
-| `ADMIN_API_KEY`     | Shared key required in `x-admin-key` for admin routes | —                                              |
+| `ADMIN_EMAIL`       | Seeds the first `Admin` account on startup (if none exists yet) | —                              |
+| `ADMIN_PASSWORD`    | Password for that seeded admin account                | —                                              |
 | `PAYOUT_ENCRYPTION_KEY` | 64-char hex (32 bytes), encrypts partner bank account number + PAN at rest | — |
 
 ## Scripts
@@ -46,14 +47,15 @@ Requires a running MongoDB instance (default: `mongodb://localhost:27017/mitra_c
 
 ## API docs
 
-Once the server is running, there are two separate interactive Swagger pages — one per client app:
+Once the server is running, there are three separate interactive Swagger pages — one per app:
 
 ```
 http://localhost:5000/user/api-docs     # auth, discover, chats, diamonds, calls
-http://localhost:5000/partner/api-docs  # partner auth/profile/verification/availability/chats/calls/earnings + admin
+http://localhost:5000/partner/api-docs  # partner auth/profile/verification/availability/chats/calls/earnings
+http://localhost:5000/admin/api-docs    # admin auth + partner/user/withdrawal/payout/diamond-package/call-rate/report management
 ```
 
-Get a JWT via `POST /api/auth/guest` (user) or `POST /api/partners/auth/otp/verify` (partner), then click **Authorize** on the matching Swagger page and paste the token to try protected endpoints. Admin routes (on the partner docs page) use the `x-admin-key` header instead of a JWT.
+Get a JWT via `POST /api/auth/guest` (user), `POST /api/partners/auth/otp/verify` (partner), or `POST /api/auth/admin/login` (admin), then click **Authorize** on the matching Swagger page and paste the token to try protected endpoints.
 
 ## API overview
 
@@ -75,14 +77,15 @@ All routes are prefixed with `/api`.
 - **Chats** — `GET /partners/chats`, `GET/POST /partners/chats/:conversationId/messages` (same conversations as the user side, mirrored for the partner's auth)
 - **Calls** — `POST /partners/calls/:callId/respond` (accept/decline), `POST /partners/calls/:callId/end`, `GET /partners/calls/history`
 
-**Admin** (`x-admin-key` header, no JWT)
+**Admin** (`/api/admin/*`, admin JWT via `POST /auth/admin/login`)
+- **Auth** — `POST /auth/admin/login`, `POST /auth/admin/change-password`, `POST /auth/admin/forgot-password/request|verify-otp|reset`
 - `GET /admin/partners/pending`, `POST /admin/partners/:id/approve`, `POST /admin/partners/:id/reject`
 - **Withdrawals** — `GET /admin/withdrawals?status=`, `POST /admin/withdrawals/:id/mark-paid`, `POST /admin/withdrawals/:id/reject`
 - **Payout accounts** — `GET /admin/partners/:id/payout-account`, `POST /admin/partners/:id/payout-account/reveal|approve|reject`, `POST /admin/partners/:id/adjustment`
 
 ## New endpoints — request & response reference
 
-Added on the `partner-withdrawals` branch. Money fields are in **paise** (₹1 = 100 paise) unless stated otherwise. Partner endpoints need the partner JWT (`Authorization: Bearer <token>`); admin endpoints need the `x-admin-key` header instead.
+Added on the `partner-withdrawals` branch. Money fields are in **paise** (₹1 = 100 paise) unless stated otherwise. All endpoints below need a bearer JWT (partner or admin, as noted) — admin auth moved from the old `x-admin-key` header to a JWT issued by `POST /auth/admin/login`.
 
 ### Partner wallet & payout account
 
@@ -286,18 +289,26 @@ Partner ID + selfie images are uploaded via `POST /partners/verification` (multi
 
 ```
 src/
-  config/       # DB connection, diamond packages, gifts catalog, multer upload config
-  controllers/  # Route handlers
-  middleware/   # Auth guard (user/partner/admin), error handling
-  models/       # Mongoose schemas
-  routes/       # Express routers + OpenAPI JSDoc annotations
-  services/     # Shared business logic (chat, OTP — used by REST + sockets, user + partner)
-  sockets/      # Socket.io setup and handlers
-  swagger/      # Separate user/partner Swagger specs + shared schema components
-  types/        # Express type augmentation
-  utils/        # JWT helpers, async handler, HttpError
-  server.ts     # App entry point
+  user/           # User-facing app: routes/, controllers/, swagger/
+  partner/        # Partner-facing app: routes/, controllers/, swagger/
+  admin/          # Admin app: routes/, controllers/, swagger/
+  webhooks/       # Inbound webhooks (e.g. Razorpay): routes/, controllers/
+  shared/         # Logic used by more than one app
+    services/       # Business logic (chat, OTP, wallet, calls, presence, notifications...)
+    controllers/    # Handlers shared by user + partner routes (e.g. calls, chat)
+  common/         # Cross-cutting, no business logic of its own
+    middleware/     # requireAuth/requireUserAuth/requirePartnerAuth/requireAdmin, errorHandler
+    utils/          # HttpError, asyncHandler, jwt, encryption, cloudinary, agora, razorpay, onesignal...
+    types/          # Express Request augmentation (req.actor, req.userId, req.token)
+  models/         # Mongoose schemas (flat, shared by every app)
+  config/         # DB connection, diamond packages, gifts catalog, wallet/presence constants, multer upload config
+  sockets/        # Socket.io setup and handlers (chat, calls, presence)
+  swagger/        # Shared OpenAPI schema components + tag filter helper
+  scripts/        # One-off/maintenance scripts (seeding, backfills, migrations) — run manually, not on startup
+  server.ts       # App entry point
 ```
+
+Each of `user/`, `partner/` and `admin/` is a self-contained slice: `routes/` (Express routers + OpenAPI JSDoc), `controllers/` (route handlers), `swagger/` (that app's own `swaggerJsdoc` spec, built from its own routes plus any `shared`/other-app routes it re-exposes — see `src/admin/swagger/admin.swagger.ts` pulling in `user/routes/auth.routes.ts`). Logic needed by more than one slice lives in `shared/`, not duplicated per app. See [DEVELOPMENT.md](./DEVELOPMENT.md) for the conventions to follow when adding to any of this.
 
 ## Partner app: environment variables (names only)
 
@@ -328,4 +339,6 @@ After the partner logs in, the Flutter app must call `OneSignal.login(<partner _
 ## Tests
 
 - `npm run test:e2e` — end-to-end checks against a running server (see the comment at the top of `tests/e2e-partner.ts` for the timer settings it expects)
-- `npm run test:unit` — push and Google login checks (no server needed; Google login uses the local database)
+- `npm run test:unit` — push, Google login, and Razorpay checks (no server needed; stubs the external APIs)
+
+See [DEVELOPMENT.md](./DEVELOPMENT.md) for conventions to follow when adding to this backend.
