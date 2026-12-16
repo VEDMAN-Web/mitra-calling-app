@@ -11,9 +11,10 @@ import { isBlocked, isBlockedByUser } from "../shared/services/block.service";
 import { sendPushToPartner } from "../common/utils/onesignal";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
-import { generateAgoraToken, uidFromId } from "../common/utils/agora";
+import { generateAgoraToken, uidFromId, PUBLISHER_UID } from "../common/utils/agora";
 import { toAbsoluteMediaUrl } from "../common/utils/cloudinary";
 import { room } from "./rooms";
+import { startFakePartnerCall, stopFakePartnerCall } from "../shared/services/fakePartnerCall.service";
 
 type Actor = { id: string; role: ActorRole };
 type Ack = (response: Record<string, unknown>) => void;
@@ -118,6 +119,32 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
           throw new HttpError(402, "Insufficient diamond balance to start a call");
         }
         await assertPartnerCallable(partner, caller._id);
+
+        if (!partner.isReal) {
+          // Auto-accept: create the call directly as ongoing (skip ring/respond flow).
+          const call = await CallLog.create({
+            callerId: caller._id,
+            partnerId: partner._id,
+            type: "video",
+            status: "ongoing",
+            initiatedBy: "user",
+            requestedAt: new Date(),
+            acceptedAt: new Date(),
+          });
+
+          const channel = String(call._id);
+          const callerToken = generateAgoraToken(channel, uidFromId(String(caller._id)));
+
+          // Start the publisher (fetches video, registers partner join, fires cloud player).
+          // Non-blocking — publisher failure must not block the ack to Flutter.
+          void startFakePartnerCall(io, call, caller, partner).catch((err) =>
+            console.error(`Calls: fake partner call setup failed for ${call._id}`, err)
+          );
+
+          console.log(`Calls: fake partner call ${call._id} started for user ${caller._id} → partner ${partner._id}`);
+          ack?.({ call, channel, token: callerToken, publisherUid: PUBLISHER_UID });
+          return;
+        }
 
         const call = await CallLog.create({
           callerId: caller._id,
@@ -285,6 +312,12 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
       const result = await endOngoingCall(io, String(call._id), "hangup");
       if (!result) throw new HttpError(400, "Call has already ended");
+
+      // Stop publisher for fake partner calls. No-op for real calls (stopFakePartnerCall
+      // checks the activeSessions map and returns immediately if no session exists).
+      void stopFakePartnerCall(String(call._id)).catch((err) =>
+        console.error(`Calls: failed to stop publisher for ${call._id}`, err)
+      );
 
       ack?.({ call: result.call, diamondBalance: result.diamondBalance });
     } catch (err) {
