@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/analytics/analytics_service.dart';
-import '../../../core/call/background_call_session.dart';
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
 import '../../../core/constants/app_strings.dart';
@@ -155,9 +154,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// The video call (recorded video) screen.
   Route<void>? _videoCallRoute;
 
-  /// The Agora connection behind the video call screen's video.
-  late final BackgroundCallSession _backgroundCall;
-
   /// Who the last real call was with, read by the "Call ended" SnackBar's
   /// Report/Block action; set from the state just before it ends.
   ProfileModel? _lastCallPartner;
@@ -166,12 +162,16 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// dismiss below never closes a later one shown within the same 3 s.
   int _callEndedSnackbarToken = 0;
 
-  /// "The Host is Busy" (a Discover partner has no real call to connect),
-  /// never over a call that is on screen by then.
-  void _showHostBusy(BuildContext context) {
-    final discover = context.read<DiscoverVideoCallBloc>().state;
-    if (discover.videoCall != null) return;
-    showHostBusyDialog(context);
+  /// A fallback video call whose stream never started.
+  void _showConnectionError(BuildContext context) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(AppStrings.videoCallConnectionFailed),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   /// A Discover card's video icon was tapped after the free video was
@@ -269,12 +269,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final old = _videoCallRoute;
     if (old != null && old.isActive) navigator.removeRoute(old);
     _videoCallRoute = null;
-    // Ended, finished, failed or replaced: disconnect first.
-    unawaited(_backgroundCall.stop());
+    
     final profile = state.videoCall;
-    final url = state.videos?.callVideoUrl(0);
-    if (profile == null || url == null) return;
-    unawaited(_backgroundCall.start(profile.id));
+    if (profile == null) return;
+    
     MessageNotificationBanner.hide();
     final bloc = context.read<DiscoverVideoCallBloc>();
     void send(DiscoverVideoCallEvent event) {
@@ -287,7 +285,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       reverseTransitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (_, _, _) => VideoCallScreen(
         profile: profile,
-        videoUrl: url,
         onEnd: () => send(const DiscoverVideoCallEnded()),
         onPlaybackStarted: () => send(const DiscoverVideoCallPlaybackStarted()),
         onPlaybackFailed: () => send(const DiscoverVideoCallPlaybackFailed()),
@@ -303,15 +300,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final engine = context.read<RealCallEngine>();
-    final tokenManager = context.read<TokenManager>();
-    _backgroundCall = BackgroundCallSession(
-      engine: engine is BackgroundCallEngine
-          ? engine as BackgroundCallEngine
-          : null,
-      fetchToken: context.read<DiscoverRepository>().getCallToken,
-      userId: () => tokenManager.userId,
-    );
+    
     // Profile Details (opened from Discover or Favorites) uses the same
     // call flow as the Discover video icon, and the chats already loaded.
     final discoverCalls = context.read<DiscoverVideoCallBloc>();
@@ -449,7 +438,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
     final video = _videoCallRoute;
     if (video != null && video.isActive) video.navigator?.removeRoute(video);
-    unawaited(_backgroundCall.stop());
+    
     // Home is going away (e.g. logout): no message banner left behind.
     MessageNotificationBanner.hide();
     // Logged out or session expired: close the chat socket.
@@ -626,23 +615,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, state) =>
               _showDiscoverRanOutDialog(context, state.hasEnoughDiamonds),
         ),
-        // Discover video icon, partner has no video: "The Host is Busy".
+        // A fallback video call could not connect.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) =>
-              b.busyNotice != 0 && b.busyNotice != a.busyNotice,
-          listener: (context, _) => _showHostBusy(context),
-        ),
-        // Video icon found no video, or an Exclusive partner's last video
-        // just ended: after "The Host is Busy" opens, refresh the Discover
-        // list in the background (first batch only; loaded batches and
-        // card videos stay).
-        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
-          listenWhen: (a, b) =>
-              b.discoverRefreshNotice != 0 &&
-              b.discoverRefreshNotice != a.discoverRefreshNotice,
-          listener: (context, _) => context.read<DiscoverBloc>().add(
-            const DiscoverRefreshed(keepLoaded: true),
-          ),
+              b.connectionErrorNotice != 0 &&
+              b.connectionErrorNotice != a.connectionErrorNotice,
+          listener: (context, _) => _showConnectionError(context),
         ),
         // A Discover call ended before its last video (or a real call
         // ended): offer to continue with the same partner.

@@ -6,51 +6,59 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:video_player/video_player.dart';
 
-import '../../../core/config/startup_popups.dart';
+import '../../../core/call/real_call_engine.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/media/microphone_service.dart';
 import '../../../core/network/chat_log.dart';
+import '../../../core/network/token_manager.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../data/models/profile_model.dart';
+import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
+import '../../../data/repositories/real_call_repository.dart';
 
-/// A video call that plays the partner's recorded video full screen, looking
-/// like a live call: your front camera in a small window, a running timer and
-/// Speaker / Flip / Mute / End. It closes when the video finishes or End is
-/// pressed (Home removes the route).
+/// A video call whose partner video is a live Agora stream: the backend's
+/// publisher plays the partner's recorded video into the call channel and this
+/// screen joins it as a viewer. Nothing is played locally. Your front camera
+/// is in a small window, with a running timer and Speaker / Flip / Mute / End.
+/// It closes when the publisher leaves (the video finished) or End is pressed
+/// (Home removes the route, which leaves the channel).
 class VideoCallScreen extends StatefulWidget {
   const VideoCallScreen({
     super.key,
     required this.profile,
-    required this.videoUrl,
     required this.onEnd,
     required this.onPlaybackStarted,
     required this.onPlaybackFailed,
     this.microphone,
+    this.agoraEngine,
+    this.publisherTimeout = const Duration(seconds: 20),
   });
 
   final ProfileModel profile;
 
-  /// The playable URL of the partner's video.
-  final String videoUrl;
-
   /// End was pressed, or the video finished.
   final VoidCallback onEnd;
 
-  /// The video is really playing (called once).
+  /// The publisher is in the channel (called once).
   final VoidCallback onPlaybackStarted;
 
-  /// The player could not open or start the video.
+  /// The stream never started (no token, no join or no publisher).
   final VoidCallback onPlaybackFailed;
 
   /// The microphone used while unmuted (tests pass a fake).
   final MicrophoneService? microphone;
+  
+  /// The Agora engine (tests pass a fake).
+  final RealCallEngine? agoraEngine;
+
+  /// How long to wait for the publisher before giving up.
+  final Duration publisherTimeout;
 
   @override
   State<VideoCallScreen> createState() => _VideoCallViewState();
@@ -62,11 +70,24 @@ class _VideoCallViewState extends State<VideoCallScreen>
   Timer? _ticker;
   int _elapsed = 0;
 
-  // Partner video.
-  VideoPlayerController? _video;
+  // The partner's stream.
+  late final RealCallEngine _agoraEngine;
+  StreamSubscription<RealCallEngineEvent>? _agoraEvents;
+  Timer? _publisherTimer;
+
+  late final DiscoverRepository _repository;
+
+  late final RealCallRepository _calls;
+
+  /// This call's id and publisher, from the token; null until it arrives.
+  String? _callId;
+  int? _publisherUid;
+
+  /// The publisher's video; null until it joins.
+  Widget? _partnerView;
   bool _playbackStarted = false;
 
-  /// The video finished or failed: nothing more is reported.
+  /// The stream finished or failed: nothing more is reported.
   bool _videoDone = false;
 
   // Own camera.
@@ -96,8 +117,111 @@ class _VideoCallViewState extends State<VideoCallScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _endGuardTimer = Timer(_endGuard, () => _endArmed = true);
-    _startVideo();
+    
+    _agoraEngine = widget.agoraEngine ?? context.read<RealCallEngine>();
+    _agoraEvents = _agoraEngine.events.listen(_onAgoraEvent);
+    _repository = context.read<DiscoverRepository>();
+    _calls = context.read<RealCallRepository>();
+    _publisherTimer = Timer(widget.publisherTimeout, () {
+      _onStreamError('no publisher joined');
+    });
+    _connectToAgora();
     _setUpCamera();
+  }
+
+  /// Gets this call's token and joins its channel as a viewer. The token
+  /// request is also what makes the backend start the publisher.
+  Future<void> _connectToAgora() async {
+    final userId = context.read<TokenManager>().userId ?? '';
+    final partnerId = widget.profile.id;
+    try {
+      final token = await _repository.getCallToken(partnerId);
+      // The screen closed while waiting: the publisher that request started
+      // is still stopped.
+      if (_closed) return _stopPublisher(token.callId);
+      _callId = token.callId;
+      _publisherUid = token.publisherUid;
+      if (_videoDone) return;
+      ChatLog.fakeCall(
+        'joining as viewer',
+        partnerId: partnerId,
+        channel: token.channel,
+      );
+      await _agoraEngine.joinAsViewer(
+        channel: token.channel,
+        token: token.token,
+        uid: token.uid ?? agoraUidFromId(userId),
+      );
+    } catch (e, stack) {
+      ChatLog.failure('video call stream failed', e, stack);
+      _onStreamError('$e');
+    }
+  }
+
+  /// Tells the backend the call is over. Nothing waits for it and its failure
+  /// changes nothing here.
+  void _stopPublisher(String? callId) {
+    if (callId == null) {
+      ChatLog.fakeCall('no callId in the token response: publisher not stopped');
+      return;
+    }
+    unawaited(
+      _repository.stopPublisher(callId).catchError((Object e) {
+        ChatLog.fakeCall('publisher stop failed: $e');
+      }),
+    );
+  }
+
+  /// Anyone else in the channel is ignored.
+  bool _isPublisher(int uid) => _publisherUid == null || uid == _publisherUid;
+
+  void _onAgoraEvent(RealCallEngineEvent event) {
+    if (_closed || _videoDone) return;
+    switch (event) {
+      case RealCallJoined():
+        // The speaker may have been switched off while connecting.
+        if (!_speakerOn) _agoraEngine.setRemoteAudioMuted(true);
+        // The server starts billing on this.
+        final callId = _callId;
+        if (callId != null) unawaited(_calls.emitJoined(callId));
+      case RealCallRemoteJoined(:final uid):
+        if (_isPublisher(uid)) _onPublisherJoined(uid);
+      case RealCallRemoteLeft(:final uid):
+        // The publisher leaves when the video is over.
+        if (_playbackStarted && _isPublisher(uid)) {
+          _videoDone = true;
+          widget.onEnd();
+        }
+      case RealCallEngineFailed(:final message):
+        _onStreamError(message);
+    }
+  }
+
+  void _onPublisherJoined(int uid) {
+    if (_playbackStarted) return;
+    _publisherTimer?.cancel();
+    _playbackStarted = true;
+    ChatLog.fakeCall('publisher joined uid=$uid', partnerId: widget.profile.id);
+    _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (mounted) setState(() => _elapsed = t.tick);
+    });
+    // Built once: a new view on every timer tick would reset the video.
+    setState(() => _partnerView = _agoraEngine.remoteView(uid));
+    widget.onPlaybackStarted();
+  }
+
+  /// Before the stream started: there is no video to show. Later: the call
+  /// drops.
+  void _onStreamError(String reason) {
+    if (_closed || _videoDone) return;
+    _videoDone = true;
+    _publisherTimer?.cancel();
+    ChatLog.fakeCall('stream failed: $reason', partnerId: widget.profile.id);
+    if (_playbackStarted) {
+      widget.onEnd();
+    } else {
+      widget.onPlaybackFailed();
+    }
   }
 
   // ---------------------------------------------------------------- camera
@@ -185,81 +309,19 @@ class _VideoCallViewState extends State<VideoCallScreen>
         if (mounted) setState(() {});
         _resumeWith = camera.description;
       }
-      _video?.pause();
     } else if (state == AppLifecycleState.resumed) {
       final description = _resumeWith;
       _resumeWith = null;
       if (description != null && !_closed) _openCamera(description);
-      _video?.play();
     }
   }
 
   CameraDescription? _resumeWith;
 
-  // ----------------------------------------------------------- partner video
-
-  Future<void> _startVideo() async {
-    if (!context.read<StartupPopups>().profileVideo) return;
-    final url = widget.videoUrl;
-    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
-    _video = controller;
-    try {
-      await controller.initialize().timeout(const Duration(seconds: 25));
-      if (!mounted || _closed) return;
-      controller.addListener(_onVideoChanged);
-      await controller.setVolume(_speakerOn ? 1 : 0);
-      await controller.play();
-      if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint('[VIDEO CALL] playback failed for $url: $e');
-      if (mounted && !_closed) _onVideoError();
-    }
-  }
-
-  void _onVideoChanged() {
-    final value = _video?.value;
-    if (value == null || _closed || _videoDone) return;
-    if (value.hasError) {
-      debugPrint('[VIDEO CALL] player error: ${value.errorDescription}');
-      _onVideoError();
-      return;
-    }
-    // "Playing" alone is set before the first frame: wait until it moves.
-    if (!_playbackStarted &&
-        value.isPlaying &&
-        value.position > Duration.zero) {
-      _playbackStarted = true;
-      _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
-        if (mounted) setState(() => _elapsed = t.tick);
-      });
-      widget.onPlaybackStarted();
-    }
-    if (value.isCompleted) {
-      _videoDone = true;
-      ChatLog.fakeCall(
-        'video playback completed',
-        partnerId: widget.profile.id,
-      );
-      widget.onEnd();
-    }
-  }
-
-  /// Before it played: there is no video to show. Later: the call drops.
-  void _onVideoError() {
-    if (_videoDone) return;
-    _videoDone = true;
-    if (_playbackStarted) {
-      widget.onEnd();
-    } else {
-      widget.onPlaybackFailed();
-    }
-  }
-
-  /// Speaker on: the partner is heard through the loudspeaker.
-  /// Speaker off: the loudspeaker is silent.
+  /// Speaker on: the partner is heard. Speaker off: the stream is silent.
   void _toggleSpeaker() {
     setState(() => _speakerOn = !_speakerOn);
-    _video?.setVolume(_speakerOn ? 1 : 0);
+    _agoraEngine.setRemoteAudioMuted(!_speakerOn);
   }
 
   bool _micBusy = false;
@@ -315,9 +377,11 @@ class _VideoCallViewState extends State<VideoCallScreen>
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _endGuardTimer?.cancel();
-    final video = _video;
-    _video = null;
-    video?.dispose();
+    
+    _publisherTimer?.cancel();
+    _agoraEvents?.cancel();
+    _agoraEngine.leaveViewer();
+    if (_callId != null) _stopPublisher(_callId);
     final camera = _camera;
     _camera = null;
     camera?.dispose();
@@ -327,6 +391,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     } else {
       _mic.stop();
     }
+    
     super.dispose();
   }
 
@@ -351,7 +416,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
           body: Stack(
             fit: StackFit.expand,
             children: [
-              _PartnerVideo(profile: profile, controller: _video),
+              _PartnerVideo(profile: profile, view: _partnerView),
               const IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -400,27 +465,20 @@ class _VideoCallViewState extends State<VideoCallScreen>
   }
 }
 
-/// The partner's video, full screen. Until it plays (or if it cannot), the
-/// partner's photo is shown blurred with a status line.
+/// The publisher's video; their blurred photo until it arrives.
 class _PartnerVideo extends StatelessWidget {
-  const _PartnerVideo({required this.profile, required this.controller});
+  const _PartnerVideo({required this.profile, required this.view});
 
   final ProfileModel profile;
-  final VideoPlayerController? controller;
+  final Widget? view;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
-    if (c != null && c.value.isInitialized) {
-      return FittedBox(
-        key: const ValueKey('video-call-partner-video'),
-        fit: BoxFit.cover,
-        clipBehavior: Clip.hardEdge,
-        child: SizedBox(
-          width: c.value.size.width,
-          height: c.value.size.height,
-          child: VideoPlayer(c),
-        ),
+    final video = view;
+    if (video != null) {
+      return KeyedSubtree(
+        key: const ValueKey('video-call-partner-agora-view'),
+        child: video,
       );
     }
     return Stack(

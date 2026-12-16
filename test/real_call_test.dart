@@ -80,6 +80,20 @@ class _Engine implements RealCallEngine {
   Future<void> switchCamera() async => log.add('flip');
 
   @override
+  Future<void> joinAsViewer({
+    required String channel,
+    required String token,
+    required int uid,
+  }) async => log.add('view $channel $token $uid');
+
+  @override
+  Future<void> leaveViewer() async => log.add('leaveViewer');
+
+  @override
+  Future<void> setRemoteAudioMuted(bool muted) async =>
+      log.add('remoteMuted=$muted');
+
+  @override
   Widget localView() => const SizedBox();
 
   @override
@@ -204,7 +218,7 @@ void main() {
         expect(b.state.realCall, _realPartner);
         expect(b.state.videoCall, isNull);
         expect(b.state.accessNotice, 0);
-        expect(b.state.busyNotice, 0);
+        expect(b.state.connectionErrorNotice, 0);
         expect(b.state.isCallActive, isTrue);
         // A second tap meanwhile starts nothing.
         b.add(const DiscoverVideoCallRequested(_realPartner));
@@ -250,16 +264,14 @@ void main() {
       },
     );
 
-    test('not a real partner: no real call; a failed videos request shows '
-        '"Partner is Busy"', () async {
+    test('not a real partner: the fallback video call, no real call', () async {
       final repo = _FakeDiscover();
       final b = await bloc(repo);
       b.add(const DiscoverVideoCallRequested(_partner));
       await _settle();
       expect(b.state.realCall, isNull);
-      expect(b.state.videoCall, isNull);
-      expect(b.state.busyNotice, 1);
-      expect(b.state.isCallActive, isFalse);
+      expect(b.state.videoCall, _partner);
+      expect(b.state.connectionErrorNotice, 0);
       await b.close();
     });
   });
@@ -793,6 +805,152 @@ void main() {
         },
       );
     });
+
+    group('fake partner (publisherUid in call:start ack)', () {
+      // Helper: starts a call and immediately delivers a call:start ack that
+      // includes publisherUid — the fake-partner path.
+      Future<void> startFakeCall({int publisherUid = 999999}) async {
+        bloc.add(const RealCallRequested(_partner));
+        await _settle();
+        expect(transport.emits.single.$1, 'call:start');
+        transport.acks.single({
+          'call': {'_id': 'call1'},
+          'channel': 'call1',
+          'token': 'agora-token',
+          'publisherUid': publisherUid,
+        });
+        await _settle();
+      }
+
+      test(
+        'skips ringing: goes straight to connecting and joins Agora '
+        'without waiting for call:accepted',
+        () async {
+          await startFakeCall();
+          // Must never have entered the ringing state.
+          expect(bloc.state.status, RealCallStatus.connecting);
+          // publisherUid is stored in the state for the call screen.
+          expect(bloc.state.publisherUid, 999999);
+          // Agora was joined immediately using the call:start token and uid.
+          expect(
+            engine.log.where((l) => l.startsWith('join')).single,
+            'join call1 agora-token ${agoraUidFromId(_myId)}',
+          );
+          // No noAnswerTimer fired (it was never started).
+          expect(bloc.state.noAnswerNotice, 0);
+        },
+      );
+
+      test(
+        'Agora join confirmed: transitions to active and emits call:joined '
+        '(billing starts)',
+        () async {
+          await startFakeCall();
+          engine.push(const RealCallJoined());
+          await _settle();
+          expect(bloc.state.status, RealCallStatus.active);
+          // publisherUid is preserved through the active transition.
+          expect(bloc.state.publisherUid, 999999);
+          // call:joined must be sent so the server starts billing.
+          expect(transport.emits.last.$1, 'call:joined');
+          expect(transport.emits.last.$2, {'callId': 'call1'});
+        },
+      );
+
+      test(
+        'remote video from publisherUid appears once RealCallRemoteJoined '
+        'fires for that uid',
+        () async {
+          await startFakeCall();
+          engine.push(const RealCallJoined());
+          await _settle();
+          engine.push(const RealCallRemoteJoined(999999));
+          await _settle();
+          expect(bloc.state.remoteUid, 999999);
+          expect(bloc.state.publisherUid, 999999);
+        },
+      );
+
+      test(
+        'End pressed while connecting: call:end sent, call closes cleanly',
+        () async {
+          await startFakeCall();
+          expect(bloc.state.status, RealCallStatus.connecting);
+          bloc.add(const RealCallEndPressed());
+          await _settle();
+          expect(transport.emits.last.$1, 'call:end');
+          expect(transport.emits.last.$2, {'callId': 'call1'});
+          transport.acks.last({'call': {}});
+          await _settle();
+          expect(bloc.state.status, RealCallStatus.idle);
+          expect(bloc.state.publisherUid, isNull);
+          expect(engine.log.last, 'leave');
+        },
+      );
+
+      test(
+        'call:ended from server while active: closes with duration message, '
+        'publisherUid cleared',
+        () async {
+          await startFakeCall();
+          engine.push(const RealCallJoined());
+          await _settle();
+          transport.acks.last({'ok': true}); // call:joined ack
+          transport.server('call:ended', {
+            'callId': 'call1',
+            'durationSeconds': 30,
+            'reason': 'hangup',
+          });
+          await _settle();
+          expect(bloc.state.status, RealCallStatus.idle);
+          expect(bloc.state.endNotice, 1);
+          expect(bloc.state.endMessage, startsWith('Call ended'));
+          expect(bloc.state.publisherUid, isNull);
+          expect(engine.log.last, 'leave');
+        },
+      );
+
+      test(
+        'a later call:accepted event (arriving out of order) is ignored '
+        'because status is not ringing',
+        () async {
+          await startFakeCall();
+          engine.push(const RealCallJoined());
+          await _settle();
+          // Stray call:accepted for the same callId must not re-join.
+          final joinsBefore =
+              engine.log.where((l) => l.startsWith('join')).length;
+          transport.server('call:accepted', {
+            'callId': 'call1',
+            'channel': 'call1',
+          });
+          await _settle();
+          expect(
+            engine.log.where((l) => l.startsWith('join')).length,
+            joinsBefore,
+          );
+          expect(bloc.state.status, RealCallStatus.active);
+        },
+      );
+
+      test(
+        'ack without publisherUid still follows the normal ringing path',
+        () async {
+          bloc.add(const RealCallRequested(_partner));
+          await _settle();
+          // No publisherUid in the ack — real-partner path.
+          transport.acks.single({
+            'call': {'_id': 'call1'},
+            'channel': 'call1',
+            'token': 'agora-token',
+          });
+          await _settle();
+          expect(bloc.state.status, RealCallStatus.ringing);
+          expect(bloc.state.publisherUid, isNull);
+          expect(engine.log.where((l) => l.startsWith('join')), isEmpty);
+        },
+      );
+    });
   });
 
   group('DiscoverVideoCallBloc: real call no-answer fallback', () {
@@ -807,9 +965,8 @@ void main() {
     }
 
     test(
-      'no answer and a failed fallback request: "Partner is Busy", the '
-      'real call is cancelled quietly, and ending it does not open the '
-      'Continue Call dialog a second time',
+      'no answer: the fallback video call, the real call is cancelled '
+      'quietly, and ending it does not open the Continue Call dialog',
       () async {
         final repo = _FakeDiscover();
         final b = await bloc(repo);
@@ -819,8 +976,8 @@ void main() {
         b.add(const DiscoverVideoCallFallbackRequested(_realPartner));
         await _settle();
         expect(b.state.realCall, isNull);
-        expect(b.state.videoCall, isNull);
-        expect(b.state.busyNotice, 1);
+        expect(b.state.videoCall, _realPartner);
+        expect(b.state.connectionErrorNotice, 0);
         expect(b.state.cancelRealCallNotice, isNot(0));
         // Home would dispatch this once the real-call bloc confirms: no
         // Continue Call dialog opens for the cancelled real call.

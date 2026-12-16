@@ -53,6 +53,10 @@ class AppStrings {
   static String get callDecline => _t('Decline', 'अस्वीकार करें');
   static String get videoCallLabel =>
       _t('Crush Call video call', 'Crush Call वीडियो कॉल');
+  static String get videoCallConnectionFailed => _t(
+    "Couldn't connect the video call. Try again.",
+    'वीडियो कॉल कनेक्ट नहीं हो सकी। फिर से कोशिश करें।',
+  );
   static String get videoCallConnecting =>
       _t('Connecting…', 'कनेक्ट हो रहा है…');
   static String get videoCallVideoUnavailable => _t(

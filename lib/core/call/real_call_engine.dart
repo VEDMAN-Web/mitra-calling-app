@@ -50,6 +50,21 @@ abstract class RealCallEngine {
   /// Leaves the channel and stops the camera and microphone.
   Future<void> leave();
 
+  /// Joins [channel] only to watch: subscribes to the publisher's audio and
+  /// video and never opens this device's camera or microphone (the video call
+  /// screen owns both).
+  Future<void> joinAsViewer({
+    required String channel,
+    required String token,
+    required int uid,
+  });
+
+  /// Leaves a [joinAsViewer] connection; a real call's is left alone.
+  Future<void> leaveViewer();
+
+  /// Silences (or restores) what the partner is heard saying.
+  Future<void> setRemoteAudioMuted(bool muted);
+
   Future<void> setMuted(bool muted);
   Future<void> switchCamera();
 
@@ -93,6 +108,9 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
 
   /// [_engine] is a [joinBackground] connection.
   bool _background = false;
+
+  /// [_engine] is a [joinAsViewer] connection.
+  bool _viewer = false;
 
   /// Who and where the background connection is, for its debug logs.
   String _backgroundPartner = '';
@@ -158,7 +176,7 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
           ChatLog.log(
             ChatLog.agora,
             'onUserJoined: remoteUid=$remoteUid channel=${connection.channelId} '
-            'elapsedMs=$elapsed',
+            'elapsedMs=$elapsed — remote video track should render now',
           );
           _events.add(RealCallRemoteJoined(remoteUid));
         },
@@ -184,6 +202,25 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
           );
           if (state == ConnectionStateType.connectionStateFailed) {
             _events.add(RealCallEngineFailed('Connection failed ($reason)'));
+          }
+        },
+        onRemoteVideoStateChanged: (connection, remoteUid, state, reason, elapsed) {
+          ChatLog.log(
+            ChatLog.agora,
+            'onRemoteVideoStateChanged: remoteUid=$remoteUid state=$state '
+            'reason=$reason channel=${connection.channelId}',
+          );
+        },
+        onRtcStats: (connection, stats) {
+          // Log once per 5-second interval (stats fires every 2 s).
+          if (stats.duration != null && stats.duration! % 5 == 0) {
+            ChatLog.log(
+              ChatLog.agora,
+              'onRtcStats: txKBitRate=${stats.txKBitRate} '
+              'rxKBitRate=${stats.rxKBitRate} '
+              'userCount=${stats.userCount} '
+              'channel=${connection.channelId}',
+            );
           }
         },
         onLeaveChannel: (connection, stats) {
@@ -237,6 +274,106 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
   }
 
   @override
+  Future<void> joinAsViewer({
+    required String channel,
+    required String token,
+    required int uid,
+  }) async {
+    if (AgoraConfig.appId.isEmpty) {
+      throw StateError('Video calling is not configured (Agora App ID).');
+    }
+    final released = leave();
+    final generation = _generation;
+    bool cancelled() => generation != _generation;
+    await released;
+    if (cancelled()) return;
+    final engine = createAgoraRtcEngine();
+    _engine = engine;
+    _viewer = true;
+    _channel = channel;
+    // Cancelled while a step was pending: that step may have revived the
+    // released engine. Left alone if another call owns it by now.
+    Future<void> discard() async {
+      if (_engine == null) await (_releasing = _release(engine));
+    }
+
+    // Live broadcasting: what Agora Cloud Player (the publisher) requires.
+    await engine.initialize(
+      const RtcEngineContext(
+        appId: AgoraConfig.appId,
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+      ),
+    );
+    if (cancelled()) return discard();
+    engine.registerEventHandler(
+      RtcEngineEventHandler(
+        onJoinChannelSuccess: (connection, elapsed) {
+          if (cancelled()) return;
+          ChatLog.log('CALL_AGORA', 'viewer joined ${connection.channelId}');
+          _events.add(const RealCallJoined());
+        },
+        onUserJoined: (connection, remoteUid, elapsed) =>
+            ChatLog.log('CALL_AGORA', 'publisher joined uid=$remoteUid'),
+        onUserOffline: (connection, remoteUid, reason) {
+          if (cancelled()) return;
+          ChatLog.log('CALL_AGORA', 'publisher left uid=$remoteUid ($reason)');
+          _events.add(RealCallRemoteLeft(remoteUid));
+        },
+        // Reported only once video is really arriving, so a publisher that
+        // joins without a stream never counts.
+        onRemoteVideoStateChanged:
+            (connection, remoteUid, state, reason, elapsed) {
+              if (cancelled()) return;
+              ChatLog.log(
+                'CALL_AGORA',
+                'publisher video uid=$remoteUid $state ($reason)',
+              );
+              if (state == RemoteVideoState.remoteVideoStateStarting ||
+                  state == RemoteVideoState.remoteVideoStateDecoding) {
+                _events.add(RealCallRemoteJoined(remoteUid));
+              }
+            },
+        onError: (err, msg) =>
+            ChatLog.log(ChatLog.error, 'agora error $err: $msg'),
+        onConnectionStateChanged: (connection, state, reason) {
+          if (cancelled()) return;
+          ChatLog.log('CALL_AGORA', 'viewer connection $state ($reason)');
+          if (state == ConnectionStateType.connectionStateFailed) {
+            _events.add(RealCallEngineFailed('Connection failed ($reason)'));
+          }
+        },
+      ),
+    );
+    await engine.enableVideo();
+    await engine.enableLocalVideo(false);
+    await engine.enableLocalAudio(false);
+    if (cancelled()) return discard();
+    await engine.joinChannel(
+      token: token,
+      channelId: channel,
+      uid: uid,
+      options: const ChannelMediaOptions(
+        clientRoleType: ClientRoleType.clientRoleAudience,
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+        publishCameraTrack: false,
+        publishMicrophoneTrack: false,
+        autoSubscribeAudio: true,
+        autoSubscribeVideo: true,
+      ),
+    );
+    if (cancelled()) return discard();
+  }
+
+  @override
+  Future<void> leaveViewer() async {
+    if (_viewer) await leave();
+  }
+
+  @override
+  Future<void> setRemoteAudioMuted(bool muted) async =>
+      _engine?.muteAllRemoteAudioStreams(muted);
+
+  @override
   Future<void> joinBackground({
     required String channel,
     required String token,
@@ -257,13 +394,14 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
     _backgroundPartner = partnerId;
     _backgroundChannel = channel;
     void trace(String event) =>
-        ChatLog.fakeCall(event, partnerId: partnerId, channel: channel);
+        ChatLog.fakeCall('🔵 AGORA ENGINE: $event', partnerId: partnerId, channel: channel);
     // Cancelled while a step was pending: that step may have revived the
     // released engine. Left alone if another call owns it by now.
     Future<void> discard() async {
       if (_engine == null) await (_releasing = _release(engine));
     }
 
+    trace('Initializing Agora RTC Engine...');
     await engine.initialize(
       const RtcEngineContext(
         appId: AgoraConfig.appId,
@@ -271,28 +409,33 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
       ),
     );
     if (cancelled()) return discard();
+    
+    trace('Registering event handlers (connection monitoring active)');
     engine.registerEventHandler(
       RtcEngineEventHandler(
         onJoinChannelSuccess: (connection, elapsed) => trace(
-          'onJoinChannelSuccess localUid=${connection.localUid} '
-          'elapsedMs=$elapsed',
+          '🟢 onJoinChannelSuccess - CHANNEL JOINED! localUid=${connection.localUid} elapsedMs=$elapsed',
         ),
         onLeaveChannel: (connection, stats) =>
             trace('onLeaveChannel durationSeconds=${stats.duration}'),
-        onError: (err, msg) => trace('onError code=$err message=$msg'),
+        onError: (err, msg) => trace('⚠️ onError code=$err message=$msg'),
         onConnectionStateChanged: (connection, state, reason) {
-          trace('connection state=$state reason=$reason');
+          trace('Connection state changed: $state (reason: $reason)');
           if (state == ConnectionStateType.connectionStateFailed &&
               !cancelled()) {
+            trace('🔴 Connection FAILED - leaving channel');
             unawaited(leave());
           }
         },
       ),
     );
+    
+    trace('Disabling audio and video (background connection - receive only)');
     await engine.disableAudio();
     await engine.disableVideo();
     if (cancelled()) return discard();
-    trace('joinChannel() called uid=$uid');
+    
+    trace('Calling joinChannel() - Agora connection starting with uid=$uid');
     await engine.joinChannel(
       token: token,
       channelId: channel,
@@ -306,6 +449,7 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
         autoSubscribeVideo: false,
       ),
     );
+    trace('joinChannel() returned - waiting for onJoinChannelSuccess event...');
     if (cancelled()) return discard();
   }
 
@@ -322,6 +466,7 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
     _engine = null;
     final background = _background;
     _background = false;
+    _viewer = false;
     return _releasing = _release(engine, background: background);
   }
 

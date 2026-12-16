@@ -58,6 +58,7 @@ class MitraApp extends StatelessWidget {
     this.permissionService,
     this.imagePickerService,
     this.paymentCheckout,
+    this.callEngine,
     this.startupPopups = const StartupPopups(),
   });
 
@@ -75,6 +76,9 @@ class MitraApp extends StatelessWidget {
   /// Optional override (used by tests).
   final PaymentCheckout? paymentCheckout;
 
+  /// Optional override (used by tests).
+  final RealCallEngine? callEngine;
+
   /// Which popups Home opens with (tests can switch them off).
   final StartupPopups startupPopups;
 
@@ -88,6 +92,7 @@ class MitraApp extends StatelessWidget {
         apiService: apiService,
         permissionService: permissionService,
         imagePickerService: imagePickerService,
+        callEngine: callEngine,
         startupPopups: startupPopups,
       ),
     );
@@ -100,6 +105,7 @@ class _AppBody extends StatelessWidget {
     required this.apiService,
     required this.permissionService,
     required this.imagePickerService,
+    required this.callEngine,
     required this.startupPopups,
   });
 
@@ -107,6 +113,7 @@ class _AppBody extends StatelessWidget {
   final ApiService? apiService;
   final PermissionService? permissionService;
   final ImagePickerService? imagePickerService;
+  final RealCallEngine? callEngine;
   final StartupPopups startupPopups;
 
   @override
@@ -164,7 +171,7 @@ class _AppBody extends StatelessWidget {
           ),
         ),
         RepositoryProvider<RealCallEngine>(
-          create: (_) => AgoraRealCallEngine(),
+          create: (_) => callEngine ?? AgoraRealCallEngine(),
           dispose: (engine) => engine.dispose(),
         ),
         RepositoryProvider(

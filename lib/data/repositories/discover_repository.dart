@@ -168,4 +168,10 @@ class DiscoverRepository {
     );
     return CallToken.fromJson(response.data);
   }
+
+  /// `POST /api/calls/agora-publisher/stop` with `{callId}`: the call is
+  /// over. Throws `ApiException` on failure.
+  Future<void> stopPublisher(String callId) async {
+    await _api.post(ApiEndpoints.stopPublisher, data: {'callId': callId});
+  }
 }

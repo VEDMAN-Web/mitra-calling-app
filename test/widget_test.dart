@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mitra_user_app/core/widgets/diamond_price_text.dart';
 import 'package:mitra_user_app/app.dart';
+import 'package:mitra_user_app/core/call/real_call_engine.dart';
 import 'package:mitra_user_app/features/discover/view/discover_profile_card.dart';
 import 'package:mitra_user_app/core/config/startup_popups.dart';
 import 'package:mitra_user_app/core/media/image_picker_service.dart';
@@ -185,6 +186,12 @@ class _FakeApiService extends Fake implements ApiService {
     Options? options,
     CancelToken? cancelToken,
   }) async {
+    if (path == '/api/calls/agora-token') {
+      return const ApiResponse(
+        statusCode: 200,
+        data: {'channel': 'fallback1', 'token': 'viewer-token', 'uid': 5},
+      );
+    }
     if (path.endsWith('/videos/watched')) {
       videoRequests.add('POST $path ${(data as Map)['url']}');
       return const ApiResponse(statusCode: 200, data: {'success': true});
@@ -513,6 +520,7 @@ Future<_Harness> _openLogin(
   _FakeImagePicker? picker,
   bool purchaseDialog = false,
   bool profileVideo = false,
+  RealCallEngine? callEngine,
   Map<String, Object> prefsValues = const {},
 }) async {
   SharedPreferences.setMockInitialValues(prefsValues);
@@ -527,6 +535,7 @@ Future<_Harness> _openLogin(
       permissionService: permissionService,
       imagePickerService: picker,
       paymentCheckout: FakeCheckout(),
+      callEngine: callEngine,
       startupPopups: StartupPopups(
         showPurchaseDialog: purchaseDialog,
         profileVideo: profileVideo,
@@ -596,11 +605,37 @@ Future<void> _releasePermissions(
   await tester.pumpAndSettle();
 }
 
+class _FakeCallEngine extends Fake implements RealCallEngine {
+  final _events = StreamController<RealCallEngineEvent>.broadcast();
+
+  @override
+  Stream<RealCallEngineEvent> get events => _events.stream;
+
+  void push(RealCallEngineEvent e) => _events.add(e);
+
+  @override
+  Future<void> joinAsViewer({
+    required String channel,
+    required String token,
+    required int uid,
+  }) async {}
+
+  @override
+  Future<void> leaveViewer() async {}
+
+  @override
+  Future<void> leave() async {}
+
+  @override
+  Widget remoteView(int uid) => const SizedBox();
+
+  @override
+  Future<void> dispose() async {}
+}
+
 void main() {
   group('Video call from a Discover card', () {
-    const url = 'https://cdn.test/call.mp4';
     const id = '6b0517200000000000000000';
-    const videos = 'GET /api/discover/$id/videos';
     final screen = find.byKey(const ValueKey('video-call'));
     final busy = find.byKey(const ValueKey('host-busy-dialog'));
 
@@ -612,63 +647,62 @@ void main() {
 
     Future<FakeVideoPlatform> tapCall(
       WidgetTester tester,
-      _FakeApiService api,
-    ) async {
+      _FakeApiService api, {
+      RealCallEngine? engine,
+    }) async {
       final video = FakeVideoPlatform.install();
       tester.view.devicePixelRatio = 3;
       tester.view.physicalSize = const Size(1230, 2520);
       addTearDown(tester.view.reset);
-      await _openLogin(tester, api: api, profileVideo: true);
+      await _openLogin(
+        tester,
+        api: api,
+        profileVideo: true,
+        callEngine: engine ?? _FakeCallEngine(),
+      );
       await _agreeAndOpenPermissions(tester);
       await tester.tap(find.byKey(const ValueKey('video-call-$id')));
       await frames(tester);
       return video;
     }
 
-    for (final (name, extra, request) in [
-      ('not real', <String, dynamic>{}, videos),
-      ('on a call', {'isReal': true, 'isOnCall': true}, '$videos/fallback'),
+    for (final (name, extra) in [
+      ('not real', <String, dynamic>{}),
+      ('on a call', <String, dynamic>{'isReal': true, 'isOnCall': true}),
     ]) {
-      testWidgets('$name: video screen, watched once it plays, closes when '
-          'the video ends', (tester) async {
-        final api = _FakeApiService()
-          ..profileExtra = extra
-          ..callVideo = url;
-        final video = await tapCall(tester, api);
+      testWidgets('$name: video screen from the stream only, closes when the '
+          'publisher leaves', (tester) async {
+        final api = _FakeApiService()..profileExtra = extra;
+        final engine = _FakeCallEngine();
+        final video = await tapCall(tester, api, engine: engine);
         expect(screen, findsOneWidget);
         expect(find.byKey(const ValueKey('real-call-screen')), findsNothing);
-        expect(video.opened, [url]);
-        expect(api.videoRequests, [request]);
-
-        video.position = const Duration(seconds: 1);
+        engine.push(const RealCallRemoteJoined(7));
         await frames(tester);
-        expect(api.videoRequests, [
-          request,
-          'POST /api/discover/$id/videos/watched $url',
-        ]);
+        expect(video.opened, isEmpty, reason: 'nothing plays locally');
 
-        video.complete();
+        engine.push(const RealCallRemoteLeft(7));
         await frames(tester);
         expect(screen, findsNothing);
         expect(busy, findsNothing);
-        expect(api.videoRequests, hasLength(2));
+        expect(api.videoRequests, isEmpty);
         await tester.pumpWidget(const SizedBox());
       });
 
-      testWidgets('$name, no video: "Partner is Busy", closes to Discover', (
+      testWidgets('$name, no publisher: connection error, never busy', (
         tester,
       ) async {
         final api = _FakeApiService()..profileExtra = extra;
         await tapCall(tester, api);
-        expect(screen, findsNothing);
-        expect(busy, findsOneWidget);
-        expect(find.text('Partner is Busy'), findsOneWidget);
-        expect(api.videoRequests, [request]);
-        await tester.tap(find.byKey(const ValueKey('host-busy-close')));
+        await tester.pump(const Duration(seconds: 21));
         await frames(tester);
+        expect(screen, findsNothing);
         expect(busy, findsNothing);
-        // Back on Discover (refreshed, so that partner may be gone).
-        expect(find.byType(DiscoverProfileCard), findsWidgets);
+        expect(
+          find.text("Couldn't connect the video call. Try again."),
+          findsOneWidget,
+        );
+        expect(api.videoRequests, isEmpty);
         await tester.pumpWidget(const SizedBox());
       });
     }

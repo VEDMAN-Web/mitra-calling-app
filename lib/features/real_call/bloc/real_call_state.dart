@@ -11,6 +11,7 @@ class RealCallState extends Equatable {
     this.status = RealCallStatus.idle,
     this.profile,
     this.remoteUid,
+    this.publisherUid,
     this.seconds = 0,
     this.isMuted = false,
     this.endNotice = 0,
@@ -26,6 +27,12 @@ class RealCallState extends Equatable {
 
   /// The partner's Agora uid once they are in the channel.
   final int? remoteUid;
+
+  /// Non-null for fake-partner calls: the UID the cloud publisher joins
+  /// with (received in the `call:start` ack as `publisherUid`).  The call
+  /// screen uses this to render the remote video even before a
+  /// `RealCallRemoteJoined` event arrives.
+  final int? publisherUid;
 
   /// Time in the channel (shown on the call screen).
   final int seconds;
@@ -51,6 +58,7 @@ class RealCallState extends Equatable {
     ProfileModel? profile,
     int? remoteUid,
     bool clearRemote = false,
+    int? publisherUid,
     int? seconds,
     bool? isMuted,
     int? noAnswerNotice,
@@ -59,6 +67,7 @@ class RealCallState extends Equatable {
     status: status ?? this.status,
     profile: profile ?? this.profile,
     remoteUid: clearRemote ? null : remoteUid ?? this.remoteUid,
+    publisherUid: publisherUid ?? this.publisherUid,
     seconds: seconds ?? this.seconds,
     isMuted: isMuted ?? this.isMuted,
     endNotice: endNotice,
@@ -72,6 +81,7 @@ class RealCallState extends Equatable {
     status,
     profile,
     remoteUid,
+    publisherUid,
     seconds,
     isMuted,
     endNotice,

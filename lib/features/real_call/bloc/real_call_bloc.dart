@@ -136,8 +136,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       ChatLog.agora,
       'requesting call:start ack for partnerId=${profile.id}',
     );
+    CallStartAck? ack;
     try {
-      final ack = await _repository.startCall(profile.id);
+      ack = await _repository.startCall(profile.id);
       _callId = ack.callId;
       _channel = ack.channel;
       _token = ack.token;
@@ -148,7 +149,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       ChatLog.log(
         ChatLog.agora,
         'call:start ack -> callId=${ack.callId} channel=${ack.channel} '
-        'tokenReceived=${ack.token.isNotEmpty} tokenLength=${ack.token.length}',
+        'tokenReceived=${ack.token.isNotEmpty} tokenLength=${ack.token.length}'
+        '${ack.publisherUid != null ? ' publisherUid=${ack.publisherUid}' : ''}',
       );
     } catch (e, stack) {
       ChatLog.failure('call:start failed', e, stack);
@@ -164,6 +166,22 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       _finish(emit, AppStrings.realCallCancelled, silent: silent);
       return;
     }
+
+    // Fake-partner path: the backend already accepted the call and sent back
+    // publisherUid in the ack.  Join Agora immediately — there is no
+    // separate `call:accepted` event for these calls.
+    if (ack!.publisherUid != null) {
+      ChatLog.log(
+        ChatLog.agora,
+        'call:start ack has publisherUid=${ack.publisherUid} '
+        '(fake partner) → joining Agora immediately',
+      );
+      emit(state.copyWith(publisherUid: ack.publisherUid));
+      await _joinAgoraChannel(_callId!, _channel, emit);
+      return;
+    }
+
+    // Real-partner path: wait for the partner to accept.
     emit(state.copyWith(status: RealCallStatus.ringing));
     // Keeps the connecting screen up; falls back to a video if the partner
     // has not answered by then (Condition C: never assumed, always asked).
@@ -278,7 +296,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     final uid = agoraUidFromId(_repository.userId ?? '');
     ChatLog.log(
       ChatLog.agora,
-      'joining channel=$joinChannel uid=$uid callId=$callId',
+      'joining channel=$joinChannel uid=$uid callId=$callId '
+      'publisherUid=${state.publisherUid}',
     );
     try {
       await _engine.join(channel: joinChannel, token: _token, uid: uid);
@@ -406,8 +425,17 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         ChatLog.log(ChatLog.agora, 'engine event: local user joined channel');
         if (state.status != RealCallStatus.connecting) return;
         final id = _callId;
+        // Emit call:joined for both real and fake-partner calls: the server
+        // needs this to start per-minute billing regardless of which path
+        // was used to join the channel.
         if (id != null) unawaited(_repository.emitJoined(id));
         emit(state.copyWith(status: RealCallStatus.active));
+        ChatLog.log(
+          ChatLog.agora,
+          'status → active publisherUid=${state.publisherUid} '
+          'remoteUid=${state.remoteUid} '
+          '(remote video will show when remoteUid or publisherUid is set)',
+        );
         _ticker?.cancel();
         _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
           if (!isClosed) add(const _RealCallTick());
@@ -420,6 +448,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         });
       case RealCallRemoteJoined(:final uid):
         ChatLog.log(ChatLog.agora, 'engine event: remote partner joined uid=$uid');
+        ChatLog.log(
+          ChatLog.agora,
+          'RealCallRemoteJoined uid=$uid '
+          'publisherUid=${state.publisherUid} status=${state.status.name} '
+          '→ remoteUid set, remote video should render',
+        );
         emit(state.copyWith(remoteUid: uid));
       case RealCallRemoteLeft(:final uid):
         ChatLog.log(ChatLog.agora, 'engine event: remote partner left uid=$uid');

@@ -32,7 +32,12 @@ class RealCallScreen extends StatelessWidget {
         body: BlocBuilder<RealCallBloc, RealCallState>(
           builder: (context, state) {
             final profile = state.profile;
-            final remote = state.remoteUid;
+            // For fake-partner calls publisherUid is the cloud publisher's
+            // known UID. Use it as the initial remote uid so remoteView()
+            // wires up as soon as the channel is active, without waiting for
+            // onUserJoined — which may fire before onJoinChannelSuccess on
+            // some devices, causing the event to be missed.
+            final remote = state.remoteUid ?? state.publisherUid;
             final inChannel = state.status == RealCallStatus.active;
             return Stack(
               fit: StackFit.expand,

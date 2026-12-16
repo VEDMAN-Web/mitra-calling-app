@@ -5,9 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mitra_user_app/core/call/real_call_engine.dart';
-import 'package:mitra_user_app/core/config/startup_popups.dart';
 import 'package:mitra_user_app/core/media/microphone_service.dart';
-import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/core/network/api_response.dart';
 import 'package:mitra_user_app/core/network/api_service.dart';
 import 'package:mitra_user_app/core/network/chat_socket_service.dart';
@@ -23,9 +21,7 @@ import 'package:mitra_user_app/features/real_call/bloc/real_call_bloc.dart';
 import 'package:mitra_user_app/features/video_call/view/video_call_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'support/fake_video_platform.dart';
 
-const _url = 'https://cdn.test/a.mp4';
 const _fake = ProfileModel(id: 'p1', name: 'Meera');
 const _onCall = ProfileModel(
   id: 'p1',
@@ -35,40 +31,11 @@ const _onCall = ProfileModel(
 );
 const _free = ProfileModel(id: 'p1', name: 'Meera', isReal: true);
 
-const _videos = 'GET /api/discover/p1/videos';
-const _fallback = 'GET /api/discover/p1/videos/fallback';
-const _watched = 'POST /api/discover/p1/videos/watched';
-
-Map<String, dynamic> _video(String? url) => {
-  '_id': 'p1',
-  'video': url == null ? null : {'url': url, 'index': 0},
-};
-
 /// The server behind the real [DiscoverRepository].
 class _Api extends Fake implements ApiService {
-  /// The videos (and fallback) response body; an [Exception] is thrown.
-  Object body = _video(_url);
-  bool watchedFails = false;
-
-  /// While set, video requests wait for it.
-  Completer<void>? gate;
-
   final List<String> requests = [];
+  final List<Object?> stopBodies = [];
   final List<Object?> watchedBodies = [];
-
-  @override
-  Future<ApiResponse<dynamic>> get(
-    String path, {
-    Map<String, dynamic>? queryParameters,
-    Options? options,
-    CancelToken? cancelToken,
-  }) async {
-    requests.add('GET $path');
-    await gate?.future;
-    final answer = body;
-    if (answer is Exception) throw answer;
-    return ApiResponse(statusCode: 200, data: answer);
-  }
 
   @override
   Future<ApiResponse<dynamic>> post(
@@ -79,14 +46,25 @@ class _Api extends Fake implements ApiService {
     CancelToken? cancelToken,
   }) async {
     requests.add('POST $path');
+    if (path.endsWith('/agora-publisher/stop')) stopBodies.add(data);
+    if (path == '/api/calls/agora-token') {
+      return const ApiResponse(
+        statusCode: 200,
+        data: {
+          'callId': 'call7',
+          'channel': 'fallback1',
+          'token': 'viewer-token',
+          'uid': 5,
+          'publisherUid': 7,
+        },
+      );
+    }
     if (path.endsWith('/check-eligibility')) {
       return const ApiResponse(
         statusCode: 200,
         data: {'hasEnoughDiamonds': true},
       );
     }
-    watchedBodies.add(data);
-    if (watchedFails) throw const ApiException('Server error.');
     return const ApiResponse(statusCode: 200, data: {'success': true});
   }
 }
@@ -127,8 +105,12 @@ class _Transport implements ChatSocketTransport {
 class _Engine implements RealCallEngine {
   final List<String> log = [];
 
+  final _events = StreamController<RealCallEngineEvent>.broadcast();
+
   @override
-  Stream<RealCallEngineEvent> get events => const Stream.empty();
+  Stream<RealCallEngineEvent> get events => _events.stream;
+
+  void push(RealCallEngineEvent e) => _events.add(e);
 
   @override
   Future<void> join({
@@ -145,6 +127,20 @@ class _Engine implements RealCallEngine {
 
   @override
   Future<void> switchCamera() async {}
+
+  @override
+  Future<void> joinAsViewer({
+    required String channel,
+    required String token,
+    required int uid,
+  }) async => log.add('view $channel $token $uid');
+
+  @override
+  Future<void> leaveViewer() async => log.add('leaveViewer');
+
+  @override
+  Future<void> setRemoteAudioMuted(bool muted) async =>
+      log.add('remoteMuted=$muted');
 
   @override
   Widget localView() => const SizedBox();
@@ -194,96 +190,44 @@ void main() {
   late _Api api;
   setUp(() => api = _Api());
 
-  group('not real, or real and on a call: video, never Agora', () {
-    for (final (name, profile, request) in [
-      ('isReal false -> videos API', _fake, _videos),
-      ('isReal true, isOnCall true -> fallback API', _onCall, _fallback),
+  group('not real, or real and on a call: fallback stream, no video API', () {
+    for (final (name, profile) in [
+      ('isReal false', _fake),
+      ('isReal true, isOnCall true', _onCall),
     ]) {
       group(name, () {
-        test('plays the video; one request however often it is tapped', () async {
+        test('opens the video call, however often it is tapped', () async {
           final bloc = await _discover(api);
           bloc
             ..add(DiscoverVideoCallRequested(profile))
             ..add(DiscoverVideoCallRequested(profile));
           await _settle();
-          expect(api.requests, [request]);
+          expect(api.requests, isEmpty);
           expect(bloc.state.realCall, isNull);
           expect(bloc.state.videoCall, profile);
-          expect(bloc.state.videos!.callVideoUrl(0), _url);
-          expect(bloc.state.busyNotice, 0);
+          expect(bloc.state.connectionErrorNotice, 0);
 
+          bloc.add(const DiscoverVideoCallPlaybackStarted());
           bloc.add(const DiscoverVideoCallEnded());
           await _settle();
           expect(bloc.state.isCallActive, isFalse);
+          expect(api.requests, isEmpty);
           await bloc.close();
         });
 
-        for (final (why, body) in <(String, Object)>[
-          ('video is null', _video(null)),
-          ('empty list', {'_id': 'p1', 'videos': <String>[]}),
-          ('URL is not a web address', _video('not a url')),
-          ('another partner\'s video', {..._video(_url), '_id': 'other'}),
-          ('flag real without a video', {'_id': 'p1', 'flag': 'real'}),
-          ('unexpected body', 'nope'),
-          ('request fails', const ApiException('Server error.')),
-        ]) {
-          test('busy when $why', () async {
-            api.body = body;
-            final bloc = await _discover(api)
-              ..add(DiscoverVideoCallRequested(profile));
-            await _settle();
-            expect(bloc.state.busyNotice, 1);
-            expect(bloc.state.isCallActive, isFalse);
-            expect(api.requests, [request]);
-            await bloc.close();
-          });
-        }
+        test('a stream that never starts: connection error', () async {
+          final bloc = await _discover(api)
+            ..add(DiscoverVideoCallRequested(profile));
+          await _settle();
+          bloc.add(const DiscoverVideoCallPlaybackFailed());
+          await _settle();
+          expect(bloc.state.connectionErrorNotice, 1);
+          expect(bloc.state.isCallActive, isFalse);
+          expect(api.requests, isEmpty);
+          await bloc.close();
+        });
       });
     }
-
-    test('watched: only after playback starts, once, with the API URL', () async {
-      const drive = 'https://drive.google.com/file/d/abc/view';
-      api.body = _video(drive);
-      final bloc = await _discover(api)
-        ..add(const DiscoverVideoCallRequested(_fake));
-      await _settle();
-      expect(api.watchedBodies, isEmpty);
-
-      bloc
-        ..add(const DiscoverVideoCallPlaybackStarted())
-        ..add(const DiscoverVideoCallPlaybackStarted());
-      await _settle();
-      expect(api.requests, [_videos, _watched]);
-      expect(api.watchedBodies, [
-        {'url': drive},
-      ]);
-      await bloc.close();
-    });
-
-    test('a failing watched request leaves the call playing', () async {
-      api.watchedFails = true;
-      final bloc = await _discover(api)
-        ..add(const DiscoverVideoCallRequested(_onCall));
-      await _settle();
-      bloc.add(const DiscoverVideoCallPlaybackStarted());
-      await _settle();
-      expect(api.requests, [_fallback, _watched]);
-      expect(bloc.state.videoCall, _onCall);
-      expect(bloc.state.busyNotice, 0);
-      await bloc.close();
-    });
-
-    test('a video the player cannot open: busy, nothing watched', () async {
-      final bloc = await _discover(api)
-        ..add(const DiscoverVideoCallRequested(_fake));
-      await _settle();
-      bloc.add(const DiscoverVideoCallPlaybackFailed());
-      await _settle();
-      expect(bloc.state.videoCall, isNull);
-      expect(bloc.state.busyNotice, 1);
-      expect(api.watchedBodies, isEmpty);
-      await bloc.close();
-    });
   });
 
   group('real and free: Agora, fallback after no answer', () {
@@ -384,10 +328,10 @@ void main() {
       expect(discover.state.videoCall, isNull);
     });
 
-    test('no answer: one fallback request, call ended, video plays', () async {
+    test('no answer: no video request, call ended, video call opens', () async {
       await ring();
       await noAnswer();
-      expect(api.requests, [_fallback]);
+      expect(api.requests, isEmpty);
       expect(transport.emits, ['call:start', 'call:end']);
       expect(real.state.status, RealCallStatus.idle);
       expect(real.state.endNotice, 0);
@@ -395,25 +339,7 @@ void main() {
       expect(discover.state.realCall, isNull);
       expect(discover.state.continuePrompt, isNull);
 
-      discover.add(const DiscoverVideoCallPlaybackStarted());
-      await _settle();
-      expect(api.requests, [_fallback, _watched]);
     });
-
-    for (final (why, body) in <(String, Object)>[
-      ('no video', _video(null)),
-      ('request fails', const ApiException('Server error.')),
-    ]) {
-      test('no answer and $why: busy, call ended', () async {
-        api.body = body;
-        await ring();
-        await noAnswer();
-        expect(discover.state.busyNotice, 1);
-        expect(discover.state.isCallActive, isFalse);
-        expect(real.state.status, RealCallStatus.idle);
-        expect(transport.emits, ['call:start', 'call:end']);
-      });
-    }
 
     for (final event in [
       'call:accepted',
@@ -422,17 +348,14 @@ void main() {
       'call:ended',
     ]) {
       test('$event after the 10 s is ignored: the fallback decides', () async {
-        api.gate = Completer();
         await ring();
         await noAnswer();
         transport.server(event, {'callId': 'call1', 'channel': 'call1'});
         await _settle();
-        expect(real.state.status, RealCallStatus.ringing);
-        api.gate!.complete();
-        await _settle();
+        expect(real.state.status, RealCallStatus.idle);
         expect(engine.log, isNot(contains('join')));
         expect(discover.state.videoCall, _free);
-        expect(api.requests, [_fallback]);
+        expect(api.requests, isEmpty);
       });
     }
 
@@ -451,33 +374,18 @@ void main() {
           await _settle();
         }
 
-        test('fallback at once and only once; its video plays', () async {
+        test('fallback video call at once and only once', () async {
           await cut();
-          expect(api.requests, [_fallback]);
+          expect(api.requests, isEmpty);
           expect(discover.state.videoCall, _free);
           expect(real.state.status, RealCallStatus.idle);
           expect(real.state.endNotice, 0);
           // The call is already over on the server.
           expect(transport.emits, ['call:start']);
           await noAnswer();
-          expect(api.requests, [_fallback]);
+          expect(api.requests, isEmpty);
           expect(engine.log, isNot(contains('join')));
         });
-
-        for (final (why, body) in <(String, Object)>[
-          ('video is null', _video(null)),
-          ('empty response', <String, dynamic>{}),
-          ('request fails', const ApiException('Server error.')),
-        ]) {
-          test('busy when $why', () async {
-            api.body = body;
-            await cut();
-            expect(api.requests, [_fallback]);
-            expect(discover.state.busyNotice, 1);
-            expect(discover.state.isCallActive, isFalse);
-            expect(real.state.status, RealCallStatus.idle);
-          });
-        }
       });
     }
 
@@ -494,7 +402,7 @@ void main() {
         await ring();
         transport.server(event, data);
         await _settle();
-        expect(api.requests, isNot(contains(_fallback)));
+        expect(api.requests, isNot(contains(contains('/videos'))));
       });
     }
 
@@ -504,7 +412,7 @@ void main() {
       await _settle();
       transport.acks.last({'call': {}});
       await noAnswer();
-      expect(api.requests, isNot(contains(_fallback)));
+      expect(api.requests, isNot(contains(contains('/videos'))));
       expect(discover.state.videoCall, isNull);
     });
 
@@ -514,21 +422,8 @@ void main() {
       await _settle();
       transport.server('call:ended', {'callId': 'call1', 'reason': 'hangup'});
       await noAnswer();
-      expect(api.requests, isNot(contains(_fallback)));
+      expect(api.requests, isNot(contains(contains('/videos'))));
       expect(discover.state.videoCall, isNull);
-    });
-
-    test('End while the fallback loads: its video is dropped', () async {
-      api.gate = Completer();
-      await ring();
-      await noAnswer();
-      real.add(const RealCallEndPressed());
-      await _settle();
-      expect(real.state.status, RealCallStatus.idle);
-      api.gate!.complete();
-      await _settle();
-      expect(discover.state.videoCall, isNull);
-      expect(discover.state.busyNotice, 0);
     });
 
     test('an incoming call during a video call is declined', () async {
@@ -544,13 +439,25 @@ void main() {
     });
   });
 
-  group('video call screen playback', () {
-    late FakeVideoPlatform video;
+  group('video call screen stream', () {
+    late _Engine engine;
+    late _Api api;
     late List<String> events;
+    late _Transport transport;
+    late ChatSocketService socket;
 
     Future<void> pumpScreen(WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
+      final tokens = TokenManager(prefs);
+      await tokens.saveSession(token: 'jwt', userId: 'a1b2c3d4', isGuest: true);
+      socket = ChatSocketService(
+        tokenManager: tokens,
+        transportFactory: (_, _) => transport,
+      );
+      addTearDown(socket.dispose);
+      socket.connect();
+      transport.server('connect');
       await tester.pumpWidget(
         MultiRepositoryProvider(
           providers: [
@@ -560,12 +467,16 @@ void main() {
                 prefs: prefs,
               ),
             ),
-            RepositoryProvider.value(value: const StartupPopups()),
+            RepositoryProvider.value(value: tokens),
+            RepositoryProvider.value(value: DiscoverRepository(apiService: api)),
+            RepositoryProvider.value(
+              value: RealCallRepository(socket: socket, tokenManager: tokens),
+            ),
+            RepositoryProvider<RealCallEngine>.value(value: engine),
           ],
           child: MaterialApp(
             home: VideoCallScreen(
               profile: _fake,
-              videoUrl: _url,
               microphone: _Mic(),
               onEnd: () => events.add('end'),
               onPlaybackStarted: () => events.add('started'),
@@ -579,36 +490,53 @@ void main() {
     }
 
     setUp(() {
-      video = FakeVideoPlatform.install();
+      engine = _Engine();
+      api = _Api();
       events = [];
+      transport = _Transport();
     });
 
-    testWidgets('started once the video moves, ended when it finishes', (
+    testWidgets('started when the publisher joins, ended when it leaves', (
       tester,
     ) async {
       await pumpScreen(tester);
-      expect(video.opened, [_url]);
+      expect(engine.log, ['view fallback1 viewer-token 5']);
+      expect(transport.emits, isEmpty);
+      engine.push(const RealCallJoined());
       await tester.pump(const Duration(seconds: 2));
-      expect(events, isEmpty, reason: 'play() alone is not playback');
+      expect(transport.emits, ['call:joined']);
+      transport.acks.last(<String, dynamic>{});
+      engine.push(const RealCallRemoteJoined(8));
+      await tester.pump();
+      expect(events, isEmpty, reason: 'joining, or another uid, is not it');
 
-      video.position = const Duration(seconds: 1);
-      await tester.pump(const Duration(milliseconds: 500));
+      engine.push(const RealCallRemoteJoined(7));
+      await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(events, ['started']);
       expect(find.text('00:01'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('video-call-partner-agora-view')),
+        findsOneWidget,
+      );
 
-      video.complete();
-      await tester.pump(const Duration(milliseconds: 500));
+      engine.push(const RealCallRemoteLeft(7));
+      await tester.pump();
       expect(events, ['started', 'end']);
       await tester.pumpWidget(const SizedBox());
+      expect(engine.log.last, 'leaveViewer');
+      expect(api.requests, [
+        'POST /api/calls/agora-token',
+        'POST /api/calls/agora-publisher/stop',
+      ]);
+      expect(api.stopBodies, [
+        {'callId': 'call7'},
+      ]);
     });
 
-    testWidgets('a video that cannot open reports failure only', (
-      tester,
-    ) async {
-      video.failToOpen = true;
+    testWidgets('no publisher in time reports failure only', (tester) async {
       await pumpScreen(tester);
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 21));
       expect(events, ['failed']);
       await tester.pumpWidget(const SizedBox());
     });

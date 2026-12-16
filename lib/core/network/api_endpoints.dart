@@ -83,6 +83,9 @@ class ApiEndpoints {
   /// path and shape (see `CallToken`): confirm against the backend.
   static const String callToken = '/api/calls/agora-token';
 
+  /// POST `{callId}`: stops the video publisher of a [callToken] call.
+  static const String stopPublisher = '/api/calls/agora-publisher/stop';
+
   /// POST `{partnerId, reason, note?}`: reports a partner for admin review.
   /// `201 {report}`; `409` when this user already has an open report
   /// against that partner.

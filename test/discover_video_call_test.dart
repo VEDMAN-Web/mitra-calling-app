@@ -116,23 +116,20 @@ void main() {
         async.flushMicrotasks();
         expect(bloc.state.realCall, _a);
         expect(bloc.state.videoCall, isNull);
-        expect(bloc.state.busyNotice, 0);
+        expect(bloc.state.connectionErrorNotice, 0);
         bloc.close();
       });
     });
 
-    test('a not-real partner with a failed videos request shows "Partner '
-        'is Busy", then a fresh Discover list', () async {
+    test('a not-real partner gets the fallback video call, no request', () async {
       final freeCall = await makeFreeCall();
       fakeAsync((async) {
         final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
           ..add(const DiscoverVideoCallRequested(_notReal));
         async.flushMicrotasks();
         expect(bloc.state.realCall, isNull);
-        expect(bloc.state.videoCall, isNull);
-        expect(bloc.state.busyNotice, isNot(0));
-        expect(bloc.state.discoverRefreshNotice, isNot(0));
-        expect(bloc.state.isCallActive, isFalse);
+        expect(bloc.state.videoCall, _notReal);
+        expect(bloc.state.connectionErrorNotice, 0);
         bloc.close();
       });
     });

@@ -78,17 +78,26 @@ class PartnerStatusChange {
   }
 }
 
-/// Ack of `call:start`: `{call, channel, token}`.
+/// Ack of `call:start`: `{call, channel, token, publisherUid?}`.
+///
+/// When `publisherUid` is present the partner is a fake partner backed by an
+/// Agora cloud publisher.  Flutter must join the channel immediately — there
+/// is no separate `call:accepted` event for these calls.
 class CallStartAck {
   const CallStartAck({
     required this.callId,
     required this.channel,
     required this.token,
+    this.publisherUid,
   });
 
   final String callId;
   final String channel;
   final String token;
+
+  /// Non-null for fake-partner calls: the UID the cloud publisher joins with
+  /// (e.g. 999999).  Null for normal real-partner calls.
+  final int? publisherUid;
 }
 
 /// Who is calling, from `call:incoming`'s `caller` object.
@@ -286,8 +295,8 @@ class ChatSocketService {
   ];
 
   /// `call:start {partnerId}`: rings the partner. Ack
-  /// `{call, channel, token}`; throws [ApiException] with the server's
-  /// reason (offline, busy, not enough diamonds, ...) on `{error}`.
+  /// `{call, channel, token, publisherUid?}`; throws [ApiException] with the
+  /// server's reason (offline, busy, not enough diamonds, ...) on `{error}`.
   Future<CallStartAck> startCall(String partnerId) async {
     final res = await _request('call:start', {'partnerId': partnerId});
     final call = res['call'];
@@ -301,7 +310,14 @@ class ChatSocketService {
         type: ApiErrorType.parsing,
       );
     }
-    return CallStartAck(callId: callId, channel: channel, token: token);
+    final rawUid = res['publisherUid'];
+    final publisherUid = rawUid is num ? rawUid.toInt() : null;
+    return CallStartAck(
+      callId: callId,
+      channel: channel,
+      token: token,
+      publisherUid: publisherUid,
+    );
   }
 
   /// `call:end {callId}` (must be sent even when leaving the Agora channel

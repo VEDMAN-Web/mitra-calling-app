@@ -5,12 +5,10 @@ class DiscoverVideoCallState extends Equatable {
     this.videoCall,
     this.pendingProfile,
     this.checkingProfile,
-    this.videos,
     this.videoDuration = const Duration(seconds: 30),
     this.accessNotice = 0,
-    this.busyNotice = 0,
+    this.connectionErrorNotice = 0,
     this.callLogNotice = 0,
-    this.discoverRefreshNotice = 0,
     this.isFreeCall = false,
     this.realCall,
     this.continuePrompt,
@@ -23,17 +21,13 @@ class DiscoverVideoCallState extends Equatable {
   /// perk client-side; kept only so callers that still read it compile.
   final bool isFreeCall;
 
-  /// New each time the Discover list should be refreshed (a video-icon tap
-  /// found no real host).
-  final int discoverRefreshNotice;
-
   /// The partner of a real (Agora) call: the tapped profile's `isReal` was
   /// true. The call itself runs in the real-call bloc; this keeps every
   /// other call (and the call icons) off meanwhile. Null when none.
   final ProfileModel? realCall;
 
-  /// The partner whose video call (a recorded video) is on screen; null
-  /// when none.
+  /// The partner whose fallback video call (the publisher's stream) is on
+  /// screen; null when none.
   final ProfileModel? videoCall;
 
   /// No longer set (the free-call / diamonds dialog before a video call no
@@ -43,9 +37,6 @@ class DiscoverVideoCallState extends Equatable {
   /// The partner a tap or a real-call outcome is being resolved for, so
   /// nothing else may start meanwhile.
   final ProfileModel? checkingProfile;
-
-  /// The videos API (or fallback) answer [videoCall] plays.
-  final PartnerVideosResponse? videos;
 
   /// No longer meaningful (paired with [videoCall], which is no longer
   /// set); kept only so callers that still read it compile.
@@ -67,11 +58,11 @@ class DiscoverVideoCallState extends Equatable {
   /// [continueNotice] opens its dialog.
   final bool hasEnoughDiamonds;
 
-  /// New each time "The Host is Busy" dialog should open (no real host).
-  final int busyNotice;
+  /// New each time a fallback video call could not connect.
+  final int connectionErrorNotice;
 
   /// New each time a real (Agora) call that went unanswered must be ended
-  /// quietly ("The Host is Busy" takes its place: no "call ended" message,
+  /// quietly (the fallback video call takes its place: no "call ended" message,
   /// no Continue Call dialog for it).
   final int cancelRealCallNotice;
 
@@ -95,13 +86,10 @@ class DiscoverVideoCallState extends Equatable {
     bool clearPending = false,
     ProfileModel? checkingProfile,
     bool clearChecking = false,
-    PartnerVideosResponse? videos,
-    bool clearVideos = false,
     Duration? videoDuration,
     int? accessNotice,
-    int? busyNotice,
+    int? connectionErrorNotice,
     int? callLogNotice,
-    int? discoverRefreshNotice,
     bool? isFreeCall,
     ProfileModel? realCall,
     bool clearRealCall = false,
@@ -116,12 +104,10 @@ class DiscoverVideoCallState extends Equatable {
     checkingProfile: clearChecking
         ? null
         : checkingProfile ?? this.checkingProfile,
-    videos: clearVideos ? null : videos ?? this.videos,
     videoDuration: videoDuration ?? this.videoDuration,
     accessNotice: accessNotice ?? this.accessNotice,
-    busyNotice: busyNotice ?? this.busyNotice,
+    connectionErrorNotice: connectionErrorNotice ?? this.connectionErrorNotice,
     callLogNotice: callLogNotice ?? this.callLogNotice,
-    discoverRefreshNotice: discoverRefreshNotice ?? this.discoverRefreshNotice,
     isFreeCall: isFreeCall ?? this.isFreeCall,
     realCall: clearRealCall ? null : realCall ?? this.realCall,
     continuePrompt: clearContinuePrompt
@@ -137,12 +123,10 @@ class DiscoverVideoCallState extends Equatable {
     videoCall,
     pendingProfile,
     checkingProfile,
-    videos,
     videoDuration,
     accessNotice,
-    busyNotice,
+    connectionErrorNotice,
     callLogNotice,
-    discoverRefreshNotice,
     isFreeCall,
     realCall,
     continuePrompt,

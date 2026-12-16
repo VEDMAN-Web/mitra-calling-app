@@ -31,22 +31,44 @@ class BackgroundCallSession {
     _partnerId = partnerId;
     final request = ++_request;
     try {
-      ChatLog.fakeCall('Agora token API request', partnerId: partnerId);
+      ChatLog.fakeCall(
+        '🔵 AGORA BACKGROUND: Requesting token for partner',
+        partnerId: partnerId,
+      );
       final token = await _fetchToken(partnerId);
       ChatLog.fakeCall(
-        'Agora token API response: tokenReceived=YES uid=${token.uid ?? '-'}',
+        '🔵 AGORA BACKGROUND: Token received - channel=${token.channel} uid=${token.uid ?? agoraUidFromId(_userId() ?? '')}',
         partnerId: partnerId,
         channel: token.channel,
       );
-      if (request != _request) return;
+      if (request != _request) {
+        ChatLog.fakeCall(
+          '🔵 AGORA BACKGROUND: Join cancelled (newer request started)',
+          partnerId: partnerId,
+        );
+        return;
+      }
+      ChatLog.fakeCall(
+        '🔵 AGORA BACKGROUND: Joining channel (full Agora connection starting)...',
+        partnerId: partnerId,
+        channel: token.channel,
+      );
       await engine.joinBackground(
         channel: token.channel,
         token: token.token,
         uid: token.uid ?? agoraUidFromId(_userId() ?? ''),
         partnerId: partnerId,
       );
+      ChatLog.fakeCall(
+        '🟢 AGORA BACKGROUND: Successfully joined channel - CONNECTION ACTIVE',
+        partnerId: partnerId,
+        channel: token.channel,
+      );
     } catch (e, stack) {
-      ChatLog.fakeCall('Agora connection FAILED: $e', partnerId: partnerId);
+      ChatLog.fakeCall(
+        '🔴 AGORA BACKGROUND: Connection FAILED - $e',
+        partnerId: partnerId,
+      );
       ChatLog.failure('background Agora connection failed', e, stack);
       if (request == _request) await engine.leaveBackground();
     }
@@ -54,8 +76,13 @@ class BackgroundCallSession {
 
   Future<void> stop() async {
     if (_partnerId == null) return;
+    final partnerId = _partnerId;
     _partnerId = null;
     _request++;
+    ChatLog.fakeCall(
+      '🟡 AGORA BACKGROUND: Leaving channel - CONNECTION CLOSING',
+      partnerId: partnerId ?? 'unknown',
+    );
     await _engine?.leaveBackground();
   }
 }
