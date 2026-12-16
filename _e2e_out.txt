@@ -1,0 +1,17 @@
+Script started at 2026-12-16T04:18:00.066Z
+Starting server on port 5100...
+Server is up. Running e2e tests...
+=== E2E STDOUT ===
+(empty)
+=== E2E STDERR ===
+E2E run failed [TypeError: fetch failed] {
+  [cause]: Error: read ECONNRESET
+      at TCP.onStreamRead (node:internal/stream_base_commons:221:20) {
+    errno: -4077,
+    code: 'ECONNRESET',
+    syscall: 'read'
+  }
+}
+
+=== E2E EXIT CODE: 1 ===
+DONE

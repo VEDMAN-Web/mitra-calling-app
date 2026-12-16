@@ -1,0 +1,54 @@
+{
+  "project_type": "Node.js/Express + Socket.io backend, TypeScript, MongoDB via Mongoose",
+  "language": "TypeScript (strict, commonjs modules)",
+  "build_system": "tsc (tsconfig.json at workspace root). No esbuild. Run with: npm run build. Dev: npm run dev (nodemon + tsx).",
+  "test_framework": "tsx-executed scripts: npm run test:e2e (tests/e2e-partner.ts, 36 checks), npm run test:unit (tests/push.unit.ts && tests/google.unit.ts && tests/razorpay.unit.ts, 9 checks). No vitest or jest.",
+  "build_command": "npm run build",
+  "test_command": "npm run test:e2e && npm run test:unit",
+  "verification_instructions": "1. Run 'npm run build' — must produce zero TypeScript errors. 2. Run 'npm run test:e2e' — must show '36/36 checks passed'. 3. Run 'npm run test:unit' — must show all unit checks passed.",
+  "snapshot_or_generated_files": "None — no generated files are committed.",
+  "environment_constraints": "Windows dev machine; paths use backslash but TypeScript import paths use forward slash. Project has NO axios — use Node.js global fetch (Node 18+) for HTTP calls. No Agora RTC Node SDK exists or should be installed. No FFmpeg. No new npm packages should be installed.",
+  "contribution_requirements": "Do not modify: src/shared/services/call.service.ts, src/user/controllers/calls.controller.ts, src/user/controllers/discover.controller.ts, src/models/*. Do not break existing 36/36 e2e checks. Do not change any routes, middleware, or auth files.",
+  "key_patterns": "Services use async/await, never throw from background tasks (wrap in try/catch and log). In-memory Maps (like billingTimers, ringTimers) guard against duplicates — keyed by callId. The io Server instance is passed explicitly through function parameters, NOT imported as a singleton (exception: emitToActor in chat.socket.ts uses a module-level io). Background work is fired with 'void asyncFn().catch(err => console.error(...))' so errors don't crash the caller. Logging: use console.log/warn/error with descriptive prefixes like 'AgoraPublisher:' or 'Calls:'. Never log tokens, certificates, or credentials.",
+  "relevant_files": [
+    "src/common/utils/agora.ts",
+    "src/sockets/calls.socket.ts",
+    "src/shared/services/call.service.ts",
+    "src/shared/services/fakePartnerCall.service.ts",
+    "src/shared/services/agoraPublisher.service.ts",
+    "src/server.ts",
+    "src/models/CallLog.ts",
+    "src/models/Partner.ts",
+    "src/models/PartnerVideoView.ts",
+    "src/sockets/rooms.ts",
+    ".env.example",
+    "pm/PROGRESS.md"
+  ],
+  "directory_structure": "src/common/utils/ — shared utilities (agora.ts, jwt.ts, etc.). src/shared/services/ — business logic services (call.service.ts, notification.service.ts, etc.) — new services go here. src/sockets/ — Socket.io handlers (calls.socket.ts, chat.socket.ts). src/models/ — Mongoose models. src/server.ts — entry point, startup chain. tests/ — e2e and unit test scripts.",
+  "agora_media_pull_api": {
+    "description": "Agora Media Pull REST API injects an HTTPS/RTMP video URL as a live video participant into an RTC channel. This is NOT addInjectStreamUrl (deprecated SDK method) and NOT Media Push (which exports FROM a channel). The cloud player joins the channel with a specified UID and streams the video to all other participants.",
+    "create_endpoint": "POST https://api.agora.io/{AGORA_REGION}/v1/projects/{AGORA_APP_ID}/cloud-player/players",
+    "delete_endpoint": "DELETE https://api.agora.io/{AGORA_REGION}/v1/projects/{AGORA_APP_ID}/cloud-player/players/{cloudPlayerId}",
+    "auth": "HTTP Basic Auth: Authorization: Basic <base64(AGORA_CUSTOMER_KEY + ':' + AGORA_CUSTOMER_SECRET)>",
+    "create_body": {
+      "player": {
+        "streamUrl": "<HTTPS Cloudinary video URL>",
+        "channelName": "<callId string — same as String(call._id)>",
+        "uid": "<PUBLISHER_UID integer>",
+        "token": "<generateAgoraToken(channel, PUBLISHER_UID) — NEVER send to Flutter>",
+        "videoOptions": { "width": 720, "height": 1280, "frameRate": 15, "bitrate": 800, "codec": "H264" }
+      }
+    },
+    "create_response": "{ player: { id: '<UUID>', uid: <number>, createTs: <unix_ts>, status: 'running' } }",
+    "conflict_409_handling": "On 409, extract X-Resource-ID from response headers = ID of existing conflicting player. DELETE it, then retry Create once.",
+    "region_env_var": "AGORA_REGION defaults to 'na'. Also supported: 'ap', 'eu', 'cn'.",
+    "console_requirement": "Media Pull must be enabled in Agora Console → RTC Services → Media Pull toggle before API calls will succeed."
+  },
+  "publisher_uid": {
+    "env_var": "AGORA_PUBLISHER_UID",
+    "default": 999999,
+    "rationale": "uidFromId() parses the last 8 hex chars of a MongoDB ObjectId — minimum realistic value is tens of millions. 999999 never collides with any user UID. Flutter listens for any remote user join; it does not filter by UID."
+  },
+  "billing_key_facts": "registerCallJoin(io, callId, 'partner') is called server-side in startFakePartnerCall to arm the billing engine. Billing starts only when BOTH 'user' and 'partner' sides have registered. The user side sends call:joined as usual via Flutter. call.service.ts is NOT modified.",
+  "new_env_vars": ["AGORA_CUSTOMER_KEY", "AGORA_CUSTOMER_SECRET", "AGORA_PUBLISHER_UID", "AGORA_REGION"]
+}

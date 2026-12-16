@@ -35,7 +35,7 @@ export async function listDiscoverFeed(req: Request, res: Response) {
   const blockedPartnerIds = await blockedPartnerIdsOf(String(req.userId));
   const excludedPartnerIds = [...exhaustedPartnerIds, ...blockedPartnerIds];
 
-  const filter: Record<string, unknown> = { verificationStatus: "approved", isSelfRegistered: true, isReal: true };
+  const filter: Record<string, unknown> = { verificationStatus: "approved" };
   if (excludedPartnerIds.length) filter._id = { $nin: excludedPartnerIds };
 
   const projection = {

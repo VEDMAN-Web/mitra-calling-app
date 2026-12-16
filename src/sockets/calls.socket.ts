@@ -120,6 +120,8 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         }
         await assertPartnerCallable(partner, caller._id);
 
+        console.log(`Calls: partner ${partner._id} isReal=${partner.isReal} type=${typeof partner.isReal}`);
+
         if (!partner.isReal) {
           // Auto-accept: create the call directly as ongoing (skip ring/respond flow).
           const call = await CallLog.create({

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { listCallHistory } from "../../shared/controllers/calls.controller";
-import { checkCallEligibility, deductCallDiamonds, getAgoraToken } from "../controllers/calls.controller";
+import { checkCallEligibility, deductCallDiamonds, getAgoraToken, stopAgoraPublisher } from "../controllers/calls.controller";
 
 const router = Router();
 
@@ -121,5 +121,27 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *         description: Partner not found
  */
 router.post("/agora-token", requireUserAuth, asyncHandler(getAgoraToken));
+
+/**
+ * @openapi
+ * /calls/agora-publisher/stop:
+ *   post:
+ *     summary: Stop the background Agora publisher for a channel
+ *     description: Stops the cloud player that was started by agora-token. Call this when the user closes the fallback video call screen.
+ *     tags: [Calls]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [channel]
+ *             properties:
+ *               channel: { type: string, description: "The channel name returned by agora-token." }
+ *     responses:
+ *       200:
+ *         description: Publisher stopped
+ */
+router.post("/agora-publisher/stop", requireUserAuth, asyncHandler(stopAgoraPublisher));
 
 export default router;

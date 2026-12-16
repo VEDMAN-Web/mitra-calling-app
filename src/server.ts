@@ -22,6 +22,7 @@ import { stopAllFakePartnerCalls } from "./shared/services/fakePartnerCall.servi
 const app = express();
 const httpServer = http.createServer(app);
 const io = initChatSocket(httpServer);
+app.set("io", io);
 app.use(
   express.json({
     verify: (req: Request, _res, buf) => {

@@ -1,0 +1,7 @@
+{
+  "task_id": "task-agora-publisher",
+  "task_description": "Implement server-side Agora Media Pull publisher that acts as a remote video participant when the selected partner is not a real live user (partner.isReal === false). Uses Agora Media Pull REST API to inject a Cloudinary video URL as a live stream into the RTC channel. Billing, call history, and diamond deduction are preserved exactly via the existing call.service.ts machinery.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002"],
+  "blocked_reason": null
+}
