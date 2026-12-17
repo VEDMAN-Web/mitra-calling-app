@@ -17,10 +17,12 @@ import { endAllOngoingCallsOnStartup } from "./shared/services/call.service";
 import { startHeartbeat } from "./shared/services/heartbeat.service";
 import { logPushStatus } from "./common/utils/onesignal";
 import { seedAdminFromEnv } from "./shared/services/adminSeed.service";
+import { stopAllFakePartnerCalls } from "./shared/services/fakePartnerCall.service";
 
 const app = express();
 const httpServer = http.createServer(app);
 const io = initChatSocket(httpServer);
+app.set("io", io);
 app.use(
   express.json({
     verify: (req: Request, _res, buf) => {
@@ -52,6 +54,7 @@ connectDB(MONGODB_URI)
   .then(() => sweepOnStartup())
   .then(() => markStaleRingingCallsMissed())
   .then(() => endAllOngoingCallsOnStartup(io))
+  .then(() => stopAllFakePartnerCalls())
   .then(() => startHeartbeat())
   .then(() => {
     httpServer.listen(PORT, () => {

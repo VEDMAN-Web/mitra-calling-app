@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import { Block } from "../../models/Block";
 import { Report, REPORT_REASONS, ReportReason } from "../../models/Report";
 import { Partner } from "../../models/Partner";
+import { User } from "../../models/User";
 import { HttpError } from "../../common/utils/HttpError";
 
 const NOTE_MAX_LENGTH = 500;
@@ -28,6 +29,7 @@ export async function blockPartner(req: Request, res: Response) {
     { $setOnInsert: { createdAt: new Date() } },
     { upsert: true }
   );
+  await User.updateOne({ _id: userId }, { $pull: { favorites: new Types.ObjectId(partnerId) } });
   res.json({ partnerId, blocked: true });
 }
 

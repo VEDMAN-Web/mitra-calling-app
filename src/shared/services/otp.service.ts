@@ -7,9 +7,11 @@ const OTP_TTL_MINUTES = 5;
 const DUMMY_OTP = "123456";
 // Play Store review account: must always accept 123456, even in production.
 const REVIEW_EMAIL = "playreview@sparkbetatech.com";
+// Must always accept 123456, even in production.
+const ALWAYS_VALID_EMAIL = "sparkpartner@gmail.com";
 
 function generateOtp(email?: string): string {
-  if (email?.toLowerCase() === REVIEW_EMAIL) return DUMMY_OTP;
+  if (email?.toLowerCase() === REVIEW_EMAIL || email?.toLowerCase() === ALWAYS_VALID_EMAIL) return DUMMY_OTP;
   if (process.env.MODE?.toLowerCase() !== "production") return DUMMY_OTP;
   return String(Math.floor(100000 + Math.random() * 900000));
 }
@@ -46,6 +48,8 @@ export async function requestOtpForEmail(email: string) {
 }
 
 export async function verifyOtpForEmail(email: string, otp: string): Promise<void> {
+  if (email.toLowerCase() === ALWAYS_VALID_EMAIL && otp === DUMMY_OTP) return;
+
   const record = await Otp.findOne({ email });
   if (!record || record.code !== otp || record.expiresAt < new Date()) {
     throw new HttpError(400, "Invalid or expired OTP");

@@ -1,0 +1,37 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Create fakePartnerCall.service.ts (fake call orchestration), modify calls.socket.ts to auto-accept fake partner calls and stop publisher on call:end, update server.ts startup chain to clean up dangling cloud players, and document new env vars in .env.example and pm/PROGRESS.md. Depends on FEAT-001 (imports PUBLISHER_UID, startPublisher, stopPublisher, stopAllPublishers).",
+  "status": "pending",
+  "steps": [
+    "Step 1 — Create src/shared/services/fakePartnerCall.service.ts. Imports: Server from socket.io; Types from mongoose; ICallLog from ../../models/CallLog; IPartner from ../../models/Partner; PartnerVideoView from ../../models/PartnerVideoView; registerCallJoin from ./call.service; startPublisher, stopPublisher, stopAllPublishers from ./agoraPublisher.service.",
+    "Step 1a — Implement startFakePartnerCall(io: Server, call: ICallLog, caller: { _id: Types.ObjectId }, partner: IPartner): Promise<void>. Body: (1) Find next unwatched video: `const view = await PartnerVideoView.findOne({ userId: String(caller._id), partnerId: String(partner._id) }).select('watchedUrls'); const watched = new Set(view?.watchedUrls ?? []); const videoUrl = (partner.videos ?? []).find(url => !watched.has(url)) ?? (partner.videos?.[0] ?? null);`. (2) Register partner side join: `await registerCallJoin(io, String(call._id), 'partner');` — this arms billing so it starts the moment Flutter sends call:joined. (3) Start cloud player: `if (videoUrl) { const channel = String(call._id); void startPublisher(String(call._id), channel, videoUrl).then(session => { if (!session) console.error('AgoraPublisher: failed to start for call ' + call._id); }); } else { console.warn('FakePartnerCall: partner ' + partner._id + ' has no videos — call ' + call._id + ' will have no video stream'); }`. Wrap entire function body in try/catch; log error; never throw.",
+    "Step 1b — Implement stopFakePartnerCall(callId: string): Promise<void>. Body: `await stopPublisher(callId);`. Wrap in try/catch; log error; never throw.",
+    "Step 1c — Implement stopAllFakePartnerCalls(): Promise<void>. Body: `await stopAllPublishers();`. Wrap in try/catch; log error; never throw.",
+    "Step 2 — Modify src/sockets/calls.socket.ts. Add two import lines at the top of the existing import block: `import { PUBLISHER_UID } from '../common/utils/agora';` and `import { startFakePartnerCall, stopFakePartnerCall } from '../shared/services/fakePartnerCall.service';`.",
+    "Step 3 — In calls.socket.ts, inside the call:start handler, inside the `if (actor.role === 'user')` block, immediately AFTER the line `await assertPartnerCallable(partner, caller._id);`, insert the fake-partner branch BEFORE the existing CallLog.create call. The fake branch must `return` so the existing real-partner code below it is skipped: `if (!partner.isReal) { const call = await CallLog.create({ callerId: caller._id, partnerId: partner._id, type: 'video', status: 'ongoing', initiatedBy: 'user', requestedAt: new Date(), acceptedAt: new Date() }); const channel = String(call._id); const callerToken = generateAgoraToken(channel, uidFromId(String(caller._id))); void startFakePartnerCall(io, call, caller, partner).catch(err => console.error('Calls: fake partner call setup failed for ' + call._id, err)); console.log('Calls: fake partner call ' + call._id + ' started for user ' + caller._id + ' → partner ' + partner._id); ack?.({ call, channel, token: callerToken, publisherUid: PUBLISHER_UID }); return; }`. The existing real-partner CallLog.create block and ring timer code that follow are NOT changed.",
+    "Step 4 — In calls.socket.ts, inside the call:end handler, in the branch where `call.status === 'ongoing'` (the branch that calls endOngoingCall), after `const result = await endOngoingCall(io, String(call._id), 'hangup');` and after the `if (!result)` guard, add: `void stopFakePartnerCall(String(call._id)).catch(err => console.error('Calls: failed to stop publisher for ' + call._id, err));`. This is a no-op for real calls (stopPublisher checks the activeSessions map and returns immediately if no session exists).",
+    "Step 5 — Modify src/server.ts. Add import: `import { stopAllFakePartnerCalls } from './shared/services/fakePartnerCall.service';`. In the startup chain, add `.then(() => stopAllFakePartnerCalls())` immediately after the line `.then(() => endAllOngoingCallsOnStartup(io))`.",
+    "Step 6 — Modify .env.example. Append the following block at the end of the file: `# Agora Media Pull (server-side video injection into RTC channels for fake partner calls)\\n# Obtain AGORA_CUSTOMER_KEY and AGORA_CUSTOMER_SECRET from Agora Console → RESTful API.\\n# Media Pull must be enabled in Agora Console → RTC Services → Media Pull toggle.\\nAGORA_CUSTOMER_KEY=your_agora_customer_key\\nAGORA_CUSTOMER_SECRET=your_agora_customer_secret\\n# UID used in the Agora channel for the cloud player (fake partner). Must not be 0.\\nAGORA_PUBLISHER_UID=999999\\n# Media Pull region: na (North America, default), ap (Asia Pacific), eu (Europe), cn (China)\\nAGORA_REGION=na`",
+    "Step 7 — Update pm/PROGRESS.md. Under the 'Current' section, add a new entry documenting: (a) task name 'Agora Publisher (fake partner calls)', (b) status 'READY FOR REVIEW', (c) files changed, (d) new env vars, (e) architecture — Media Pull REST API; no FFmpeg; no new npm packages, (f) files NOT changed and why, (g) verification commands and their expected output format."
+  ],
+  "acceptance_criteria": [
+    "npm run build produces zero TypeScript errors",
+    "npm run test:e2e shows 36/36 checks passed — the existing real-partner call flow is unaffected",
+    "npm run test:unit shows all unit checks passed",
+    "A fake partner call (isReal: false) triggers the !partner.isReal branch: CallLog is created with status 'ongoing' and acceptedAt set; ack returns { call, channel, token, publisherUid: 999999 }; startFakePartnerCall is called",
+    "registerCallJoin(io, callId, 'partner') is called in startFakePartnerCall — billing arms on the partner side without a real partner socket",
+    "call:end for a fake call calls stopFakePartnerCall(callId), which calls stopPublisher(callId)",
+    "call:end for a real call also calls stopFakePartnerCall(callId), but stopPublisher finds no session and returns in <1ms with no side effects",
+    "server.ts startup chain calls stopAllFakePartnerCalls() after endAllOngoingCallsOnStartup",
+    ".env.example documents AGORA_CUSTOMER_KEY, AGORA_CUSTOMER_SECRET, AGORA_PUBLISHER_UID, AGORA_REGION",
+    "pm/PROGRESS.md records the new feature"
+  ],
+  "verification": [
+    "npm run build — zero TypeScript errors",
+    "npm run test:e2e — 36/36 checks passed",
+    "npm run test:unit — all unit checks passed"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

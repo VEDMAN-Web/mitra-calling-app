@@ -4,6 +4,7 @@ import { HttpError } from "../../common/utils/HttpError";
 import { uploadedUserFileUrl, deleteUserImage, toAbsoluteMediaUrl } from "../../config/upload";
 import { getTokenExpiry } from "../../common/utils/jwt";
 import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
+import { getExcludedPartnerIds } from "./discover.controller";
 
 function toClientUser(user: IUser) {
   return { ...user.toObject(), imageUrl: toAbsoluteMediaUrl(user.imageUrl) };
@@ -12,7 +13,15 @@ function toClientUser(user: IUser) {
 export async function getMe(req: Request, res: Response) {
   const user = await User.findById(req.userId);
   if (!user) throw new HttpError(404, "User not found");
-  res.json({ user: toClientUser(user), totalFavorites: user.favorites.length });
+
+  const excludedIds = new Set((await getExcludedPartnerIds(String(user._id))).map(String));
+  const visibleFavorites = user.favorites.filter((id) => !excludedIds.has(String(id)));
+  const clientUser = toClientUser(user);
+
+  res.json({
+    user: { ...clientUser, favorites: visibleFavorites },
+    totalFavorites: visibleFavorites.length,
+  });
 }
 
 export async function updateMe(req: Request, res: Response) {

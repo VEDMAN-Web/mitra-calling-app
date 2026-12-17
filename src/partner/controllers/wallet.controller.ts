@@ -42,6 +42,7 @@ export async function postWithdrawal(req: Request, res: Response) {
     id: String(request._id),
     amountPaise: request.amountPaise,
     status: request.status,
+    payoutMode: request.payoutMode ?? "manual",
     payTo: request.payToMasked,
     requestedAt: request.requestedAt,
   });
@@ -63,6 +64,7 @@ export async function listWithdrawals(req: Request, res: Response) {
       id: String(r._id),
       amountPaise: r.amountPaise,
       status: r.status,
+      payoutMode: r.payoutMode ?? "manual",
       payTo: r.payToMasked,
       utr: r.utr ?? null,
       rejectReason: r.rejectReason ?? null,

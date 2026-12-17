@@ -4,18 +4,18 @@ import { CallLog } from "../../models/CallLog";
 import { User } from "../../models/User";
 import { Transaction } from "../../models/Transaction";
 import { PartnerTransaction } from "../../models/PartnerTransaction";
-import { CALL_RECONNECT_GRACE_MS } from "../../config/presence";
-import { PARTNER_INR_PER_CALL_DIAMOND } from "../../config/diamondPackages";
+import { CALL_RECONNECT_GRACE_MS, MAX_CLOUD_VIDEO_DURATION_MS } from "../../config/presence";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
 import { isConnected } from "../../sockets/connections";
 import { postSystemCallMessage } from "./chat.service";
 import { CallMessageStatus } from "../../models/Message";
-import { getRatePerMinute } from "./callRate.service";
+import { getCallRates } from "./callRate.service";
 import { nextIstDayStart } from "../../common/utils/istDay";
 import { roundInr } from "../../common/utils/giftBonus";
+import { stopPublisher } from "./agoraPublisher.service";
 
-export type CallEndReason = "hangup" | "connection_lost" | "out_of_diamonds" | "server_restart";
+export type CallEndReason = "hangup" | "connection_lost" | "out_of_diamonds" | "server_restart" | "max_duration";
 
 type CallSide = "user" | "partner";
 
@@ -29,6 +29,9 @@ const rtcJoins = new Map<string, Set<CallSide>>();
 const billingChunkSeconds = new Map<string, number>();
 // One repeating billing timer per ongoing call.
 const billingTimers = new Map<string, NodeJS.Timeout>();
+// Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at 60s).
+const cloudBilledSeconds = new Map<string, number>();
+const maxDurationTimers = new Map<string, NodeJS.Timeout>();
 // Key format: `${role}:${id}|${callId}`
 const reconnectTimers = new Map<string, NodeJS.Timeout>();
 
@@ -38,10 +41,26 @@ function clearBillingTimer(callId: string): void {
     clearInterval(timer);
     billingTimers.delete(callId);
   }
+  const capTimer = maxDurationTimers.get(callId);
+  if (capTimer) {
+    clearTimeout(capTimer);
+    maxDurationTimers.delete(callId);
+  }
+  cloudBilledSeconds.delete(callId);
   rtcJoins.delete(callId);
   billingChunkSeconds.delete(callId);
 }
 
+export function scheduleCloudVideoCap(io: Server, callId: string, delayMs: number): void {
+  const existing = maxDurationTimers.get(callId);
+  if (existing) clearTimeout(existing);
+  const capTimer = setTimeout(() => {
+    endOngoingCall(io, callId, "max_duration").catch((err) =>
+      logError(`Calls: max duration end failed for ${callId}`, err)
+    );
+  }, delayMs);
+  maxDurationTimers.set(callId, capTimer);
+}
 function clearReconnectTimers(callId: string): void {
   for (const [key, timer] of reconnectTimers) {
     if (key.endsWith(`|${callId}`)) {
@@ -98,6 +117,10 @@ export async function endOngoingCall(
   );
   if (!claimed) return null;
 
+  // Ensure any Agora Cloud Player stream tied to this call stops regardless of end reason
+  // (hangup, out_of_diamonds, connection_lost, or server_restart).
+  void stopPublisher(callId);
+
   const durationSeconds = Math.max(1, Math.round((endedAt.getTime() - acceptedAt.getTime()) / 1000));
 
   const caller = await User.findById(claimed.callerId).select("diamondBalance");
@@ -106,7 +129,9 @@ export async function endOngoingCall(
   await CallLog.updateOne({ _id: callId }, { $set: { durationSeconds } });
   const call = await CallLog.findById(callId);
 
-  io.to(room("partner", String(claimed.partnerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
+  if (!claimed.isCloudVideo) {
+    io.to(room("partner", String(claimed.partnerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
+  }
   io.to(room("user", String(claimed.callerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
   await postCallOutcomeMessage(io, String(claimed.callerId), String(claimed.partnerId), "answered", claimed.initiatedBy, durationSeconds);
 
@@ -145,19 +170,31 @@ export async function registerCallJoin(
     billCallChunk(io, callId, chunkSeconds).catch((err) => logError(`Calls: billing tick failed for ${callId}`, err));
   }, chunkSeconds * 1000);
   billingTimers.set(callId, timer);
+
+  if (cloudBilledSeconds.has(callId)) {
+    scheduleCloudVideoCap(io, callId, MAX_CLOUD_VIDEO_DURATION_MS);
+  }
 }
 
 // Bills one chunk of an ongoing call, upfront (prepaid): deducts the chunk's diamond cost from the
 // user and credits the partner's wallet for it. Ends the call if the user can't afford the chunk.
 // Returns whether the call is still ongoing after billing.
 async function billCallChunk(io: Server, callId: string, chunkSeconds: number): Promise<boolean> {
-  const call = await CallLog.findOne({ _id: callId, status: "ongoing" }).select("callerId partnerId");
+  const call = await CallLog.findOne({ _id: callId, status: "ongoing" }).select("callerId partnerId isCloudVideo");
   if (!call) {
     clearBillingTimer(callId);
     return false;
   }
 
-  const ratePerMinute = await getRatePerMinute();
+  if (call.isCloudVideo) {
+    const alreadyBilled = cloudBilledSeconds.get(callId) ?? 0;
+    if (alreadyBilled >= MAX_CLOUD_VIDEO_DURATION_MS / 1000) {
+      await endOngoingCall(io, callId, "max_duration");
+      return false;
+    }
+  }
+
+  const { ratePerMinute, partnerInrPerCallDiamond } = await getCallRates();
   const diamondsForChunk = Math.round((ratePerMinute * chunkSeconds) / 60);
 
   const user = await User.findById(call.callerId);
@@ -181,17 +218,9 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     meta: { partnerId: call.partnerId, callId: call._id, diamondsForChunk, chunkSeconds },
   });
   await CallLog.updateOne({ _id: callId }, { $inc: { diamondsCharged: diamondsForChunk } });
-
-  const amountInr = roundInr(diamondsForChunk * PARTNER_INR_PER_CALL_DIAMOND);
-  await PartnerTransaction.create({
-    partnerId: call.partnerId,
-    type: "call_pay",
-    amountDiamonds: diamondsForChunk,
-    amountInr,
-    amountPaise: Math.round(amountInr * 100),
-    availableAt: nextIstDayStart(),
-    meta: { userId: String(call.callerId), callId: String(call._id), diamondsForChunk, chunkSeconds },
-  });
+  if (call.isCloudVideo) {
+    cloudBilledSeconds.set(callId, (cloudBilledSeconds.get(callId) ?? 0) + chunkSeconds);
+  }
 
   io.to(room("user", String(call.callerId))).emit("call:diamonds_deducted", {
     callId: String(call._id),
@@ -199,12 +228,26 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     diamondBalance: user.diamondBalance,
     chunkSeconds,
   });
-  io.to(room("partner", String(call.partnerId))).emit("call:earning_credited", {
-    callId: String(call._id),
-    amountDiamonds: diamondsForChunk,
-    amountInr,
-    chunkSeconds,
-  });
+
+  if (!call.isCloudVideo) {
+    const amountInr = roundInr(diamondsForChunk * partnerInrPerCallDiamond);
+    await PartnerTransaction.create({
+      partnerId: call.partnerId,
+      type: "call_pay",
+      amountDiamonds: diamondsForChunk,
+      amountInr,
+      amountPaise: Math.round(amountInr * 100),
+      availableAt: nextIstDayStart(),
+      meta: { userId: String(call.callerId), callId: String(call._id), diamondsForChunk, chunkSeconds },
+    });
+
+    io.to(room("partner", String(call.partnerId))).emit("call:earning_credited", {
+      callId: String(call._id),
+      amountDiamonds: diamondsForChunk,
+      amountInr,
+      chunkSeconds,
+    });
+  }
 
   return true;
 }
@@ -215,7 +258,7 @@ export async function onActorLostConnection(io: Server, role: ActorRole, id: str
   if (role !== "user" && role !== "partner") return;
   const lostAt = new Date();
   try {
-    const filter = role === "user" ? { callerId: id } : { partnerId: id };
+    const filter = role === "user" ? { callerId: id } : { partnerId: id, isCloudVideo: { $ne: true } };
     const calls = await CallLog.find({ ...filter, status: "ongoing" }).select("_id");
     for (const call of calls) {
       const callId = String(call._id);

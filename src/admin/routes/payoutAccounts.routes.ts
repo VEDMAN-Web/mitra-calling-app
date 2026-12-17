@@ -6,6 +6,7 @@ import {
   revealPayoutAccountDetails,
   approve,
   reject,
+  getPartnerWallet,
   postAdjustment,
 } from "../controllers/payoutAccounts.controller";
 
@@ -136,6 +137,32 @@ router.post("/partners/:id/payout-account/reject", asyncHandler(reject));
  *       400:
  *         description: amountPaise or reason missing/invalid
  */
+/**
+ * @openapi
+ * /admin/partners/{id}/wallet:
+ *   get:
+ *     summary: Get a partner's wallet summary and recent ledger transactions
+ *     description: Returns availablePaise, pendingPaise, earnedTodayPaise, canWithdraw, whyNot, and paginated ledger history for the admin Profiles screen.
+ *     tags: [Admin Payout Accounts]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 20 }
+ *     responses:
+ *       200:
+ *         description: Partner wallet summary and ledger transactions
+ *       404:
+ *         description: Partner not found
+ */
+router.get("/partners/:id/wallet", asyncHandler(getPartnerWallet));
+
 router.post("/partners/:id/adjustment", asyncHandler(postAdjustment));
 
 export default router;

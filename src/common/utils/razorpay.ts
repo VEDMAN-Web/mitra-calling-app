@@ -14,12 +14,34 @@ export type RazorpayPayment = {
   currency: string;
   status: string;
 };
+export type RazorpayContact = { id: string; name: string; type?: string; reference_id?: string };
+export type RazorpayFundAccount = { id: string; contact_id: string; account_type: "vpa" | "bank_account" };
+export type RazorpayPayout = {
+  id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  utr?: string | null;
+  reference_id?: string | null;
+  failure_reason?: string | null;
+};
 
 export function razorpayConfigured(): boolean {
   return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
 }
 
-function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+export function razorpayXConfigured(): boolean {
+  return Boolean(
+    process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAYX_ACCOUNT_NUMBER
+  );
+}
+
+function request<T>(
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+  extraHeaders: Record<string, string> = {}
+): Promise<T> {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
 
@@ -34,6 +56,7 @@ function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promi
         headers: {
           authorization: `Basic ${auth}`,
           accept: "application/json",
+          ...extraHeaders,
           ...(payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}),
         },
       },
@@ -48,7 +71,14 @@ function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promi
               reject(new Error("Razorpay: invalid JSON response"));
             }
           } else {
-            reject(new Error(`Razorpay: ${method} ${path} failed with status ${res.statusCode}`));
+            let reason = `status ${res.statusCode}`;
+            try {
+              const parsed = JSON.parse(data) as { error?: { description?: string } };
+              if (parsed?.error?.description) reason = `${reason} - ${parsed.error.description}`;
+            } catch {
+              // ignore non-JSON error body
+            }
+            reject(new Error(`Razorpay: ${method} ${path} failed with ${reason}`));
           }
         });
       }
@@ -73,6 +103,68 @@ export function capturePayment(paymentId: string, amountPaise: number) {
     amount: amountPaise,
     currency: "INR",
   });
+}
+
+export function createContact(input: { name: string; email?: string; contact?: string; referenceId: string }) {
+  return request<RazorpayContact>("POST", "/contacts", {
+    name: input.name,
+    ...(input.email ? { email: input.email } : {}),
+    ...(input.contact ? { contact: input.contact } : {}),
+    type: "vendor",
+    reference_id: input.referenceId,
+  });
+}
+
+export function createFundAccount(input: {
+  contactId: string;
+  method: "upi" | "bank";
+  upiId?: string;
+  accountHolder?: string;
+  accountNumber?: string;
+  ifsc?: string;
+}) {
+  if (input.method === "upi") {
+    return request<RazorpayFundAccount>("POST", "/fund_accounts", {
+      contact_id: input.contactId,
+      account_type: "vpa",
+      vpa: { address: input.upiId },
+    });
+  }
+  return request<RazorpayFundAccount>("POST", "/fund_accounts", {
+    contact_id: input.contactId,
+    account_type: "bank_account",
+    bank_account: {
+      name: input.accountHolder,
+      ifsc: input.ifsc,
+      account_number: input.accountNumber,
+    },
+  });
+}
+
+export function createPayout(input: {
+  fundAccountId: string;
+  amountPaise: number;
+  mode: "UPI" | "IMPS";
+  referenceId: string;
+  idempotencyKey: string;
+  narration?: string;
+}) {
+  return request<RazorpayPayout>(
+    "POST",
+    "/payouts",
+    {
+      account_number: process.env.RAZORPAYX_ACCOUNT_NUMBER,
+      fund_account_id: input.fundAccountId,
+      amount: input.amountPaise,
+      currency: "INR",
+      mode: input.mode,
+      purpose: "payout",
+      queue_if_low_balance: true,
+      reference_id: input.referenceId,
+      narration: input.narration ?? "Mitra Partner Payout",
+    },
+    { "X-Payout-Idempotency": input.idempotencyKey }
+  );
 }
 
 // Checkout signature: HMAC-SHA256 of "<order_id>|<payment_id>" with the key secret.

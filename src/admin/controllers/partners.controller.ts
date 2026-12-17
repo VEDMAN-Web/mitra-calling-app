@@ -6,6 +6,7 @@ import { Partner } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
 import { notifyPartner } from "../../shared/services/notification.service";
+import { getWalletTotalsMap } from "../../shared/services/wallet.service";
 import {
   uploadToCloudinary,
   uploadVideoToCloudinary,
@@ -60,7 +61,17 @@ export async function listPartners(req: Request, res: Response) {
     Partner.countDocuments(filter),
   ]);
 
-  res.json({ page, limit, total, partners });
+  const walletMap = await getWalletTotalsMap(partners.map((p) => String(p._id)));
+
+  res.json({
+    page,
+    limit,
+    total,
+    partners: partners.map((p) => ({
+      ...p.toObject(),
+      wallet: walletMap.get(String(p._id)) ?? { availablePaise: 0, pendingPaise: 0, earnedTodayPaise: 0 },
+    })),
+  });
 }
 
 export async function getPartner(req: Request, res: Response) {

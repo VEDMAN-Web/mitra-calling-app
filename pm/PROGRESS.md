@@ -1,11 +1,50 @@
 # Progress log — partner-backend
 
 ## Current
-- Task: PM v5 (Phase 2), P1 to P6
-- Status: READY FOR REVIEW (all six tasks)
-- Last step done: P6 (e2e 36/36, unit 9/9, build 0, README updated)
-- Next step: PM review (v6)
-- Last commit: P6 (see git log)
+- Task: Agora Publisher (fake partner calls) — FEAT-001 + FEAT-002
+- Status: READY FOR REVIEW
+- Last step done: FEAT-002 (fake call orchestration + socket integration)
+- Next step: PM review
+- Last commit: feat: add fake partner call orchestration and socket integration (FEAT-002)
+
+## Agora Publisher feature (fake partner calls)
+| File | Action | Notes |
+|---|---|---|
+| `src/common/utils/agora.ts` | Modified | Added `PUBLISHER_UID` constant and `generatePublisherToken()` (FEAT-001) |
+| `src/shared/services/agoraPublisher.service.ts` | Created | Agora Media Pull REST client: `startPublisher`, `stopPublisher`, `stopAllPublishers` (FEAT-001) |
+| `src/shared/services/fakePartnerCall.service.ts` | Created | Fake call orchestration: `startFakePartnerCall`, `stopFakePartnerCall`, `stopAllFakePartnerCalls` (FEAT-002) |
+| `src/sockets/calls.socket.ts` | Modified | Added `!partner.isReal` branch in `call:start`; added `stopFakePartnerCall` in `call:end` (FEAT-002) |
+| `src/server.ts` | Modified | Added `stopAllFakePartnerCalls()` after `endAllOngoingCallsOnStartup` in startup chain (FEAT-002) |
+| `.env.example` | Modified | Documented `AGORA_CUSTOMER_KEY`, `AGORA_CUSTOMER_SECRET`, `AGORA_PUBLISHER_UID`, `AGORA_REGION` |
+
+### New environment variables
+| Variable | Default | Purpose |
+|---|---|---|
+| `AGORA_CUSTOMER_KEY` | (required) | Agora Console RESTful API Customer ID |
+| `AGORA_CUSTOMER_SECRET` | (required) | Agora Console RESTful API Customer Secret |
+| `AGORA_PUBLISHER_UID` | `999999` | UID for the cloud player in the Agora channel |
+| `AGORA_REGION` | `na` | Media Pull region: na / ap / eu / cn |
+
+### Architecture
+- **Media Pull REST API** (Agora cloud player): POST to inject a Cloudinary HTTPS video URL as a live Agora channel participant. No FFmpeg. No new npm packages.
+- Publisher UID (`999999`) is well below any `uidFromId`-derived UID, ensuring no collision with real users.
+- Billing preserved exactly: `registerCallJoin(io, callId, 'partner')` is called server-side in `startFakePartnerCall`, arming the billing engine without a real partner socket.
+- Fake partner `call:start` skips the ring flow: `CallLog` is created directly as `status:'ongoing'` with `acceptedAt` set.
+
+### Files NOT changed
+- `src/shared/services/call.service.ts` — billing engine unchanged
+- `src/user/controllers/calls.controller.ts` — agora-token endpoint unchanged
+- `src/user/controllers/discover.controller.ts` — fallback video API unchanged
+- `src/models/*` — no schema changes
+- Routes, middleware, authentication files — unchanged
+
+### Verification commands
+```bash
+npm run build          # must produce zero TypeScript errors
+npm run test:e2e       # must show 36/36 checks passed
+npm run test:unit      # must show all unit checks passed
+```
+
 
 ## Phase 2 tasks
 | Task | Status | Commit | Self-audit notes |

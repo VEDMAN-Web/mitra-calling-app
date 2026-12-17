@@ -2,8 +2,12 @@ import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { Partner } from "../../models/Partner";
 import { User } from "../../models/User";
+import { CallLog } from "../../models/CallLog";
 import { HttpError } from "../../common/utils/HttpError";
 import { getRatePerMinute } from "../../shared/services/callRate.service";
+import { stopPublisher } from "../../shared/services/agoraPublisher.service";
+import { endOngoingCall } from "../../shared/services/call.service";
+import { startCloudVideoCall } from "../../shared/services/fakePartnerCall.service";
 
 export async function checkCallEligibility(req: Request, res: Response) {
   const { partnerId } = req.body as { partnerId?: string };
@@ -22,9 +26,49 @@ export async function checkCallEligibility(req: Request, res: Response) {
   });
 }
 
+export async function getAgoraToken(req: Request, res: Response) {
+  const { partnerId, initiatedBy } = req.body as { partnerId?: string; initiatedBy?: string };
+  if (initiatedBy !== undefined && initiatedBy !== "user" && initiatedBy !== "partner") {
+    throw new HttpError(400, "initiatedBy must be 'user' or 'partner'");
+  }
+  console.log(`AgoraToken: request from user ${req.userId} for partner ${partnerId} initiatedBy=${initiatedBy ?? "user"}`);
+  const result = await startCloudVideoCall(
+    req.app.get("io"),
+    req.userId!,
+    partnerId || "",
+    initiatedBy
+  );
+
+  res.json({
+    channel: result.channel,
+    token: result.token,
+    uid: result.uid,
+    publisherUid: result.publisherUid,
+    callId: result.callId,
+    allVideosWatched: result.allVideosWatched,
+    remainingVideos: result.remainingVideos,
+  });
+}
+
+export async function stopAgoraPublisher(req: Request, res: Response) {
+  const id = String(req.body?.callId || req.body?.channel || "").trim();
+  if (!id || !Types.ObjectId.isValid(id)) throw new HttpError(400, "Valid callId is required");
+
+  const call = await CallLog.findById(id).select("callerId");
+  if (!call) throw new HttpError(404, "Call not found");
+  if (String(call.callerId) !== req.userId) throw new HttpError(403, "Not a participant of this call");
+
+  const io = req.app.get("io");
+  if (io) {
+    await endOngoingCall(io, id, "hangup");
+  }
+  await stopPublisher(id);
+  res.json({ ok: true });
+}
+
 // Disabled: diamonds are now deducted automatically on the backend, once per minute, as soon as
 // both the user and the partner have joined the Agora call (see call.service.ts: registerCallJoin /
-// billCallMinute). Kept as a no-op so older clients that still call this don't get double-charged.
+// billCallChunk). Kept as a no-op so older clients that still call this don't get double-charged.
 export async function deductCallDiamonds(req: Request, res: Response) {
   const user = await User.findById(req.userId).select("diamondBalance");
   if (!user) throw new HttpError(404, "User not found");

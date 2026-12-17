@@ -4,15 +4,17 @@ import { Schema, model, Document } from "mongoose";
 export type AdminActivityAction =
   | "withdrawal_mark_paid"
   | "withdrawal_reject"
+  | "withdrawal_auto_payout"
   | "payout_account_approve"
   | "payout_account_reject"
   | "payout_account_reveal"
+  | "payout_settings_update"
   | "balance_adjustment";
 
 export interface IAdminActivityLog extends Document {
   adminId: string;
   action: AdminActivityAction;
-  targetType: "withdrawal" | "payout_account" | "partner";
+  targetType: "withdrawal" | "payout_account" | "partner" | "payout_settings";
   targetId: string;
   amountPaise?: number;
   meta?: Record<string, unknown>;
@@ -27,14 +29,16 @@ const adminActivityLogSchema = new Schema<IAdminActivityLog>(
       enum: [
         "withdrawal_mark_paid",
         "withdrawal_reject",
+        "withdrawal_auto_payout",
         "payout_account_approve",
         "payout_account_reject",
         "payout_account_reveal",
+        "payout_settings_update",
         "balance_adjustment",
       ],
       required: true,
     },
-    targetType: { type: String, enum: ["withdrawal", "payout_account", "partner"], required: true },
+    targetType: { type: String, enum: ["withdrawal", "payout_account", "partner", "payout_settings"], required: true },
     targetId: { type: String, required: true },
     amountPaise: { type: Number },
     meta: { type: Schema.Types.Mixed },

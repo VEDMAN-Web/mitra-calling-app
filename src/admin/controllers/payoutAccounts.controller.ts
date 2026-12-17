@@ -1,8 +1,9 @@
 import { Request, Response } from "express";
 import { Types } from "mongoose";
+import { Partner } from "../../models/Partner";
 import { PayoutAccount } from "../../models/PayoutAccount";
 import { maskedPayoutAccountView, approvePayoutAccount, rejectPayoutAccount, revealPayoutAccount } from "../../shared/services/payoutAccount.service";
-import { adjustBalance } from "../../shared/services/wallet.service";
+import { adjustBalance, getWalletSummary, listWalletTransactions } from "../../shared/services/wallet.service";
 import { HttpError } from "../../common/utils/HttpError";
 
 function partnerIdOf(req: Request): string {
@@ -37,6 +38,20 @@ export async function reject(req: Request, res: Response) {
 
   const account = await rejectPayoutAccount(req.actor!.id, partnerId, reason.trim());
   res.json({ account: maskedPayoutAccountView(account) });
+}
+
+export async function getPartnerWallet(req: Request, res: Response) {
+  const partnerId = partnerIdOf(req);
+  if (!(await Partner.exists({ _id: partnerId }))) throw new HttpError(404, "Partner not found");
+
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Number(req.query.limit) || 20);
+  const [wallet, transactions] = await Promise.all([
+    getWalletSummary(partnerId),
+    listWalletTransactions(partnerId, page, limit),
+  ]);
+
+  res.json({ wallet, page, limit, transactions });
 }
 
 export async function postAdjustment(req: Request, res: Response) {

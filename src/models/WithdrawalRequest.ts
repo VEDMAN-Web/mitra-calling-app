@@ -1,7 +1,8 @@
 import { Schema, model, Document, Types } from "mongoose";
 import { PayoutMethod } from "./PayoutAccount";
 
-export type WithdrawalStatus = "requested" | "paid" | "rejected";
+export type WithdrawalStatus = "requested" | "processing" | "paid" | "rejected";
+export type WithdrawalPayoutMode = "manual" | "razorpayx";
 
 // Masked snapshot of where the money goes, safe to show in lists.
 export interface PayToMasked {
@@ -17,6 +18,11 @@ export interface IWithdrawalRequest extends Document {
   payToEnc: string;
   payToMasked: PayToMasked;
   status: WithdrawalStatus;
+  payoutMode: WithdrawalPayoutMode;
+  razorpayContactId?: string;
+  razorpayFundAccountId?: string;
+  razorpayPayoutId?: string;
+  failureReason?: string;
   utr?: string;
   rejectReason?: string;
   requestedAt: Date;
@@ -33,7 +39,12 @@ const withdrawalRequestSchema = new Schema<IWithdrawalRequest>({
     method: { type: String, enum: ["upi", "bank"], required: true },
     maskedTo: { type: String, required: true },
   },
-  status: { type: String, enum: ["requested", "paid", "rejected"], required: true, default: "requested" },
+  status: { type: String, enum: ["requested", "processing", "paid", "rejected"], required: true, default: "requested" },
+  payoutMode: { type: String, enum: ["manual", "razorpayx"], required: true, default: "manual" },
+  razorpayContactId: { type: String },
+  razorpayFundAccountId: { type: String },
+  razorpayPayoutId: { type: String, unique: true, sparse: true },
+  failureReason: { type: String },
   utr: { type: String },
   rejectReason: { type: String },
   requestedAt: { type: Date, required: true, default: Date.now },
@@ -42,10 +53,10 @@ const withdrawalRequestSchema = new Schema<IWithdrawalRequest>({
   ledgerTxId: { type: Schema.Types.ObjectId, ref: "PartnerTransaction" },
 });
 
-// At most one waiting request per partner, enforced at the DB level.
+// At most one active (waiting or in-flight) request per partner, enforced at the DB level.
 withdrawalRequestSchema.index(
   { partnerId: 1 },
-  { unique: true, partialFilterExpression: { status: "requested" } }
+  { unique: true, partialFilterExpression: { status: { $in: ["requested", "processing"] } } }
 );
 withdrawalRequestSchema.index({ status: 1, requestedAt: -1 });
 

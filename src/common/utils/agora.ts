@@ -19,3 +19,12 @@ export function generateAgoraToken(channelName: string, uid: number): string {
 export function uidFromId(id: string): number {
   return parseInt(id.slice(-8), 16);
 }
+
+export const PUBLISHER_UID: number = parseInt(
+  process.env.AGORA_PUBLISHER_UID ?? "999999",
+  10
+);
+
+export function generatePublisherToken(channelName: string): string {
+  return generateAgoraToken(channelName, PUBLISHER_UID);
+}

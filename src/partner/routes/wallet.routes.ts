@@ -18,7 +18,7 @@ router.use(requirePartnerAuth);
  * /partners/wallet:
  *   get:
  *     summary: Wallet summary (available, pending, earned today)
- *     description: All amounts are in paise (₹1 = 100 paise). canWithdraw is false when payout details aren't approved, a request is already waiting, or the available balance is below the minimum — whyNot explains which.
+ *     description: All amounts are in paise (₹1 = 100 paise). canWithdraw is false when payout details are missing or rejected, a request is already waiting, or the available balance is below the minimum — whyNot explains which.
  *     tags: [Partner Wallet]
  *     responses:
  *       200:
@@ -52,15 +52,15 @@ router.get("/wallet/transactions", asyncHandler(getWalletTransactions));
  * @openapi
  * /partners/payout-account:
  *   get:
- *     summary: My saved payout details (masked) and their approval status
- *     description: Used by the Payout details screen to show what's on file (masked) and whether it's still pending admin approval.
+ *     summary: My saved payout details (masked) and their status
+ *     description: Used by the Payout details screen to show what's on file (masked). Saved details can be used at once; admin checks them on each withdrawal request.
  *     tags: [Partner Wallet]
  *     responses:
  *       200:
  *         description: Masked payout account, or account null if never saved
  *   put:
  *     summary: Save or change my payout details
- *     description: Any change sends status back to pending for admin review. method upi requires upiId; method bank requires accountHolder, accountNumber and ifsc. pan is optional.
+ *     description: Saved details can be used at once; admin checks them on each withdrawal request. method upi requires upiId; method bank requires accountHolder, accountNumber and ifsc. pan is optional.
  *     tags: [Partner Wallet]
  *     requestBody:
  *       required: true
@@ -90,7 +90,7 @@ router.put("/payout-account", asyncHandler(putPayoutAccount));
  * /partners/withdrawals:
  *   post:
  *     summary: Ask to withdraw money
- *     description: Fails if payout details aren't approved, a request is already waiting, or the amount is below the minimum or above the available balance.
+ *     description: Fails if payout details are missing or rejected, a request is already waiting, or the amount is below the minimum or above the available balance.
  *     tags: [Partner Wallet]
  *     requestBody:
  *       required: true
@@ -105,12 +105,12 @@ router.put("/payout-account", asyncHandler(putPayoutAccount));
  *       201:
  *         description: The new withdrawal request
  *       400:
- *         description: Payout details not approved, or amount below minimum / above available balance
+ *         description: Payout details missing or rejected, or amount below minimum / above available balance
  *       409:
  *         description: A request is already waiting
  *   get:
  *     summary: My past withdrawal requests
- *     description: Returns this partner's withdrawal history, each with its status, payout destination and admin rejection reason when applicable.
+ *     description: Returns this partner's withdrawal history, each with its status (requested, processing, paid, rejected), payoutMode (manual, razorpayx), payout destination and admin rejection reason when applicable.
  *     tags: [Partner Wallet]
  *     parameters:
  *       - in: query

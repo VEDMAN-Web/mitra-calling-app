@@ -32,7 +32,8 @@ Requires a running MongoDB instance (default: `mongodb://localhost:27017/mitra_c
 | `MONGODB_URI`      | MongoDB connection string                             | `mongodb://localhost:27017/mitra_calling_app` |
 | `JWT_SECRET`       | Secret used to sign JWTs                              | —                                              |
 | `JWT_EXPIRES_IN`    | JWT expiry                                            | `30d`                                         |
-| `ADMIN_API_KEY`     | Shared key required in `x-admin-key` for admin routes | —                                              |
+| `ADMIN_EMAIL`       | Seeds the first `Admin` account on startup (if none exists yet) | —                              |
+| `ADMIN_PASSWORD`    | Password for that seeded admin account                | —                                              |
 | `PAYOUT_ENCRYPTION_KEY` | 64-char hex (32 bytes), encrypts partner bank account number + PAN at rest | — |
 
 ## Scripts
@@ -46,14 +47,15 @@ Requires a running MongoDB instance (default: `mongodb://localhost:27017/mitra_c
 
 ## API docs
 
-Once the server is running, there are two separate interactive Swagger pages — one per client app:
+Once the server is running, there are three separate interactive Swagger pages — one per app:
 
 ```
 http://localhost:5000/user/api-docs     # auth, discover, chats, diamonds, calls
-http://localhost:5000/partner/api-docs  # partner auth/profile/verification/availability/chats/calls/earnings + admin
+http://localhost:5000/partner/api-docs  # partner auth/profile/verification/availability/chats/calls/earnings
+http://localhost:5000/admin/api-docs    # admin auth + partner/user/withdrawal/payout/diamond-package/call-rate/report management
 ```
 
-Get a JWT via `POST /api/auth/guest` (user) or `POST /api/partners/auth/otp/verify` (partner), then click **Authorize** on the matching Swagger page and paste the token to try protected endpoints. Admin routes (on the partner docs page) use the `x-admin-key` header instead of a JWT.
+Get a JWT via `POST /api/auth/guest` (user), `POST /api/partners/auth/otp/verify` (partner), or `POST /api/auth/admin/login` (admin), then click **Authorize** on the matching Swagger page and paste the token to try protected endpoints.
 
 ## API overview
 
@@ -65,7 +67,7 @@ All routes are prefixed with `/api`.
 - **Discover** — `GET /discover` (approved partners), `POST /discover/:partnerId/favorite`, `POST /discover/:partnerId/say-hello`, `POST /discover/:partnerId/gift`
 - **Chats** — `GET /chats`, `GET/POST /chats/:conversationId/messages` (also pushed in real time over Socket.io)
 - **Diamonds** — `GET /diamonds/balance`, `GET /diamonds/packages`, `POST /diamonds/purchase`, `GET /diamonds/transactions`
-- **Calls** — `POST /calls/start`, `POST /calls/:callId/end`, `GET /calls/history`
+- **Calls** — `POST /calls/check-eligibility`, `POST /calls/agora-token`, `POST /calls/agora-publisher/stop`, `GET /calls/history` (real-time call signaling via Socket.io `call:start`, `call:respond`, `call:joined`, `call:end`)
 
 **Partner-facing** (`/api/partners/*`)
 - **Auth** — `POST /partners/auth/otp/request`, `POST /partners/auth/otp/verify`
@@ -75,19 +77,20 @@ All routes are prefixed with `/api`.
 - **Chats** — `GET /partners/chats`, `GET/POST /partners/chats/:conversationId/messages` (same conversations as the user side, mirrored for the partner's auth)
 - **Calls** — `POST /partners/calls/:callId/respond` (accept/decline), `POST /partners/calls/:callId/end`, `GET /partners/calls/history`
 
-**Admin** (`x-admin-key` header, no JWT)
+**Admin** (`/api/admin/*`, admin JWT via `POST /auth/admin/login`)
+- **Auth** — `POST /auth/admin/login`, `POST /auth/admin/change-password`, `POST /auth/admin/forgot-password/request|verify-otp|reset`
 - `GET /admin/partners/pending`, `POST /admin/partners/:id/approve`, `POST /admin/partners/:id/reject`
 - **Withdrawals** — `GET /admin/withdrawals?status=`, `POST /admin/withdrawals/:id/mark-paid`, `POST /admin/withdrawals/:id/reject`
 - **Payout accounts** — `GET /admin/partners/:id/payout-account`, `POST /admin/partners/:id/payout-account/reveal|approve|reject`, `POST /admin/partners/:id/adjustment`
 
 ## New endpoints — request & response reference
 
-Added on the `partner-withdrawals` branch. Money fields are in **paise** (₹1 = 100 paise) unless stated otherwise. Partner endpoints need the partner JWT (`Authorization: Bearer <token>`); admin endpoints need the `x-admin-key` header instead.
+Added on the `partner-withdrawals` branch. Money fields are in **paise** (₹1 = 100 paise) unless stated otherwise. All endpoints below need a bearer JWT (partner or admin, as noted) — admin auth moved from the old `x-admin-key` header to a JWT issued by `POST /auth/admin/login`.
 
 ### Partner wallet & payout account
 
 #### `GET /partners/wallet`
-Wallet summary. `canWithdraw` is `false` when payout details aren't approved, a request is already waiting, or the balance is below the minimum (₹500) — `whyNot` says which.
+Wallet summary. `canWithdraw` is `false` when payout details are missing or rejected, a request is already waiting, or the balance is below the minimum (₹500) — `whyNot` says which.
 ```json
 { "availablePaise": 125000, "pendingPaise": 0, "earnedTodayPaise": 5000, "canWithdraw": true, "whyNot": null }
 ```
@@ -108,23 +111,23 @@ Ledger history, newest first.
 #### `GET /partners/payout-account`
 My saved payout details (masked), or `account: null` if never saved.
 ```json
-{ "account": { "method": "upi", "maskedTo": "UPI ••••@okaxis", "accountHolder": null, "ifsc": null, "hasPan": false, "status": "pending", "rejectReason": null } }
+{ "account": { "method": "upi", "maskedTo": "UPI ••••@okaxis", "accountHolder": null, "ifsc": null, "hasPan": false, "status": "approved", "rejectReason": null } }
 ```
 
 #### `PUT /partners/payout-account`
-Any change resets `status` to `pending` for admin review. `method: "upi"` requires `upiId`; `method: "bank"` requires `accountHolder`, `accountNumber`, `ifsc`. `pan` is optional either way.
+Saved details can be used at once (`status: "approved"`); admin checks them on each withdrawal request. `method: "upi"` requires `upiId`; `method: "bank"` requires `accountHolder`, `accountNumber`, `ifsc`. `pan` is optional either way.
 ```json
 // Request
 { "method": "bank", "accountHolder": "Riya Sharma", "accountNumber": "123456789012", "ifsc": "HDFC0001234", "pan": "ABCDE1234F" }
 ```
 ```json
 // Response 200 (same shape as GET)
-{ "account": { "method": "bank", "maskedTo": "Bank ••••9012", "accountHolder": "Riya Sharma", "ifsc": "HDFC0001234", "hasPan": true, "status": "pending", "rejectReason": null } }
+{ "account": { "method": "bank", "maskedTo": "Bank ••••9012", "accountHolder": "Riya Sharma", "ifsc": "HDFC0001234", "hasPan": true, "status": "approved", "rejectReason": null } }
 ```
 `400` if a required field for the chosen method is missing.
 
 #### `POST /partners/withdrawals`
-Ask to withdraw money. Fails (`400`) if payout details aren't approved, the amount is below ₹500 or above the available balance; `409` if a request is already waiting.
+Ask to withdraw money. Fails (`400`) if payout details are missing or rejected, the amount is below ₹500 or above the available balance; `409` if a request is already waiting.
 ```json
 // Request
 { "amountPaise": 50000 }
@@ -144,7 +147,13 @@ My past withdrawal requests.
   ]
 }
 ```
-`status` is one of `requested`, `paid`, `rejected`.
+`status` is one of `requested`, `processing`, `paid`, `rejected`. `payoutMode` is `manual` or `razorpayx`.
+
+### Admin — payout mode toggle & RazorpayX
+- `GET /admin/payout-settings` — returns `{ payoutSettings: { autoPayoutEnabled, razorpayXConfigured, updatedAt } }`
+- `PUT /admin/payout-settings` — `{ autoPayoutEnabled: true | false }`; the setting is stored but not used: every request waits for an admin. RazorpayX payouts are finalized via `/api/webhooks/razorpay` (`payout.processed` / `payout.failed` / `payout.reversed`).
+- `POST /admin/withdrawals/{id}/reveal` — full UPI / bank details saved with the request (the ones to pay).
+- `POST /admin/withdrawals/{id}/pay-razorpay` — manually trigger RazorpayX payout for a waiting `requested` withdrawal.
 
 ### Partner auth
 
@@ -208,7 +217,7 @@ Shows the full, decrypted account number and PAN. Logged to the activity log.
 ```
 
 #### `POST /admin/partners/{id}/payout-account/approve`
-Approves her payout details so she can withdraw. No request body. Returns the masked account (same shape as GET), `status: "approved"`. `404` if she never saved one.
+Optional: a withdrawal does not need this. No request body. Returns the masked account (same shape as GET), `status: "approved"`. `404` if she never saved one.
 
 #### `POST /admin/partners/{id}/payout-account/reject`
 ```json
@@ -231,11 +240,7 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 
 ### Changed responses on existing endpoints (not new routes, but worth knowing)
 
-- **`GET /discover/{partnerId}/videos`** — now returns `flag: "real" | "video"`. `"real"` means the partner is online and not already on a call — the app should start a real Agora video call (`video` is `null`) instead of playing anything. `"video"` (every other case) behaves as before: next unwatched Cloudinary video URL, or `null` once exhausted.
-  ```json
-  { "_id": "...", "flag": "real", "video": null }
-  { "_id": "...", "flag": "video", "video": { "url": "https://.../playlist.m3u8" } }
-  ```
+- **Agora Cloud Player video calls (replaces `GET /discover/{partnerId}/videos` and `GET /discover/{partnerId}/videos/fallback`)** — Both endpoints were removed. Non-real partners (`isReal: false`) are called directly via Socket.io `call:start` (or `POST /calls/agora-token` for fallback when a real partner is offline, busy, missed, or declined). The backend streams the partner's next unwatched Cloudinary video via Agora Cloud Player (`publisherUid`), automatically marks it as watched in `PartnerVideoView`, creates a `CallLog`, and bills diamonds once the app emits `call:joined`. `POST /discover/{partnerId}/videos/watched` remains only for `GET /discover/reels`.
 - **`GET /partners/payout`** — now also returns `availablePaise` and `pendingPaise` (current wallet balance) alongside the existing daily `fixedPay` / `giftBonus` / `totalPayout` figures.
 
 ## How the pieces fit together
@@ -245,7 +250,7 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 - Going online (`POST /partners/availability`) the first time in a calendar day creates an `Attendance` row. The ₹500 fixed daily pay (`PARTNER_FIXED_DAILY_PAY` in `src/config/gifts.ts`) is only credited once she's been online at least `MIN_ONLINE_SECONDS_FOR_FIXED_PAY` (`src/config/wallet.ts`, 4 hours by default) that day — checked on disconnect and every heartbeat tick (`src/shared/services/wallet.service.ts` `awardFixedPayIfEligible`).
 - **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Diamonds are billed automatically by the backend, prepaid in chunks (30s or 60s, chosen by the app via `call:joined`'s `intervalSeconds`): the first chunk is charged the instant both sides emit `call:joined` after their Agora join succeeds, then another chunk upfront every `intervalSeconds` after that — see `docs/call-diamond-billing-user.md` and `docs/call-diamond-billing-partner.md`. `POST /calls/deduct` is now a no-op kept only for old clients.
 - **Gifts** (`src/config/gifts.ts`) are spent from the user's diamond wallet; 50% of the diamond cost is credited to the partner's gift-bonus ledger (`PartnerTransaction`).
-- **Wallet** (`src/shared/services/wallet.service.ts`): `PartnerTransaction` is an append-only ledger (gift bonus, fixed pay, withdrawal, withdrawal reversal, admin adjustment) — the balance is always the sum of its lines, nothing is ever edited or deleted. Money earned today becomes withdrawable the next day (IST). A partner requests a payout once her `PayoutAccount` (UPI or bank, bank number/PAN encrypted — `src/common/utils/encryption.ts`) is admin-approved; the Super admin pays by hand and marks the `WithdrawalRequest` paid with a bank reference number (UTR), or rejects it (money goes back to her wallet). Every admin money action is written to `AdminActivityLog`.
+- **Wallet** (`src/shared/services/wallet.service.ts`): `PartnerTransaction` is an append-only ledger (gift bonus, fixed pay, withdrawal, withdrawal reversal, admin adjustment) — the balance is always the sum of its lines, nothing is ever edited or deleted. Money earned today becomes withdrawable the next day (IST). A partner requests a payout once her `PayoutAccount` (UPI or bank, bank number/PAN encrypted — `src/common/utils/encryption.ts`) is saved (no separate approval); the Super admin checks each request, pays by hand and marks the `WithdrawalRequest` paid with a bank reference number (UTR), or rejects it (money goes back to her wallet). Every admin money action is written to `AdminActivityLog`.
 - Partner KPIs/payout are computed on the fly from `CallLog` + `PartnerTransaction` + `Attendance` for a given day, not stored as a running total.
 
 ## Real-time events (Socket.io)
@@ -268,10 +273,11 @@ Each socket auto-joins a personal room scoped to its role, so events arrive rega
 | `message:new`              | `{ conversationId, message }` — sent to both sides of a conversation |
 | `call:incoming`            | `{ callId, type, caller }` — sent to the partner when a user calls |
 | `call:accepted`            | `{ callId }` — sent to the user when the partner accepts |
-| `call:declined`            | `{ callId }` — sent to the user when the partner declines |
+| `call:declined`            | `{ callId, message }` — sent to the user when the partner declines (`message: "Partner is Busy"`) |
+| `call:missed`              | `{ callId }` — sent after the 10s ring timeout if unanswered (or after 10s ring on `!isReal` partners) |
 | `call:diamonds_deducted`   | `{ callId, diamondsCharged, diamondBalance, chunkSeconds }` — sent to the user immediately on connect, then every chunk billed |
 | `call:earning_credited`    | `{ callId, amountDiamonds, amountInr, chunkSeconds }` — sent to the partner immediately on connect, then every chunk billed |
-| `call:ended`               | `{ callId, durationSeconds?, reason }` — sent to both sides when the call ends |
+| `call:ended`               | `{ callId, durationSeconds?, reason }` — sent when the call ends (`hangup`, `connection_lost`, `out_of_diamonds`, `max_duration`, `server_restart`) |
 | `partner:status_changed`   | `{ partnerId, status: "online" \| "offline", timestamp }` — sent to every connected **user** socket whenever a partner's `isOnline` actually flips (via `POST /partners/availability`, or the presence grace-timer after she loses her socket). See `docs/USER_APP_PARTNER_STATUS_INTEGRATION.md` (User app) and `docs/PARTNER_APP_PARTNER_STATUS_NOTE.md` (Partner app, no code changes needed) for the Flutter integration guides. |
 
 See `docs/call-diamond-billing-user.md` (User app) and `docs/call-diamond-billing-partner.md` (Partner app) for the full call + billing flow and what each app must do with `call:joined`.
@@ -286,18 +292,26 @@ Partner ID + selfie images are uploaded via `POST /partners/verification` (multi
 
 ```
 src/
-  config/       # DB connection, diamond packages, gifts catalog, multer upload config
-  controllers/  # Route handlers
-  middleware/   # Auth guard (user/partner/admin), error handling
-  models/       # Mongoose schemas
-  routes/       # Express routers + OpenAPI JSDoc annotations
-  services/     # Shared business logic (chat, OTP — used by REST + sockets, user + partner)
-  sockets/      # Socket.io setup and handlers
-  swagger/      # Separate user/partner Swagger specs + shared schema components
-  types/        # Express type augmentation
-  utils/        # JWT helpers, async handler, HttpError
-  server.ts     # App entry point
+  user/           # User-facing app: routes/, controllers/, swagger/
+  partner/        # Partner-facing app: routes/, controllers/, swagger/
+  admin/          # Admin app: routes/, controllers/, swagger/
+  webhooks/       # Inbound webhooks (e.g. Razorpay): routes/, controllers/
+  shared/         # Logic used by more than one app
+    services/       # Business logic (chat, OTP, wallet, calls, presence, notifications...)
+    controllers/    # Handlers shared by user + partner routes (e.g. calls, chat)
+  common/         # Cross-cutting, no business logic of its own
+    middleware/     # requireAuth/requireUserAuth/requirePartnerAuth/requireAdmin, errorHandler
+    utils/          # HttpError, asyncHandler, jwt, encryption, cloudinary, agora, razorpay, onesignal...
+    types/          # Express Request augmentation (req.actor, req.userId, req.token)
+  models/         # Mongoose schemas (flat, shared by every app)
+  config/         # DB connection, diamond packages, gifts catalog, wallet/presence constants, multer upload config
+  sockets/        # Socket.io setup and handlers (chat, calls, presence)
+  swagger/        # Shared OpenAPI schema components + tag filter helper
+  scripts/        # One-off/maintenance scripts (seeding, backfills, migrations) — run manually, not on startup
+  server.ts       # App entry point
 ```
+
+Each of `user/`, `partner/` and `admin/` is a self-contained slice: `routes/` (Express routers + OpenAPI JSDoc), `controllers/` (route handlers), `swagger/` (that app's own `swaggerJsdoc` spec, built from its own routes plus any `shared`/other-app routes it re-exposes — see `src/admin/swagger/admin.swagger.ts` pulling in `user/routes/auth.routes.ts`). Logic needed by more than one slice lives in `shared/`, not duplicated per app. See [DEVELOPMENT.md](./DEVELOPMENT.md) for the conventions to follow when adding to any of this.
 
 ## Partner app: environment variables (names only)
 
@@ -314,7 +328,7 @@ The partner app connects to Socket.io with its JWT and must handle these events:
 - `call:incoming` — a user is calling (ring)
 - `call:missed` — a ring ended without an answer
 - `call:earning_credited` — live call-pay credit, prepaid per chunk billed (includes `amountInr`); see `docs/call-diamond-billing-partner.md`
-- `call:ended` — the call is over; includes `reason` (`hangup`, `connection_lost`, `out_of_diamonds`, `server_restart`)
+- `call:ended` — the call is over; includes `reason` (`hangup`, `connection_lost`, `out_of_diamonds`, `max_duration`, `server_restart`)
 - (`call:accepted` and `call:declined` go to the user app only; partners cannot start calls)
 - Partners must emit `call:joined` (with `intervalSeconds`) once their Agora join succeeds — billing won't start otherwise, see `docs/call-diamond-billing-partner.md`
 - `gift:received` — live gift popup (includes `bonusInr`)
@@ -328,4 +342,6 @@ After the partner logs in, the Flutter app must call `OneSignal.login(<partner _
 ## Tests
 
 - `npm run test:e2e` — end-to-end checks against a running server (see the comment at the top of `tests/e2e-partner.ts` for the timer settings it expects)
-- `npm run test:unit` — push and Google login checks (no server needed; Google login uses the local database)
+- `npm run test:unit` — push, Google login, and Razorpay checks (no server needed; stubs the external APIs)
+
+See [DEVELOPMENT.md](./DEVELOPMENT.md) for conventions to follow when adding to this backend.

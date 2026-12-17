@@ -33,18 +33,19 @@ export function maskedPayoutAccountView(account: IPayoutAccount) {
     accountHolder: account.accountHolder,
     ifsc: account.ifsc,
     hasPan: Boolean(account.panEnc),
-    status: account.status,
+    // Records saved before verification moved to the withdrawal request are still "pending".
+    status: account.status === "pending" ? "approved" : account.status,
     rejectReason: account.rejectReason ?? null,
   };
 }
 
-// Any change to the payout details sends status back to pending, per the withdrawal flow spec.
+// Saved details can be used at once: admin checks them on each withdrawal request.
 export async function upsertPayoutAccount(partnerId: string, input: PayoutAccountInput): Promise<IPayoutAccount> {
   validate(input);
 
   const update: Partial<IPayoutAccount> & Record<string, unknown> = {
     method: input.method,
-    status: "pending",
+    status: "approved",
     rejectReason: undefined,
     approvedBy: undefined,
     approvedAt: undefined,

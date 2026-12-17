@@ -5,8 +5,6 @@ import {
   listDiscoverFeed,
   getDiscoverProfile,
   listReelsFeed,
-  getPartnerVideos,
-  getPartnerVideoFallback,
   markPartnerVideoWatched,
   toggleFavorite,
   listFavorites,
@@ -21,7 +19,7 @@ router.use(requireUserAuth);
  * /discover:
  *   get:
  *     summary: List discover feed (approved partner profile cards)
- *     description: Returns a batch of approved partners for the single home/Discover screen, with partners who are online right now first (shuffled among themselves), followed by offline partners (also shuffled). Every call reshuffles each group. Partners that are not yet approved never appear here, nor do non-real (isReal=false) partners whose videos the current user has fully watched already - real partners never get excluded this way, since they're always directly callable. Each card includes isOnCall so the app can show "On a call" and disable calling her while she's busy.
+ *     description: Returns a batch of approved partners for the single home/Discover screen, with partners who are online right now first (shuffled among themselves), followed by offline partners (also shuffled). Every call reshuffles each group. Partners that are not yet approved never appear here, nor do partners whose videos[] the current user has fully watched already (exhausted/archived). Each card includes isOnCall so the app can show "On a call" while she's on a real call.
  *     tags: [Discover]
  *     parameters:
  *       - in: query
@@ -43,79 +41,10 @@ router.get("/", asyncHandler(listDiscoverFeed));
 
 /**
  * @openapi
- * /discover/{partnerId}/videos:
- *   get:
- *     summary: Get a partner's next unwatched video, or a real video-call flag
- *     description: For a real partner (isReal=true) who is online and not already on a call, returns flag="real" (no video) so the app can start a real Agora video call instead. Otherwise returns flag="video" with the partner's next video (Cloudinary link) the current user has NOT watched yet, one at a time. Each video can be watched once per user; once all of a partner's videos have been watched, video is null for that user.
- *     tags: [Discover]
- *     parameters:
- *       - in: path
- *         name: partnerId
- *         required: true
- *         schema: { type: string }
- *     responses:
- *       200:
- *         description: Either a real-call flag (partner is real, online and free to call) or the partner's next unwatched video for the current user (or null if exhausted)
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 _id: { type: string }
- *                 flag: { type: string, enum: [real, video], description: "'real' = start a real video call; 'video' = play the returned video" }
- *                 video:
- *                   type: object
- *                   nullable: true
- *                   properties:
- *                     url: { type: string, description: "Pass this to the mark-watched endpoint" }
- *                     index: { type: integer, description: "Index of this url within the partner's videos array" }
- *       400:
- *         description: Invalid partner id
- *       404:
- *         description: Partner not found
- */
-router.get("/:partnerId/videos", asyncHandler(getPartnerVideos));
-
-/**
- * @openapi
- * /discover/{partnerId}/videos/fallback:
- *   get:
- *     summary: Get a partner's next unwatched video, skipping the real-call check
- *     description: Use this when a real Agora call to this partner was not answered (partner busy or didn't pick up), to fall back to a video instead. Always returns the next unwatched video the current user hasn't seen yet, ignoring online/real-call logic entirely. video is null once all of a partner's videos have been watched.
- *     tags: [Discover]
- *     parameters:
- *       - in: path
- *         name: partnerId
- *         required: true
- *         schema: { type: string }
- *     responses:
- *       200:
- *         description: The partner's next unwatched video for the current user (or null if exhausted)
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 _id: { type: string }
- *                 video:
- *                   type: object
- *                   nullable: true
- *                   properties:
- *                     url: { type: string, description: "Pass this to the mark-watched endpoint" }
- *                     index: { type: integer, description: "Index of this url within the partner's videos array" }
- *       400:
- *         description: Invalid partner id
- *       404:
- *         description: Partner not found
- */
-router.get("/:partnerId/videos/fallback", asyncHandler(getPartnerVideoFallback));
-
-/**
- * @openapi
  * /discover/{partnerId}/videos/watched:
  *   post:
- *     summary: Mark one of a partner's videos as watched
- *     description: Records that the current user has watched this video (identified by its Cloudinary url). Call this once the video actually plays/finishes. Watched videos stop appearing in GET /discover/{partnerId}/videos for this user.
+ *     summary: Mark one of a partner's reels as watched
+ *     description: Records that the current user has watched a reel (identified by its reelUrl from GET /discover/reels). Call this once the reel plays/finishes so it won't repeat. Video calls via Agora Cloud Player mark videos as watched automatically on the backend.
  *     tags: [Discover]
  *     parameters:
  *       - in: path
@@ -130,7 +59,7 @@ router.get("/:partnerId/videos/fallback", asyncHandler(getPartnerVideoFallback))
  *             type: object
  *             required: [url]
  *             properties:
- *               url: { type: string, description: "The video url returned by GET /discover/{partnerId}/videos" }
+ *               url: { type: string, description: "The reelUrl returned by GET /discover/reels" }
  *     responses:
  *       200:
  *         description: Marked as watched
@@ -208,6 +137,8 @@ router.post("/:partnerId/favorite", asyncHandler(toggleFavorite));
  *                       selfieImageUrl: { type: string }
  *                       languages: { type: array, items: { type: string } }
  *                       isOnline: { type: boolean }
+ *                       isReal: { type: boolean }
+ *                       isOnCall: { type: boolean }
  *                       isFavorited: { type: boolean }
  */
 router.get("/favorites", asyncHandler(listFavorites));

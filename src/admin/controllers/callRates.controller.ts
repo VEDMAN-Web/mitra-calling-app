@@ -1,27 +1,53 @@
 import { Request, Response } from "express";
 import { CallRate } from "../../models/CallRate";
+import { DIAMONDS_PER_MINUTE_CALL } from "../../config/diamondPackages";
 import { getCallRates } from "../../shared/services/callRate.service";
 import { HttpError } from "../../common/utils/HttpError";
+
+function parseNonNegativeNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new HttpError(400, `${field} must be a non-negative number`);
+  }
+  return value;
+}
 
 export async function getRates(_req: Request, res: Response) {
   res.json({ callRates: await getCallRates() });
 }
 
 export async function updateRates(req: Request, res: Response) {
-  const { ratePerMinute } = req.body as { ratePerMinute?: number };
+  const body = (req.body ?? {}) as {
+    ratePerMinute?: unknown;
+    partnerInrPerCallDiamond?: unknown;
+    partnerInrPerGiftDiamond?: unknown;
+  };
 
-  if (ratePerMinute === undefined) {
-    throw new HttpError(400, "ratePerMinute is required");
-  }
-  if (typeof ratePerMinute !== "number" || ratePerMinute < 0) {
-    throw new HttpError(400, "ratePerMinute must be a non-negative number");
-  }
-
-  const rate = await CallRate.findOneAndUpdate(
-    {},
-    { $set: { ratePerMinute } },
-    { new: true, upsert: true }
+  const ratePerMinute = parseNonNegativeNumber(body.ratePerMinute, "ratePerMinute");
+  const partnerInrPerCallDiamond = parseNonNegativeNumber(
+    body.partnerInrPerCallDiamond,
+    "partnerInrPerCallDiamond"
+  );
+  const partnerInrPerGiftDiamond = parseNonNegativeNumber(
+    body.partnerInrPerGiftDiamond,
+    "partnerInrPerGiftDiamond"
   );
 
-  res.json({ callRates: rate });
+  const $set: Record<string, number> = {};
+  if (ratePerMinute !== undefined) $set.ratePerMinute = ratePerMinute;
+  if (partnerInrPerCallDiamond !== undefined) $set.partnerInrPerCallDiamond = partnerInrPerCallDiamond;
+  if (partnerInrPerGiftDiamond !== undefined) $set.partnerInrPerGiftDiamond = partnerInrPerGiftDiamond;
+
+  if (Object.keys($set).length === 0) {
+    throw new HttpError(400, "Provide at least one rate to update");
+  }
+
+  const updateOp: Record<string, unknown> = { $set };
+  if (ratePerMinute === undefined) {
+    updateOp.$setOnInsert = { ratePerMinute: DIAMONDS_PER_MINUTE_CALL };
+  }
+
+  await CallRate.findOneAndUpdate({}, updateOp, { new: true, upsert: true });
+
+  res.json({ callRates: await getCallRates() });
 }
