@@ -503,6 +503,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       pageBuilder: (_, _, _) => VideoCallScreen(
         profile: profile,
         initialToken: state.videoCallToken,
+        initiatedBy: state.isAutomaticRecordedCall
+            ? CallerRole.partner
+            : CallerRole.user,
         maxCallDuration: state.isAutomaticRecordedCall
             ? const Duration(seconds: 59)
             : null,

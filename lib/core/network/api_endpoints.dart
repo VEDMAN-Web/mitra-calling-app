@@ -70,9 +70,8 @@ class ApiEndpoints {
   /// with that partner (`{hasEnoughDiamonds}`).
   static const String checkCallEligibility = '/api/calls/check-eligibility';
 
-  /// POST `{partnerId}`: an Agora channel and token only (no ringing, no
-  /// call record), for the connection behind a partner's video. ASSUMED
-  /// path and shape (see `CallToken`): confirm against the backend.
+  /// POST `{partnerId, initiatedBy}` (`'user'` | `'partner'`): an Agora channel
+  /// and token for the connection behind a partner's video.
   static const String callToken = '/api/calls/agora-token';
 
   /// POST `{callId}`: stops the video publisher of a [callToken] call.

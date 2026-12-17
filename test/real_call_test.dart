@@ -152,7 +152,10 @@ class _FakeDiscover extends Fake implements DiscoverRepository {
   ApiException? tokenError;
 
   @override
-  Future<CallToken> getCallToken(String partnerId) async {
+  Future<CallToken> getCallToken(
+    String partnerId, {
+    CallerRole initiatedBy = CallerRole.user,
+  }) async {
     final err = tokenError;
     if (err != null) throw err;
     return nextToken;

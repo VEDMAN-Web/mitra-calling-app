@@ -40,6 +40,7 @@ class VideoCallScreen extends StatefulWidget {
     required this.onPlaybackStarted,
     required this.onPlaybackFailed,
     this.initialToken,
+    this.initiatedBy = CallerRole.user,
     this.onServerEnded,
     this.onDiamondBalanceUpdated,
     this.onAllVideosWatched,
@@ -55,6 +56,10 @@ class VideoCallScreen extends StatefulWidget {
   /// Pre-fetched token from `POST /api/calls/agora-token` (Cases 4 & 5); when
   /// omitted, this screen fetches it itself.
   final CallToken? initialToken;
+
+  /// Who initiated the call (`'partner'` for incoming recorded calls, `'user'`
+  /// for user-initiated fallback calls), sent to `POST /api/calls/agora-token`.
+  final CallerRole initiatedBy;
 
   /// End was pressed, or the video finished.
   final VoidCallback onEnd;
@@ -181,7 +186,11 @@ class _VideoCallViewState extends State<VideoCallScreen>
     final partnerId = widget.profile.id;
     try {
       final token =
-          widget.initialToken ?? await _repository.getCallToken(partnerId);
+          widget.initialToken ??
+          await _repository.getCallToken(
+            partnerId,
+            initiatedBy: widget.initiatedBy,
+          );
       // The screen closed while waiting: the publisher that request started
       // is still stopped.
       if (_closed) return _stopPublisher(token.callId);

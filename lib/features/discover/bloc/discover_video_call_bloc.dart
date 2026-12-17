@@ -258,7 +258,10 @@ class DiscoverVideoCallBloc
     if (state.realCall?.id != profile.id) return;
     emit(state._copy(checkingProfile: profile));
     try {
-      final token = await _repository.getCallToken(profile.id);
+      final token = await _repository.getCallToken(
+        profile.id,
+        initiatedBy: CallerRole.user,
+      );
       if (emit.isDone) return;
       // The user closed/ended the ringing screen while agora-token was in
       // flight: stop the started publisher and abort opening the video call.

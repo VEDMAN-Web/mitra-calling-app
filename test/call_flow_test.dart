@@ -37,6 +37,7 @@ const _free = ProfileModel(id: 'p1', name: 'Meera', isReal: true);
 /// The server behind the real [DiscoverRepository].
 class _Api extends Fake implements ApiService {
   final List<String> requests = [];
+  final List<Object?> tokenBodies = [];
   final List<Object?> stopBodies = [];
   final List<Object?> watchedBodies = [];
   bool allVideosWatched = false;
@@ -53,6 +54,7 @@ class _Api extends Fake implements ApiService {
     requests.add('POST $path');
     if (path.endsWith('/agora-publisher/stop')) stopBodies.add(data);
     if (path == '/api/calls/agora-token') {
+      tokenBodies.add(data);
       return ApiResponse(
         statusCode: 200,
         data: {
@@ -326,6 +328,9 @@ void main() {
       expect(api.requests, [
         'POST /api/calls/check-eligibility',
         'POST /api/calls/agora-token',
+      ]);
+      expect(api.tokenBodies, [
+        {'partnerId': 'p1', 'initiatedBy': 'user'},
       ]);
       expect(transport.emits, ['call:start']);
       expect(real.state.status, RealCallStatus.idle);

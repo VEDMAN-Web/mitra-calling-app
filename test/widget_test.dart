@@ -173,6 +173,9 @@ class _FakeApiService extends Fake implements ApiService {
   /// Extra fields on every Discover profile (`isReal`, `isOnCall`).
   Map<String, dynamic> profileExtra = const {};
 
+  /// Every `POST /api/calls/agora-token` body sent during tests.
+  final List<Object?> tokenBodies = [];
+
   /// `video.url` of the videos / fallback APIs (null: no video left), and
   /// every video, fallback and watched request.
   String? callVideo;
@@ -193,6 +196,7 @@ class _FakeApiService extends Fake implements ApiService {
       );
     }
     if (path == '/api/calls/agora-token') {
+      tokenBodies.add(data);
       return const ApiResponse(
         statusCode: 200,
         data: {'channel': 'fallback1', 'token': 'viewer-token', 'uid': 5},
@@ -764,10 +768,11 @@ void main() {
 
     testWidgets('Accept opens the labelled video call, pauses timer while active, '
         'and resumes sequence 15 s after call ends', (tester) async {
+      final api = _FakeApiService()..profileExtra = const {'isOnline': true};
       final engine = _FakeCallEngine();
       await _openLogin(
         tester,
-        api: _FakeApiService()..profileExtra = const {'isOnline': true},
+        api: api,
         callEngine: engine,
         recordedCalls: true,
       );
@@ -779,6 +784,15 @@ void main() {
       expect(ringing, findsNothing);
       expect(videoScreen, findsOneWidget);
       expect(find.text('Recorded video - not live'), findsOneWidget);
+      expect(
+        api.tokenBodies.single,
+        predicate<Object?>(
+          (b) =>
+              b is Map &&
+              b['initiatedBy'] == 'partner' &&
+              '${b['partnerId']}'.isNotEmpty,
+        ),
+      );
 
       // Publisher joins so the active call plays without timing out.
       engine.push(const RealCallRemoteJoined(7));

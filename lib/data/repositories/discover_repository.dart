@@ -138,13 +138,17 @@ class DiscoverRepository {
     return CallEligibilityResponse.fromJson(response.data);
   }
 
-  /// `POST /api/calls/agora-token` with `{partnerId}`: the channel and token
-  /// for the connection behind a partner's video.
-  /// Throws `ApiException` on failure.
-  Future<CallToken> getCallToken(String partnerId) async {
+  /// `POST /api/calls/agora-token` with `{partnerId, initiatedBy}`: the channel
+  /// and token for the connection behind a partner's video.
+  /// `initiatedBy` is `'partner'` for incoming calls and `'user'` for
+  /// user-initiated calls. Throws `ApiException` on failure.
+  Future<CallToken> getCallToken(
+    String partnerId, {
+    CallerRole initiatedBy = CallerRole.user,
+  }) async {
     final response = await _api.post(
       ApiEndpoints.callToken,
-      data: {'partnerId': partnerId},
+      data: {'partnerId': partnerId, 'initiatedBy': initiatedBy.name},
     );
     return CallToken.fromJson(response.data);
   }
