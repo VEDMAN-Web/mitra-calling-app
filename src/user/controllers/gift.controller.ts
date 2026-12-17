@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { User } from "../../models/User";
 import { Partner } from "../../models/Partner";
 import { Transaction } from "../../models/Transaction";
@@ -10,6 +10,7 @@ import { emitToActor } from "../../sockets/chat.socket";
 import { bonusInrOf, inrForGiftDiamonds } from "../../common/utils/giftBonus";
 import { notifyPartner } from "../../shared/services/notification.service";
 import { isBlocked, isBlockedByUser } from "../../shared/services/block.service";
+import { getPartnerInrPerGiftDiamond } from "../../shared/services/callRate.service";
 import { nextIstDayStart } from "../../common/utils/istDay";
 
 export async function sendGift(req: Request, res: Response) {
@@ -25,39 +26,63 @@ export async function sendGift(req: Request, res: Response) {
   if (await isBlocked(partnerId, req.userId!)) throw new HttpError(403, "Partner is not available");
   if (await isBlockedByUser(partnerId, req.userId!)) throw new HttpError(403, "Partner is not available");
 
-  const user = await User.findById(req.userId);
-  if (!user) throw new HttpError(404, "User not found");
-  if (user.diamondBalance < gift.diamonds) throw new HttpError(402, "Insufficient diamond balance");
-
-  user.diamondBalance -= gift.diamonds;
-  await user.save();
-
-  await Transaction.create({
-    userId: user._id,
-    type: "gift_sent",
-    amount: -gift.diamonds,
-    balanceAfter: user.diamondBalance,
-    meta: { giftId: gift.id, partnerId },
-  });
-
   const partnerBonus = Math.round(gift.diamonds * PARTNER_GIFT_SHARE);
-  const bonusInr = inrForGiftDiamonds(gift.diamonds);
-  const bonusTx = await PartnerTransaction.create({
-    partnerId: partner._id,
-    type: "gift_bonus",
-    amountDiamonds: partnerBonus,
-    amountInr: bonusInr,
-    amountPaise: Math.round(bonusInr * 100),
-    availableAt: nextIstDayStart(),
-    meta: {
-      giftId: gift.id,
-      userId: String(user._id),
-      giftLabel: gift.label,
-      giftEmoji: gift.emoji,
-      giftValueDiamonds: gift.diamonds,
-      userName: user.name,
-    },
-  });
+  const perGiftDiamond = await getPartnerInrPerGiftDiamond();
+  const bonusInr = inrForGiftDiamonds(gift.diamonds, perGiftDiamond);
+
+  // Deduction and both ledger lines succeed or fail together. The balance condition in the update
+  // stops parallel requests from spending the same diamonds twice.
+  const session = await mongoose.startSession();
+  const { user, bonusTx } = await session
+    .withTransaction(async () => {
+      const user = await User.findOneAndUpdate(
+        { _id: req.userId, diamondBalance: { $gte: gift.diamonds } },
+        { $inc: { diamondBalance: -gift.diamonds } },
+        { returnDocument: "after", session }
+      );
+      if (!user) {
+        if (!(await User.exists({ _id: req.userId }).session(session))) throw new HttpError(404, "User not found");
+        throw new HttpError(402, "Insufficient diamond balance");
+      }
+
+      await Transaction.create(
+        [
+          {
+            userId: user._id,
+            type: "gift_sent",
+            amount: -gift.diamonds,
+            balanceAfter: user.diamondBalance,
+            meta: { giftId: gift.id, partnerId },
+          },
+        ],
+        { session }
+      );
+
+      const [bonusTx] = await PartnerTransaction.create(
+        [
+          {
+            partnerId: partner._id,
+            type: "gift_bonus",
+            amountDiamonds: partnerBonus,
+            amountInr: bonusInr,
+            amountPaise: Math.round(bonusInr * 100),
+            availableAt: nextIstDayStart(),
+            meta: {
+              giftId: gift.id,
+              userId: String(user._id),
+              giftLabel: gift.label,
+              giftEmoji: gift.emoji,
+              giftValueDiamonds: gift.diamonds,
+              userName: user.name,
+            },
+          },
+        ],
+        { session }
+      );
+
+      return { user, bonusTx };
+    })
+    .finally(() => session.endSession());
 
   emitToActor("partner", String(partner._id), "gift:received", {
     giftId: gift.id,

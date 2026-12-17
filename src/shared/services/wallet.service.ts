@@ -1,6 +1,7 @@
 import mongoose, { Types } from "mongoose";
 import { PartnerTransaction, IPartnerTransaction, PartnerTransactionType } from "../../models/PartnerTransaction";
 import { PayoutAccount } from "../../models/PayoutAccount";
+import { Partner } from "../../models/Partner";
 import { WithdrawalRequest, IWithdrawalRequest } from "../../models/WithdrawalRequest";
 import { AdminActivityLog, AdminActivityAction } from "../../models/AdminActivityLog";
 import { Attendance } from "../../models/Attendance";
@@ -10,6 +11,7 @@ import { PARTNER_FIXED_DAILY_PAY } from "../../config/gifts";
 import { istDateString, nextIstDayStart } from "../../common/utils/istDay";
 import { bonusInrOf } from "../../common/utils/giftBonus";
 import { encrypt, decrypt, maskLast4 } from "../../common/utils/encryption";
+import { createContact, createFundAccount, createPayout, razorpayXConfigured } from "../../common/utils/razorpay";
 import { HttpError } from "../../common/utils/HttpError";
 import { notifyPartner } from "./notification.service";
 
@@ -29,49 +31,78 @@ function isAvailable(tx: { availableAt?: Date | null }, now: Date): boolean {
 async function logAdminAction(
   adminId: string,
   action: AdminActivityAction,
-  targetType: "withdrawal" | "payout_account" | "partner",
+  targetType: "withdrawal" | "payout_account" | "partner" | "payout_settings",
   targetId: string,
   extra: { amountPaise?: number; meta?: Record<string, unknown> } = {}
 ): Promise<void> {
   await AdminActivityLog.create({ adminId, action, targetType, targetId, ...extra });
 }
 
-export interface WalletSummary {
+export interface PartnerWalletTotals {
   availablePaise: number;
   pendingPaise: number;
   earnedTodayPaise: number;
+}
+
+export interface WalletSummary extends PartnerWalletTotals {
   canWithdraw: boolean;
   whyNot: string | null;
 }
 
-export async function getWalletSummary(partnerId: string): Promise<WalletSummary> {
+export async function getWalletTotalsMap(partnerIds: string[]): Promise<Map<string, PartnerWalletTotals>> {
+  const result = new Map<string, PartnerWalletTotals>();
+  if (partnerIds.length === 0) return result;
+
   const now = new Date();
   const today = istDateString(now);
-
-  const transactions = await PartnerTransaction.find({ partnerId }).select(
-    "type amountPaise amountInr amountDiamonds availableAt createdAt"
-  );
-
-  let availablePaise = 0;
-  let earnedTodayPaise = 0;
   const earningTypes: PartnerTransactionType[] = ["gift_bonus", "fixed_pay", "call_pay"];
-  for (const tx of transactions) {
-    const paise = signedPaiseOf(tx);
-    if (isAvailable(tx, now)) availablePaise += paise;
-    else if (earningTypes.includes(tx.type) && istDateString(tx.createdAt) === today) earnedTodayPaise += paise;
+
+  const [transactions, pendingRequests] = await Promise.all([
+    PartnerTransaction.find({ partnerId: { $in: partnerIds } }).select(
+      "partnerId type amountPaise amountInr amountDiamonds availableAt createdAt"
+    ),
+    WithdrawalRequest.find({
+      partnerId: { $in: partnerIds },
+      status: { $in: ["requested", "processing"] },
+    }).select("partnerId amountPaise"),
+  ]);
+
+  for (const id of partnerIds) {
+    result.set(id, { availablePaise: 0, pendingPaise: 0, earnedTodayPaise: 0 });
   }
 
-  const pendingRequest = await WithdrawalRequest.findOne({ partnerId, status: "requested" }).select("amountPaise");
-  const pendingPaise = pendingRequest?.amountPaise ?? 0;
+  for (const tx of transactions) {
+    const entry = result.get(String(tx.partnerId));
+    if (!entry) continue;
+    const paise = signedPaiseOf(tx);
+    if (isAvailable(tx, now)) entry.availablePaise += paise;
+    else if (earningTypes.includes(tx.type) && istDateString(tx.createdAt) === today) entry.earnedTodayPaise += paise;
+  }
+
+  for (const req of pendingRequests) {
+    const entry = result.get(String(req.partnerId));
+    if (entry) entry.pendingPaise += req.amountPaise;
+  }
+
+  return result;
+}
+
+export async function getWalletSummary(partnerId: string): Promise<WalletSummary> {
+  const totals = (await getWalletTotalsMap([partnerId])).get(partnerId) ?? {
+    availablePaise: 0,
+    pendingPaise: 0,
+    earnedTodayPaise: 0,
+  };
 
   const payoutAccount = await PayoutAccount.findOne({ partnerId }).select("status");
 
   let whyNot: string | null = null;
-  if (!payoutAccount || payoutAccount.status !== "approved") whyNot = "Your payout details are not approved yet";
-  else if (pendingRequest) whyNot = "You already have a withdrawal request waiting";
-  else if (availablePaise < MIN_WITHDRAWAL_PAISE) whyNot = `Minimum withdrawal is ₹${MIN_WITHDRAWAL_PAISE / 100}`;
+  if (!payoutAccount) whyNot = "Add your payout details first";
+  else if (payoutAccount.status === "rejected") whyNot = "Your payout details were rejected, please update them";
+  else if (totals.pendingPaise > 0) whyNot = "You already have a withdrawal request waiting";
+  else if (totals.availablePaise < MIN_WITHDRAWAL_PAISE) whyNot = `Minimum withdrawal is ₹${MIN_WITHDRAWAL_PAISE / 100}`;
 
-  return { availablePaise, pendingPaise, earnedTodayPaise, canWithdraw: !whyNot, whyNot };
+  return { ...totals, canWithdraw: !whyNot, whyNot };
 }
 
 function giftTransactionLabel(tx: IPartnerTransaction): string {
@@ -152,15 +183,19 @@ export async function createWithdrawal(partnerId: string, amountPaise: number): 
   }
 
   const session = await mongoose.startSession();
+  let request: IWithdrawalRequest | undefined;
   try {
-    let request: IWithdrawalRequest | undefined;
     await session.withTransaction(async () => {
       const payoutAccount = await PayoutAccount.findOne({ partnerId }).session(session);
-      if (!payoutAccount || payoutAccount.status !== "approved") {
-        throw new HttpError(400, "Your payout details are not approved yet");
+      if (!payoutAccount) throw new HttpError(400, "Add your payout details first");
+      if (payoutAccount.status === "rejected") {
+        throw new HttpError(400, "Your payout details were rejected, please update them");
       }
 
-      const existing = await WithdrawalRequest.findOne({ partnerId, status: "requested" }).session(session);
+      const existing = await WithdrawalRequest.findOne({
+        partnerId,
+        status: { $in: ["requested", "processing"] },
+      }).session(session);
       if (existing) throw new HttpError(409, "You already have a withdrawal request waiting");
 
       const { availablePaise } = await getWalletSummary(partnerId);
@@ -183,6 +218,8 @@ export async function createWithdrawal(partnerId: string, amountPaise: number): 
             payToEnc: encrypt(JSON.stringify(payToPlain)),
             payToMasked: maskedPayTo(payoutAccount),
             status: "requested",
+            // No auto payout: an admin looks at every request and pays it by hand or through RazorpayX.
+            payoutMode: "manual",
           },
         ],
         { session }
@@ -206,18 +243,41 @@ export async function createWithdrawal(partnerId: string, amountPaise: number): 
       request = created;
     });
     if (!request) throw new HttpError(500, "Withdrawal transaction did not complete");
-    return request;
   } finally {
     await session.endSession();
   }
+
+  return request;
 }
 
-export async function markWithdrawalPaid(adminId: string, requestId: string, utr: string): Promise<IWithdrawalRequest> {
-  if (!utr || !utr.trim()) throw new HttpError(400, "utr is required");
+// The details saved with the request, which is where the money must go. Her account may have changed since.
+export async function revealWithdrawalPayTo(adminId: string, requestId: string) {
+  if (!Types.ObjectId.isValid(requestId)) throw new HttpError(400, "Invalid withdrawal id");
+  const request = await WithdrawalRequest.findById(requestId);
+  if (!request) throw new HttpError(404, "Withdrawal request not found");
 
+  await logAdminAction(adminId, "payout_account_reveal", "withdrawal", String(request._id));
+
+  const payTo = JSON.parse(decrypt(request.payToEnc)) as Record<string, string | undefined>;
+  return {
+    method: payTo.method,
+    upiId: payTo.upiId ?? null,
+    accountHolder: payTo.accountHolder ?? null,
+    accountNumber: payTo.accountNumber ?? null,
+    ifsc: payTo.ifsc ?? null,
+    pan: payTo.pan ?? null,
+  };
+}
+
+export async function finalizePaidWithdrawal(
+  requestId: string,
+  utr: string,
+  processedBy: string,
+  allowedStatuses: ("requested" | "processing")[] = ["requested", "processing"]
+): Promise<IWithdrawalRequest> {
   const request = await WithdrawalRequest.findOneAndUpdate(
-    { _id: requestId, status: "requested" },
-    { $set: { status: "paid", utr: utr.trim(), processedAt: new Date(), processedBy: adminId } },
+    { _id: requestId, status: { $in: allowedStatuses } },
+    { $set: { status: "paid", utr: utr.trim(), processedAt: new Date(), processedBy } },
     { new: true }
   );
   if (!request) {
@@ -225,9 +285,9 @@ export async function markWithdrawalPaid(adminId: string, requestId: string, utr
     throw new HttpError(409, "This request has already been processed");
   }
 
-  await logAdminAction(adminId, "withdrawal_mark_paid", "withdrawal", String(request._id), {
+  await logAdminAction(processedBy, "withdrawal_mark_paid", "withdrawal", String(request._id), {
     amountPaise: request.amountPaise,
-    meta: { utr: request.utr },
+    meta: { utr: request.utr, payoutMode: request.payoutMode },
   });
 
   await notifyPartner(
@@ -241,15 +301,25 @@ export async function markWithdrawalPaid(adminId: string, requestId: string, utr
   return request;
 }
 
-export async function rejectWithdrawal(adminId: string, requestId: string, reason: string): Promise<IWithdrawalRequest> {
+export async function markWithdrawalPaid(adminId: string, requestId: string, utr: string): Promise<IWithdrawalRequest> {
+  if (!utr || !utr.trim()) throw new HttpError(400, "utr is required");
+  return finalizePaidWithdrawal(requestId, utr, adminId, ["requested"]);
+}
+
+export async function finalizeRejectedWithdrawal(
+  requestId: string,
+  reason: string,
+  processedBy: string,
+  allowedStatuses: ("requested" | "processing")[] = ["requested", "processing"]
+): Promise<IWithdrawalRequest> {
   const session = await mongoose.startSession();
   let request: IWithdrawalRequest | undefined;
   try {
     await session.withTransaction(async () => {
       const rejectReason = reason || "Not specified";
       const found = await WithdrawalRequest.findOneAndUpdate(
-        { _id: requestId, status: "requested" },
-        { $set: { status: "rejected", rejectReason, processedAt: new Date(), processedBy: adminId } },
+        { _id: requestId, status: { $in: allowedStatuses } },
+        { $set: { status: "rejected", rejectReason, processedAt: new Date(), processedBy } },
         { new: true, session }
       );
       if (!found) {
@@ -279,9 +349,9 @@ export async function rejectWithdrawal(adminId: string, requestId: string, reaso
   }
   if (!request) throw new HttpError(500, "Reject transaction did not complete");
 
-  await logAdminAction(adminId, "withdrawal_reject", "withdrawal", String(request._id), {
+  await logAdminAction(processedBy, "withdrawal_reject", "withdrawal", String(request._id), {
     amountPaise: request.amountPaise,
-    meta: { reason: request.rejectReason },
+    meta: { reason: request.rejectReason, payoutMode: request.payoutMode },
   });
 
   await notifyPartner(
@@ -293,6 +363,99 @@ export async function rejectWithdrawal(adminId: string, requestId: string, reaso
   );
 
   return request;
+}
+
+export async function rejectWithdrawal(adminId: string, requestId: string, reason: string): Promise<IWithdrawalRequest> {
+  return finalizeRejectedWithdrawal(requestId, reason, adminId, ["requested"]);
+}
+
+export async function dispatchRazorpayXPayout(requestId: string, actorId: string): Promise<IWithdrawalRequest> {
+  if (!razorpayXConfigured()) {
+    throw new HttpError(
+      503,
+      "RazorpayX is not configured (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAYX_ACCOUNT_NUMBER are required)"
+    );
+  }
+
+  const claimed = await WithdrawalRequest.findOneAndUpdate(
+    { _id: requestId, status: "requested" },
+    { $set: { status: "processing", payoutMode: "razorpayx", failureReason: undefined } },
+    { new: true }
+  );
+  if (!claimed) {
+    if (!(await WithdrawalRequest.exists({ _id: requestId }))) throw new HttpError(404, "Withdrawal request not found");
+    throw new HttpError(409, "This request has already been processed");
+  }
+
+  const payTo = JSON.parse(decrypt(claimed.payToEnc)) as {
+    method: "upi" | "bank";
+    upiId?: string;
+    accountHolder?: string;
+    accountNumber?: string;
+    ifsc?: string;
+  };
+  const partner = await Partner.findById(claimed.partnerId).select("name email phone");
+
+  try {
+    const contact = await createContact({
+      name: payTo.accountHolder || partner?.name || "Mitra Partner",
+      email: partner?.email,
+      contact: partner?.phone,
+      referenceId: String(claimed.partnerId),
+    });
+    const fundAccount = await createFundAccount({
+      contactId: contact.id,
+      method: payTo.method,
+      upiId: payTo.upiId,
+      accountHolder: payTo.accountHolder,
+      accountNumber: payTo.accountNumber,
+      ifsc: payTo.ifsc,
+    });
+    const payout = await createPayout({
+      fundAccountId: fundAccount.id,
+      amountPaise: claimed.amountPaise,
+      mode: payTo.method === "upi" ? "UPI" : "IMPS",
+      referenceId: String(claimed._id),
+      idempotencyKey: String(claimed._id),
+    });
+
+    await WithdrawalRequest.updateOne(
+      { _id: claimed._id },
+      {
+        $set: {
+          razorpayContactId: contact.id,
+          razorpayFundAccountId: fundAccount.id,
+          razorpayPayoutId: payout.id,
+        },
+      }
+    );
+
+    await logAdminAction(actorId, "withdrawal_auto_payout", "withdrawal", String(claimed._id), {
+      amountPaise: claimed.amountPaise,
+      meta: { razorpayPayoutId: payout.id, status: payout.status },
+    });
+
+    if (payout.status === "processed") {
+      return finalizePaidWithdrawal(String(claimed._id), payout.utr || payout.id, actorId, ["processing"]);
+    }
+    if (payout.status === "rejected" || payout.status === "failed" || payout.status === "cancelled") {
+      return finalizeRejectedWithdrawal(
+        String(claimed._id),
+        payout.failure_reason || `RazorpayX payout ${payout.status}`,
+        actorId,
+        ["processing"]
+      );
+    }
+
+    return (await WithdrawalRequest.findById(claimed._id)) ?? claimed;
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "RazorpayX payout failed";
+    await WithdrawalRequest.updateOne(
+      { _id: claimed._id, status: "processing" },
+      { $set: { status: "requested", failureReason: errMsg } }
+    );
+    throw new HttpError(502, errMsg);
+  }
 }
 
 export async function adjustBalance(

@@ -19,7 +19,8 @@ export async function getDashboard(req: Request, res: Response) {
 
   const attendance = await Attendance.findOne({ partnerId, date: today });
   const giftBonusAgg = await PartnerTransaction.aggregate([
-    { $match: { partnerId: new Types.ObjectId(partnerId), createdAt: { $gte: startOfDay } } },
+
+    { $match: { partnerId: new Types.ObjectId(partnerId), type: "gift_bonus", createdAt: { $gte: startOfDay } } },
     { $group: { _id: null, total: { $sum: BONUS_INR_EXPRESSION } } },
   ]);
   const callsToday = await CallLog.find({
@@ -58,6 +59,7 @@ export async function getPayoutSummary(req: Request, res: Response) {
     {
       $match: {
         partnerId: new Types.ObjectId(partnerId),
+        type: "gift_bonus",
         createdAt: { $gte: startOfDay, $lte: endOfDay },
       },
     },
@@ -124,7 +126,7 @@ export async function listGiftHistory(req: Request, res: Response) {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Number(req.query.limit) || 20);
 
-  const transactions = await PartnerTransaction.find({ partnerId: req.actor!.id })
+  const transactions = await PartnerTransaction.find({ partnerId: req.actor!.id, type: "gift_bonus" })
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(limit);
@@ -150,6 +152,7 @@ export async function getGiftSummary(req: Request, res: Response) {
 
   const bonuses = await PartnerTransaction.find({
     partnerId,
+    type: "gift_bonus",
     createdAt: { $gte: start, $lte: end },
   }).select("amountDiamonds amountInr meta");
 

@@ -5,13 +5,12 @@ import { User } from "../../models/User";
 import { Transaction } from "../../models/Transaction";
 import { PartnerTransaction } from "../../models/PartnerTransaction";
 import { CALL_RECONNECT_GRACE_MS, MAX_CLOUD_VIDEO_DURATION_MS } from "../../config/presence";
-import { PARTNER_INR_PER_CALL_DIAMOND } from "../../config/diamondPackages";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
 import { isConnected } from "../../sockets/connections";
 import { postSystemCallMessage } from "./chat.service";
 import { CallMessageStatus } from "../../models/Message";
-import { getRatePerMinute } from "./callRate.service";
+import { getCallRates } from "./callRate.service";
 import { nextIstDayStart } from "../../common/utils/istDay";
 import { roundInr } from "../../common/utils/giftBonus";
 import { stopPublisher } from "./agoraPublisher.service";
@@ -195,7 +194,7 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     }
   }
 
-  const ratePerMinute = await getRatePerMinute();
+  const { ratePerMinute, partnerInrPerCallDiamond } = await getCallRates();
   const diamondsForChunk = Math.round((ratePerMinute * chunkSeconds) / 60);
 
   const user = await User.findById(call.callerId);
@@ -231,7 +230,7 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
   });
 
   if (!call.isCloudVideo) {
-    const amountInr = roundInr(diamondsForChunk * PARTNER_INR_PER_CALL_DIAMOND);
+    const amountInr = roundInr(diamondsForChunk * partnerInrPerCallDiamond);
     await PartnerTransaction.create({
       partnerId: call.partnerId,
       type: "call_pay",

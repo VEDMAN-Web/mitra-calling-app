@@ -90,7 +90,7 @@ Added on the `partner-withdrawals` branch. Money fields are in **paise** (₹1 =
 ### Partner wallet & payout account
 
 #### `GET /partners/wallet`
-Wallet summary. `canWithdraw` is `false` when payout details aren't approved, a request is already waiting, or the balance is below the minimum (₹500) — `whyNot` says which.
+Wallet summary. `canWithdraw` is `false` when payout details are missing or rejected, a request is already waiting, or the balance is below the minimum (₹500) — `whyNot` says which.
 ```json
 { "availablePaise": 125000, "pendingPaise": 0, "earnedTodayPaise": 5000, "canWithdraw": true, "whyNot": null }
 ```
@@ -111,23 +111,23 @@ Ledger history, newest first.
 #### `GET /partners/payout-account`
 My saved payout details (masked), or `account: null` if never saved.
 ```json
-{ "account": { "method": "upi", "maskedTo": "UPI ••••@okaxis", "accountHolder": null, "ifsc": null, "hasPan": false, "status": "pending", "rejectReason": null } }
+{ "account": { "method": "upi", "maskedTo": "UPI ••••@okaxis", "accountHolder": null, "ifsc": null, "hasPan": false, "status": "approved", "rejectReason": null } }
 ```
 
 #### `PUT /partners/payout-account`
-Any change resets `status` to `pending` for admin review. `method: "upi"` requires `upiId`; `method: "bank"` requires `accountHolder`, `accountNumber`, `ifsc`. `pan` is optional either way.
+Saved details can be used at once (`status: "approved"`); admin checks them on each withdrawal request. `method: "upi"` requires `upiId`; `method: "bank"` requires `accountHolder`, `accountNumber`, `ifsc`. `pan` is optional either way.
 ```json
 // Request
 { "method": "bank", "accountHolder": "Riya Sharma", "accountNumber": "123456789012", "ifsc": "HDFC0001234", "pan": "ABCDE1234F" }
 ```
 ```json
 // Response 200 (same shape as GET)
-{ "account": { "method": "bank", "maskedTo": "Bank ••••9012", "accountHolder": "Riya Sharma", "ifsc": "HDFC0001234", "hasPan": true, "status": "pending", "rejectReason": null } }
+{ "account": { "method": "bank", "maskedTo": "Bank ••••9012", "accountHolder": "Riya Sharma", "ifsc": "HDFC0001234", "hasPan": true, "status": "approved", "rejectReason": null } }
 ```
 `400` if a required field for the chosen method is missing.
 
 #### `POST /partners/withdrawals`
-Ask to withdraw money. Fails (`400`) if payout details aren't approved, the amount is below ₹500 or above the available balance; `409` if a request is already waiting.
+Ask to withdraw money. Fails (`400`) if payout details are missing or rejected, the amount is below ₹500 or above the available balance; `409` if a request is already waiting.
 ```json
 // Request
 { "amountPaise": 50000 }
@@ -147,7 +147,13 @@ My past withdrawal requests.
   ]
 }
 ```
-`status` is one of `requested`, `paid`, `rejected`.
+`status` is one of `requested`, `processing`, `paid`, `rejected`. `payoutMode` is `manual` or `razorpayx`.
+
+### Admin — payout mode toggle & RazorpayX
+- `GET /admin/payout-settings` — returns `{ payoutSettings: { autoPayoutEnabled, razorpayXConfigured, updatedAt } }`
+- `PUT /admin/payout-settings` — `{ autoPayoutEnabled: true | false }`; the setting is stored but not used: every request waits for an admin. RazorpayX payouts are finalized via `/api/webhooks/razorpay` (`payout.processed` / `payout.failed` / `payout.reversed`).
+- `POST /admin/withdrawals/{id}/reveal` — full UPI / bank details saved with the request (the ones to pay).
+- `POST /admin/withdrawals/{id}/pay-razorpay` — manually trigger RazorpayX payout for a waiting `requested` withdrawal.
 
 ### Partner auth
 
@@ -211,7 +217,7 @@ Shows the full, decrypted account number and PAN. Logged to the activity log.
 ```
 
 #### `POST /admin/partners/{id}/payout-account/approve`
-Approves her payout details so she can withdraw. No request body. Returns the masked account (same shape as GET), `status: "approved"`. `404` if she never saved one.
+Optional: a withdrawal does not need this. No request body. Returns the masked account (same shape as GET), `status: "approved"`. `404` if she never saved one.
 
 #### `POST /admin/partners/{id}/payout-account/reject`
 ```json
@@ -244,7 +250,7 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 - Going online (`POST /partners/availability`) the first time in a calendar day creates an `Attendance` row. The ₹500 fixed daily pay (`PARTNER_FIXED_DAILY_PAY` in `src/config/gifts.ts`) is only credited once she's been online at least `MIN_ONLINE_SECONDS_FOR_FIXED_PAY` (`src/config/wallet.ts`, 4 hours by default) that day — checked on disconnect and every heartbeat tick (`src/shared/services/wallet.service.ts` `awardFixedPayIfEligible`).
 - **Calls** go through a request lifecycle: `pending` (ringing, pushed via `call:incoming`) → partner `respond`s → `ongoing` or `declined` → `completed` on end. Diamonds are billed automatically by the backend, prepaid in chunks (30s or 60s, chosen by the app via `call:joined`'s `intervalSeconds`): the first chunk is charged the instant both sides emit `call:joined` after their Agora join succeeds, then another chunk upfront every `intervalSeconds` after that — see `docs/call-diamond-billing-user.md` and `docs/call-diamond-billing-partner.md`. `POST /calls/deduct` is now a no-op kept only for old clients.
 - **Gifts** (`src/config/gifts.ts`) are spent from the user's diamond wallet; 50% of the diamond cost is credited to the partner's gift-bonus ledger (`PartnerTransaction`).
-- **Wallet** (`src/shared/services/wallet.service.ts`): `PartnerTransaction` is an append-only ledger (gift bonus, fixed pay, withdrawal, withdrawal reversal, admin adjustment) — the balance is always the sum of its lines, nothing is ever edited or deleted. Money earned today becomes withdrawable the next day (IST). A partner requests a payout once her `PayoutAccount` (UPI or bank, bank number/PAN encrypted — `src/common/utils/encryption.ts`) is admin-approved; the Super admin pays by hand and marks the `WithdrawalRequest` paid with a bank reference number (UTR), or rejects it (money goes back to her wallet). Every admin money action is written to `AdminActivityLog`.
+- **Wallet** (`src/shared/services/wallet.service.ts`): `PartnerTransaction` is an append-only ledger (gift bonus, fixed pay, withdrawal, withdrawal reversal, admin adjustment) — the balance is always the sum of its lines, nothing is ever edited or deleted. Money earned today becomes withdrawable the next day (IST). A partner requests a payout once her `PayoutAccount` (UPI or bank, bank number/PAN encrypted — `src/common/utils/encryption.ts`) is saved (no separate approval); the Super admin checks each request, pays by hand and marks the `WithdrawalRequest` paid with a bank reference number (UTR), or rejects it (money goes back to her wallet). Every admin money action is written to `AdminActivityLog`.
 - Partner KPIs/payout are computed on the fly from `CallLog` + `PartnerTransaction` + `Attendance` for a given day, not stored as a running total.
 
 ## Real-time events (Socket.io)

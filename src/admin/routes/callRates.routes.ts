@@ -25,6 +25,8 @@ router.use(requireAdmin);
  *                   type: object
  *                   properties:
  *                     ratePerMinute: { type: number, description: "Diamonds charged per minute of a call." }
+ *                     partnerInrPerCallDiamond: { type: number, description: "INR paid to partner per call diamond deducted." }
+ *                     partnerInrPerGiftDiamond: { type: number, description: "INR paid to partner per gift diamond spent." }
  */
 router.get("/call-rates", asyncHandler(getRates));
 
@@ -32,8 +34,8 @@ router.get("/call-rates", asyncHandler(getRates));
  * @openapi
  * /admin/call-rates:
  *   put:
- *     summary: Set the per-minute call diamond rate
- *     description: Updates how many diamonds a video call costs per minute. Takes effect on the next call started or billed, no restart needed.
+ *     summary: Update call and partner diamond-to-rupee rates
+ *     description: Updates per-minute call diamond cost and/or partner INR per call/gift diamond. Takes effect immediately on the next call chunk or gift.
  *     tags: [Admin Call Rates]
  *     requestBody:
  *       content:
@@ -42,6 +44,8 @@ router.get("/call-rates", asyncHandler(getRates));
  *             type: object
  *             properties:
  *               ratePerMinute: { type: number, description: "New diamonds-per-minute rate for calls." }
+ *               partnerInrPerCallDiamond: { type: number, description: "New INR paid to partner per call diamond." }
+ *               partnerInrPerGiftDiamond: { type: number, description: "New INR paid to partner per gift diamond." }
  *     responses:
  *       200:
  *         description: Updated call rate

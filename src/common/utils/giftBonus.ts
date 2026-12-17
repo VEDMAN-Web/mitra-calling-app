@@ -8,8 +8,8 @@ export function roundInr(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-export function inrForGiftDiamonds(giftDiamonds: number): number {
-  return roundInr(giftDiamonds * PARTNER_INR_PER_GIFT_DIAMOND);
+export function inrForGiftDiamonds(giftDiamonds: number, inrPerDiamond = PARTNER_INR_PER_GIFT_DIAMOND): number {
+  return roundInr(giftDiamonds * inrPerDiamond);
 }
 
 // Rupees for one bonus record. Old records have no amountInr, so it is derived from the bonus diamonds.

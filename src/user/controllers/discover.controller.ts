@@ -17,7 +17,7 @@ function toAbsoluteUrls(paths?: string[]): string[] | undefined {
   return paths?.map((p) => toAbsoluteMediaUrl(p)!);
 }
 
-async function getExcludedPartnerIds(userId: string): Promise<Types.ObjectId[]> {
+export async function getExcludedPartnerIds(userId: string): Promise<Types.ObjectId[]> {
   const views = await PartnerVideoView.find({ userId }).select("partnerId watchedUrls");
   const watchedByPartner = new Map(views.map((v) => [String(v.partnerId), new Set(v.watchedUrls)]));
   const partnersWithVideos = await Partner.find({ _id: { $in: views.map((v) => v.partnerId) } }).select("videos");
