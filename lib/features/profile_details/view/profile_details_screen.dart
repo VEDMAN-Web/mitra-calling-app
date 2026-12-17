@@ -741,7 +741,11 @@ class _BottomActionsState extends State<_BottomActions> {
   /// Out", Host is Busy, call screen, call log...).
   void _call() {
     if (!profile.isOnline) {
-      showPartnerOfflineDialog(context);
+      showPartnerOfflineDialog(
+        context,
+        partnerName: profile.name,
+        avatarUrl: profile.selfieUrl,
+      );
       return;
     }
     context.read<HomeActions>().startCall(profile);

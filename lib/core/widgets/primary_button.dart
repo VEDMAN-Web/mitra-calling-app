@@ -81,7 +81,14 @@ class PrimaryButton extends StatelessWidget {
                   Icon(icon, color: Colors.white, size: 20),
                   const SizedBox(width: AppDimensions.sm),
                 ],
-                Text(label, style: labelStyle ?? AppTypography.button),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: labelStyle ?? AppTypography.button,
+                  ),
+                ),
                 if (trailingIcon != null) ...[
                   const SizedBox(width: AppDimensions.sm),
                   Icon(trailingIcon, color: Colors.white, size: 20),

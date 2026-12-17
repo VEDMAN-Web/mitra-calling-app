@@ -49,6 +49,19 @@ class AppStrings {
 
   static String get sayHello => _t('Say hello', 'नमस्ते कहें');
   static String get incomingCall => _t('Incoming call', 'आने वाली कॉल');
+  // Automatic recorded-video calls, and the notice on every recorded video.
+  static String get incomingRecordedCall =>
+      _t('Incoming recorded video call', 'रिकॉर्ड किया हुआ वीडियो कॉल');
+  static String get recordedVideoNotice =>
+      _t('Recorded video - not live', 'रिकॉर्ड किया हुआ वीडियो - लाइव नहीं');
+  static String recordedCallPrice(int diamonds, int minutes) => _t(
+    '$diamonds diamonds for $minutes min',
+    '$minutes मिनट के लिए $diamonds डायमंड',
+  );
+  static String get recordedCallPriceUnavailable => _t(
+    'This call uses diamonds. The price is not available right now.',
+    'इस कॉल में डायमंड लगते हैं। कीमत अभी उपलब्ध नहीं है।',
+  );
   static String get callAccept => _t('Accept', 'स्वीकार करें');
   static String get callDecline => _t('Decline', 'अस्वीकार करें');
   static String get videoCallLabel =>
@@ -264,10 +277,34 @@ class AppStrings {
   static String get exitAppYes => _t('Yes', 'हां');
   static String get exitAppNo => _t('No', 'नहीं');
 
-  // Partner Offline dialog (a call is started with isOnline == false).
+  // Partner Offline dialog (isOnline == false or ack.error == "Partner is offline").
+  static String get partnerOfflineTitle =>
+      _t('Partner is Offline', 'पार्टनर ऑफ़लाइन है');
   static String get partnerOfflineMessage =>
       _t('Partner is currently offline.', 'पार्टनर अभी ऑफ़लाइन है।');
+  static String get partnerOfflineSubtitle => _t(
+    'This partner is currently offline. Please try again later or explore other online hosts.',
+    'यह पार्टनर अभी ऑफ़लाइन है। कृपया बाद में पुनः प्रयास करें या अन्य ऑनलाइन होस्ट देखें।',
+  );
   static String get partnerOfflineOk => _t('OK', 'ठीक है');
+
+  // Partner Busy dialog (call:declined or 404 "No unwatched videos remaining").
+  static String get partnerBusyTitle =>
+      _t('Partner is Busy', 'पार्टनर व्यस्त है');
+  static String get partnerBusySubtitle => _t(
+    'This partner is currently on another call or unavailable right now.',
+    'यह पार्टनर अभी किसी अन्य कॉल पर है या उपलब्ध नहीं है।',
+  );
+  static String get partnerBusyNoVideosSubtitle => _t(
+    'This partner is busy right now. Choose another host who is ready to connect!',
+    'यह पार्टनर अभी व्यस्त है। जुड़ने के लिए किसी अन्य उपलब्ध होस्ट को चुनें!',
+  );
+  static String get partnerBusyNoDiamondsDeducted => _t(
+    'No diamonds were deducted',
+    'कोई डायमंड नहीं काटा गया',
+  );
+  static String get partnerBusyOk =>
+      _t('Choose Another Host', 'दूसरा होस्ट चुनें');
 
   /// Message on Profile Details could not find the chat (network/API).
   static String get chatOpenFailed => _t(

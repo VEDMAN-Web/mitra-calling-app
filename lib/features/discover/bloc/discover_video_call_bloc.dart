@@ -4,7 +4,9 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_log.dart';
+import '../../../data/models/call_token.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/free_call_repository.dart';
@@ -12,23 +14,20 @@ import '../../../data/repositories/free_call_repository.dart';
 part 'discover_video_call_event.dart';
 part 'discover_video_call_state.dart';
 
-/// Video calls started from a Discover card's video icon. The tapped
-/// partner's [ProfileModel.isReal] and [ProfileModel.isOnCall] (from the
-/// Discover list) decide what happens:
-/// - real and free: the state's `realCall` is set and the real-call bloc
-///   takes over. Unanswered for 10 s, declined or hung up while ringing, the
-///   fallback video call takes its place;
-/// - not real, or real but on another call: the fallback video call at once.
+/// Video calls started from a Discover card's video icon or Profile Details:
 ///
-/// The fallback video call sets `videoCall` (the video call screen), whose
-/// only video is the Agora stream of the backend's publisher: no video URL is
-/// requested or played. A stream that never starts shows a connection error.
-///
-/// After a real (Agora) call ends, the Continue Call dialog asks
-/// `check-eligibility` for the same partner and offers "Spend Diamonds" /
-/// "Buy Diamonds" / "Watch Ad" to reconnect.
-///
-/// The automatic incoming calls have their own bloc and are not affected.
+/// 1. Check balance: `POST /api/calls/check-eligibility { partnerId }`.
+///    - Insufficient diamonds -> opens the Diamonds / Buy Diamonds dialog.
+///    - Eligible -> emits `realCall` so [RealCallBloc] emits `call:start`.
+/// 2. If `call:missed` arrives (Case 4) or `call:start` returned
+///    `"Partner is busy"` and 10 s wait completes (Case 5):
+///    calls `POST /api/calls/agora-token { partnerId }`.
+///    - Success -> opens [VideoCallScreen] with the returned [CallToken].
+///    - 404 `"No unwatched videos remaining"` -> shows "Partner is Busy"
+///      dialog and archives the partner profile + refreshes Discover.
+/// 3. When a [VideoCallScreen] call ends whose token had
+///    `allVideosWatched == true` -> archives the partner profile + refreshes
+///    Discover (`GET /api/discover`).
 class DiscoverVideoCallBloc
     extends Bloc<DiscoverVideoCallEvent, DiscoverVideoCallState> {
   DiscoverVideoCallBloc({
@@ -39,15 +38,16 @@ class DiscoverVideoCallBloc
        _repository = repository,
        super(const DiscoverVideoCallState()) {
     on<DiscoverVideoCallRequested>(_onRequested);
+    on<DiscoverRecordedCallAccepted>(_onRecordedCallAccepted);
     on<DiscoverVideoCallAdWatched>((_, _) {});
     on<DiscoverVideoCallDialogDismissed>((_, _) {});
-    on<DiscoverVideoCallEnded>(
-      (_, emit) => emit(state._copy(clearVideoCall: true)),
-    );
+    on<DiscoverVideoCallEnded>(_onVideoCallEnded);
     on<DiscoverVideoCallPlaybackStarted>(_onPlaybackStarted);
     on<DiscoverVideoCallPlaybackFailed>(_onPlaybackFailed);
     on<DiscoverVideoCallDurationShown>((_, _) {});
-    on<DiscoverRealCallFinished>((_, emit) => _onRealCallFinished(emit));
+    on<DiscoverRealCallFinished>(
+      (event, emit) => _onRealCallFinished(event, emit),
+    );
     on<DiscoverVideoCallFallbackRequested>(_onFallbackRequested);
     on<DiscoverVideoCallContinueRequested>(_onContinueRequested);
     on<DiscoverVideoCallContinueDismissed>(
@@ -61,9 +61,12 @@ class DiscoverVideoCallBloc
   /// dialog: a tap meanwhile starts nothing.
   final bool Function()? _isOtherCallActive;
 
+  int _accessNoticeId = 0;
   int _connectionErrorNoticeId = 0;
   int _continueNoticeId = 0;
   int _cancelRealCallNoticeId = 0;
+  int _busyNoticeId = 0;
+  int _archiveNoticeId = 0;
 
   /// Set right before a quiet (no message, no Continue dialog) real-call
   /// cancellation is requested of the real-call bloc, for the no-answer
@@ -71,20 +74,61 @@ class DiscoverVideoCallBloc
   /// Call dialog (the fallback flow already decided what shows instead).
   bool _suppressNextRealCallFinished = false;
 
-  void _onRequested(
+  Future<void> _onRequested(
     DiscoverVideoCallRequested event,
     Emitter<DiscoverVideoCallState> emit,
-  ) {
+  ) async {
     // A call is on, the dialog is waiting, or a tap is being checked:
     // ignore (double taps, or another card tapped meanwhile).
     if (state.isCallActive || (_isOtherCallActive?.call() ?? false)) return;
     final profile = event.profile;
-    if (profile.isReal && !profile.isOnCall) {
-      emit(state._copy(realCall: profile));
-      return;
+
+    // Step 1: Check balance via POST /api/calls/check-eligibility { partnerId }.
+    emit(state._copy(checkingProfile: profile));
+    try {
+      final result = await _repository.checkCallEligibility(profile.id);
+      if (emit.isDone || state.checkingProfile?.id != profile.id) return;
+      if (!result.hasEnoughDiamonds) {
+        emit(
+          state._copy(
+            clearChecking: true,
+            accessNotice: ++_accessNoticeId,
+            hasEnoughDiamonds: false,
+          ),
+        );
+        return;
+      }
+      // Step 2: Eligible -> hand off to RealCallBloc to emit `call:start`.
+      emit(state._copy(clearChecking: true, realCall: profile));
+    } catch (e, stack) {
+      ChatLog.failure('check-eligibility failed', e, stack);
+      if (emit.isDone || state.checkingProfile?.id != profile.id) return;
+      emit(
+        state._copy(
+          clearChecking: true,
+          connectionErrorNotice: ++_connectionErrorNoticeId,
+        ),
+      );
     }
-    ChatLog.fakeCall('fallback video call', partnerId: profile.id);
-    emit(state._copy(videoCall: profile));
+  }
+
+  /// Accepts an automatic incoming recorded-video call: opens
+  /// [VideoCallScreen] directly, preserving the existing recorded-call flow.
+  void _onRecordedCallAccepted(
+    DiscoverRecordedCallAccepted event,
+    Emitter<DiscoverVideoCallState> emit,
+  ) {
+    if (state.isCallActive || (_isOtherCallActive?.call() ?? false)) return;
+    ChatLog.fakeCall(
+      'recorded incoming call accepted',
+      partnerId: event.profile.id,
+    );
+    emit(
+      state._copy(
+        videoCall: event.profile,
+        isAutomaticRecordedCall: true,
+      ),
+    );
   }
 
   /// The publisher's video is showing on the video call screen.
@@ -99,13 +143,26 @@ class DiscoverVideoCallBloc
   }
 
   /// The stream never started: close the screen and say the call could not
-  /// connect.
+  /// connect (or show Partner is Busy & archive if 404 no unwatched videos).
   void _onPlaybackFailed(
     DiscoverVideoCallPlaybackFailed event,
     Emitter<DiscoverVideoCallState> emit,
   ) {
-    if (state.videoCall == null) return;
-    ChatLog.fakeCall('stream FAILED', partnerId: state.videoCall!.id);
+    final profile = state.videoCall;
+    if (profile == null) return;
+    ChatLog.fakeCall('stream FAILED', partnerId: profile.id);
+    if (event.noUnwatchedVideos) {
+      emit(
+        state._copy(
+          clearVideoCall: true,
+          busyPrompt: profile,
+          busyNotice: ++_busyNoticeId,
+          archiveProfile: profile,
+          archiveNotice: ++_archiveNoticeId,
+        ),
+      );
+      return;
+    }
     emit(
       state._copy(
         clearVideoCall: true,
@@ -114,18 +171,45 @@ class DiscoverVideoCallBloc
     );
   }
 
-  /// A real (Agora) call ended: the Continue Call dialog offers to watch an
-  /// ad and reconnect the same partner (already known to be real). Skipped
-  /// when the call was instead cancelled quietly because it went unanswered
-  /// (the no-answer fallback already decided what shows next).
-  Future<void> _onRealCallFinished(Emitter<DiscoverVideoCallState> emit) async {
+  /// The fallback video call screen closed: if `allVideosWatched == true` was
+  /// returned by `POST /api/calls/agora-token`, move the partner to Archive
+  /// and refresh the Discover list (`GET /api/discover`).
+  void _onVideoCallEnded(
+    DiscoverVideoCallEnded event,
+    Emitter<DiscoverVideoCallState> emit,
+  ) {
+    final profile = state.videoCall;
+    if (profile == null) return;
+    final allWatched =
+        event.allVideosWatched ||
+        state.videoCallToken?.allVideosWatched == true;
+    if (allWatched) {
+      emit(
+        state._copy(
+          clearVideoCall: true,
+          archiveProfile: profile,
+          archiveNotice: ++_archiveNoticeId,
+        ),
+      );
+    } else {
+      emit(state._copy(clearVideoCall: true));
+    }
+  }
+
+  /// A real (Agora) call ended: the Continue Call dialog offers to recharge
+  /// or spend diamonds to reconnect, ONLY if the call actually connected
+  /// (`wasActive == true`) and was not superseded by a fallback/dialog.
+  Future<void> _onRealCallFinished(
+    DiscoverRealCallFinished event,
+    Emitter<DiscoverVideoCallState> emit,
+  ) async {
     if (_suppressNextRealCallFinished) {
       _suppressNextRealCallFinished = false;
       emit(state._copy(clearRealCall: true));
       return;
     }
     final profile = state.realCall;
-    if (profile == null) {
+    if (profile == null || !event.wasActive) {
       emit(state._copy(clearRealCall: true));
       return;
     }
@@ -160,24 +244,82 @@ class DiscoverVideoCallBloc
     );
   }
 
-  /// [profile]'s real (Agora) call went unanswered: the fallback video call
-  /// replaces it, and the real call is cancelled quietly: no "call ended"
-  /// message and no Continue Call dialog.
-  void _onFallbackRequested(
+  /// Case 4 (`call:missed`) or Case 5 (`Partner is busy` after 10 s):
+  /// immediately calls `POST /api/calls/agora-token { partnerId }`.
+  /// - 200: opens [VideoCallScreen] with the returned [CallToken] and
+  ///   cancels the ringing real call quietly.
+  /// - 404 `"No unwatched videos remaining"`: closes calling screen, shows
+  ///   "Partner is Busy" dialog, and moves partner profile to Archive.
+  Future<void> _onFallbackRequested(
     DiscoverVideoCallFallbackRequested event,
     Emitter<DiscoverVideoCallState> emit,
-  ) {
+  ) async {
     final profile = event.profile;
     if (state.realCall?.id != profile.id) return;
-    _suppressNextRealCallFinished = true;
-    ChatLog.fakeCall('fallback video call', partnerId: profile.id);
-    emit(state._copy(videoCall: profile, clearRealCall: true));
-    emit(state._copy(cancelRealCallNotice: ++_cancelRealCallNoticeId));
+    emit(state._copy(checkingProfile: profile));
+    try {
+      final token = await _repository.getCallToken(profile.id);
+      if (emit.isDone) return;
+      // The user closed/ended the ringing screen while agora-token was in
+      // flight: stop the started publisher and abort opening the video call.
+      if (state.realCall?.id != profile.id) {
+        if (token.callId != null) {
+          unawaited(
+            _repository.stopPublisher(token.callId!).catchError((_) {}),
+          );
+        }
+        emit(state._copy(clearChecking: true));
+        return;
+      }
+      _suppressNextRealCallFinished = true;
+      ChatLog.fakeCall('fallback video call', partnerId: profile.id);
+      emit(
+        state._copy(
+          clearChecking: true,
+          clearRealCall: true,
+          videoCall: profile,
+          videoCallToken: token,
+        ),
+      );
+      emit(state._copy(cancelRealCallNotice: ++_cancelRealCallNoticeId));
+    } catch (e, stack) {
+      ChatLog.failure('agora-token fallback failed', e, stack);
+      if (emit.isDone) return;
+      if (state.realCall?.id != profile.id) {
+        emit(state._copy(clearChecking: true));
+        return;
+      }
+      _suppressNextRealCallFinished = true;
+      final isNoVideos =
+          e is ApiException &&
+          (e.statusCode == 404 ||
+              e.message.toLowerCase().contains('no unwatched videos'));
+      if (isNoVideos) {
+        emit(
+          state._copy(
+            clearChecking: true,
+            clearRealCall: true,
+            busyPrompt: profile,
+            busyNotice: ++_busyNoticeId,
+            archiveProfile: profile,
+            archiveNotice: ++_archiveNoticeId,
+          ),
+        );
+      } else {
+        emit(
+          state._copy(
+            clearChecking: true,
+            clearRealCall: true,
+            connectionErrorNotice: ++_connectionErrorNoticeId,
+          ),
+        );
+      }
+      emit(state._copy(cancelRealCallNotice: ++_cancelRealCallNoticeId));
+    }
   }
 
-  /// "Watch Ad to Continue": reconnects
-  /// [DiscoverVideoCallState.continuePrompt] directly through Agora (it was
-  /// already known to be a real partner).
+  /// "Spend Diamonds & Continue" / "Watch Ad to Continue": reconnects
+  /// [DiscoverVideoCallState.continuePrompt] through `call:start`.
   void _onContinueRequested(
     DiscoverVideoCallContinueRequested event,
     Emitter<DiscoverVideoCallState> emit,

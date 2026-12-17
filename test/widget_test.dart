@@ -186,6 +186,12 @@ class _FakeApiService extends Fake implements ApiService {
     Options? options,
     CancelToken? cancelToken,
   }) async {
+    if (path == '/api/calls/check-eligibility') {
+      return const ApiResponse(
+        statusCode: 200,
+        data: {'hasEnoughDiamonds': true},
+      );
+    }
     if (path == '/api/calls/agora-token') {
       return const ApiResponse(
         statusCode: 200,
@@ -520,6 +526,7 @@ Future<_Harness> _openLogin(
   _FakeImagePicker? picker,
   bool purchaseDialog = false,
   bool profileVideo = false,
+  bool recordedCalls = false,
   RealCallEngine? callEngine,
   Map<String, Object> prefsValues = const {},
 }) async {
@@ -539,6 +546,7 @@ Future<_Harness> _openLogin(
       startupPopups: StartupPopups(
         showPurchaseDialog: purchaseDialog,
         profileVideo: profileVideo,
+        recordedCalls: recordedCalls,
       ),
     ),
   );
@@ -670,42 +678,276 @@ void main() {
       ('not real', <String, dynamic>{}),
       ('on a call', <String, dynamic>{'isReal': true, 'isOnCall': true}),
     ]) {
-      testWidgets('$name: video screen from the stream only, closes when the '
-          'publisher leaves', (tester) async {
-        final api = _FakeApiService()..profileExtra = extra;
-        final engine = _FakeCallEngine();
-        final video = await tapCall(tester, api, engine: engine);
-        expect(screen, findsOneWidget);
-        expect(find.byKey(const ValueKey('real-call-screen')), findsNothing);
-        engine.push(const RealCallRemoteJoined(7));
-        await frames(tester);
-        expect(video.opened, isEmpty, reason: 'nothing plays locally');
-
-        engine.push(const RealCallRemoteLeft(7));
-        await frames(tester);
-        expect(screen, findsNothing);
-        expect(busy, findsNothing);
-        expect(api.videoRequests, isEmpty);
-        await tester.pumpWidget(const SizedBox());
-      });
-
-      testWidgets('$name, no publisher: connection error, never busy', (
+      testWidgets('$name: checks eligibility and starts call:start flow (no old video API)', (
         tester,
       ) async {
         final api = _FakeApiService()..profileExtra = extra;
         await tapCall(tester, api);
-        await tester.pump(const Duration(seconds: 21));
-        await frames(tester);
+        expect(find.byKey(const ValueKey('real-call-screen')), findsOneWidget);
         expect(screen, findsNothing);
         expect(busy, findsNothing);
-        expect(
-          find.text("Couldn't connect the video call. Try again."),
-          findsOneWidget,
-        );
         expect(api.videoRequests, isEmpty);
         await tester.pumpWidget(const SizedBox());
       });
     }
+  });
+
+  group('Automatic recorded-video calls', () {
+    final ringing = find.byKey(const ValueKey('recorded-call-accept'));
+    final decline = find.byKey(const ValueKey('recorded-call-decline'));
+    final videoScreen = find.byKey(const ValueKey('video-call'));
+
+    Future<void> seconds(WidgetTester tester, int count) async {
+      for (var i = 0; i < count * 2; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    Future<_Harness> openHome(
+      WidgetTester tester, {
+      Map<String, dynamic> extra = const {'isOnline': true},
+    }) async {
+      final h = await _openLogin(
+        tester,
+        api: _FakeApiService()..profileExtra = extra,
+        callEngine: _FakeCallEngine(),
+        recordedCalls: true,
+      );
+      await _agreeAndOpenPermissions(tester);
+      return h;
+    }
+
+    testWidgets('rings at 7 s, then 15 s and 20 s later, three times only', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await seconds(tester, 4);
+      expect(ringing, findsNothing);
+      await seconds(tester, 4);
+      expect(ringing, findsOneWidget);
+      expect(find.text('Recorded video - not live'), findsOneWidget);
+      expect(
+        find.text(
+          'This call uses diamonds. The price is not available right now.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(decline);
+      await seconds(tester, 12);
+      expect(ringing, findsNothing);
+      await seconds(tester, 4);
+      expect(ringing, findsOneWidget);
+
+      await tester.tap(decline);
+      await seconds(tester, 17);
+      expect(ringing, findsNothing);
+      await seconds(tester, 4);
+      expect(ringing, findsOneWidget);
+
+      await tester.tap(decline);
+      await seconds(tester, 60);
+      expect(ringing, findsNothing);
+      expect(videoScreen, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('shows the price the API sends', (tester) async {
+      await openHome(
+        tester,
+        extra: {'isOnline': true, 'callDiamonds': 90, 'callMinutes': 1},
+      );
+      await seconds(tester, 8);
+      expect(find.text('90 diamonds for 1 min'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Accept opens the labelled video call, pauses timer while active, '
+        'and resumes sequence 15 s after call ends', (tester) async {
+      final engine = _FakeCallEngine();
+      await _openLogin(
+        tester,
+        api: _FakeApiService()..profileExtra = const {'isOnline': true},
+        callEngine: engine,
+        recordedCalls: true,
+      );
+      await _agreeAndOpenPermissions(tester);
+
+      await seconds(tester, 8);
+      await tester.tap(ringing);
+      await seconds(tester, 2);
+      expect(ringing, findsNothing);
+      expect(videoScreen, findsOneWidget);
+      expect(find.text('Recorded video - not live'), findsOneWidget);
+
+      // Publisher joins so the active call plays without timing out.
+      engine.push(const RealCallRemoteJoined(7));
+      await seconds(tester, 25);
+      expect(ringing, findsNothing);
+
+      // End the active call -> 2nd automatic call arrives 15 s after ending.
+      engine.push(const RealCallRemoteLeft(7));
+      await seconds(tester, 2);
+      expect(videoScreen, findsNothing);
+
+      await seconds(tester, 11);
+      expect(ringing, findsNothing);
+      await seconds(tester, 4);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('switching to another tab keeps timer running and rings over active tab', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await seconds(tester, 3);
+      expect(ringing, findsNothing);
+
+      // Switch to Chats tab before 7 s completes: timer keeps running and rings over Chats.
+      await tester.tap(find.text('Chats'));
+      await tester.pump();
+      await seconds(tester, 6);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('offline-only partners: never rings', (tester) async {
+      await openHome(tester, extra: {'isOnline': false, 'isReal': false});
+      await seconds(tester, 50);
+      expect(ringing, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('unanswered call auto-declines at 10 s and resumes sequence 15 s later', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await seconds(tester, 8);
+      expect(ringing, findsOneWidget);
+
+      // Still ringing before 10s, auto-declined & closed by 10s.
+      await seconds(tester, 7);
+      expect(ringing, findsOneWidget);
+      await seconds(tester, 4);
+      expect(ringing, findsNothing);
+
+      // Next call in the sequence rings 15 s after the 10s timeout.
+      await seconds(tester, 11);
+      expect(ringing, findsNothing);
+      await seconds(tester, 5);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('accepted call auto-ends at 59 s and resumes sequence 15 s later', (
+      tester,
+    ) async {
+      final engine = _FakeCallEngine();
+      await _openLogin(
+        tester,
+        api: _FakeApiService()..profileExtra = const {'isOnline': true},
+        callEngine: engine,
+        recordedCalls: true,
+      );
+      await _agreeAndOpenPermissions(tester);
+
+      await seconds(tester, 8);
+      await tester.tap(ringing);
+      await seconds(tester, 1);
+      expect(videoScreen, findsOneWidget);
+
+      engine.push(const RealCallRemoteJoined(7));
+      await seconds(tester, 57);
+      expect(videoScreen, findsOneWidget);
+      expect(ringing, findsNothing);
+
+      // Strict 59s limit stops the call automatically.
+      await seconds(tester, 2);
+      expect(videoScreen, findsNothing);
+
+      // 2nd incoming call arrives 15s after the 59s call ended.
+      await seconds(tester, 13);
+      expect(ringing, findsNothing);
+      await seconds(tester, 3);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('only real partners: never rings', (tester) async {
+      await openHome(tester, extra: {'isOnline': true, 'isReal': true});
+      await seconds(tester, 50);
+      expect(ringing, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('background stops the ringing and the timers', (tester) async {
+      await openHome(tester);
+      await seconds(tester, 8);
+      expect(ringing, findsOneWidget);
+      final binding = tester.binding;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await seconds(tester, 40);
+      expect(ringing, findsNothing);
+
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await seconds(tester, 12);
+      expect(ringing, findsNothing, reason: 'full 15 s again');
+      await seconds(tester, 4);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('pushing another screen keeps timer running and rings over it', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await tester.tap(
+        find.byKey(ValueKey('exclusive-card-${_profileJson(0)['id']}')),
+      );
+      await seconds(tester, 2);
+      expect(find.byKey(const ValueKey('details-more')), findsOneWidget);
+      await seconds(tester, 7);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('after 3 calls complete, navigating away and back to Discover starts fresh sequence', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await seconds(tester, 8);
+      expect(ringing, findsOneWidget);
+      await tester.tap(decline);
+
+      await seconds(tester, 16);
+      expect(ringing, findsOneWidget);
+      await tester.tap(decline);
+
+      await seconds(tester, 21);
+      expect(ringing, findsOneWidget);
+      await tester.tap(decline);
+
+      // Staying on Discover after 3 calls: nothing more triggers.
+      await seconds(tester, 40);
+      expect(ringing, findsNothing);
+
+      // Navigate away to Chats, then return to Discover -> fresh sequence begins.
+      await tester.tap(find.text('Chats'));
+      await tester.pump();
+      await seconds(tester, 10);
+      expect(ringing, findsNothing);
+
+      await tester.tap(find.text('Discover'));
+      await tester.pump();
+      await seconds(tester, 8);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('Startup popups on Home', () {

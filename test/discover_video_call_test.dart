@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/data/models/call_eligibility_response.dart';
+import 'package:mitra_user_app/data/models/call_token.dart';
 import 'package:mitra_user_app/data/models/discover_response.dart';
 import 'package:mitra_user_app/data/models/profile_model.dart';
 import 'package:mitra_user_app/data/repositories/discover_repository.dart';
@@ -47,6 +48,22 @@ class _FakeRepo extends Fake implements DiscoverRepository {
     eligibilityRequests.add(partnerId);
     if (eligibilityFails) throw const ApiException('Server error.');
     return CallEligibilityResponse(hasEnoughDiamonds: hasEnoughDiamonds);
+  }
+
+  CallToken nextToken = const CallToken(
+    callId: 'c1',
+    channel: 'chan1',
+    token: 'tok1',
+    uid: 11,
+    publisherUid: 99,
+  );
+  ApiException? tokenError;
+
+  @override
+  Future<CallToken> getCallToken(String partnerId) async {
+    final err = tokenError;
+    if (err != null) throw err;
+    return nextToken;
   }
 }
 
@@ -107,13 +124,14 @@ void main() {
     });
   });
 
-  group('every tap follows isReal', () {
-    test('a real partner connects directly, no request', () async {
+  group('Step 1: check-eligibility before call:start', () {
+    test('eligible real partner starts realCall', () async {
       final freeCall = await makeFreeCall();
       fakeAsync((async) {
         final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
           ..add(const DiscoverVideoCallRequested(_a));
         async.flushMicrotasks();
+        expect(repo.eligibilityRequests, ['a']);
         expect(bloc.state.realCall, _a);
         expect(bloc.state.videoCall, isNull);
         expect(bloc.state.connectionErrorNotice, 0);
@@ -121,15 +139,31 @@ void main() {
       });
     });
 
-    test('a not-real partner gets the fallback video call, no request', () async {
+    test('eligible not-real partner also starts realCall (call:start)', () async {
       final freeCall = await makeFreeCall();
       fakeAsync((async) {
         final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
           ..add(const DiscoverVideoCallRequested(_notReal));
         async.flushMicrotasks();
-        expect(bloc.state.realCall, isNull);
-        expect(bloc.state.videoCall, _notReal);
+        expect(repo.eligibilityRequests, ['c']);
+        expect(bloc.state.realCall, _notReal);
+        expect(bloc.state.videoCall, isNull);
         expect(bloc.state.connectionErrorNotice, 0);
+        bloc.close();
+      });
+    });
+
+    test('insufficient diamonds opens accessNotice and does not start call', () async {
+      final freeCall = await makeFreeCall();
+      repo.hasEnoughDiamonds = false;
+      fakeAsync((async) {
+        final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
+          ..add(const DiscoverVideoCallRequested(_a));
+        async.flushMicrotasks();
+        expect(repo.eligibilityRequests, ['a']);
+        expect(bloc.state.realCall, isNull);
+        expect(bloc.state.accessNotice, 1);
+        expect(bloc.state.isCallActive, isFalse);
         bloc.close();
       });
     });
@@ -202,7 +236,7 @@ void main() {
         async.flushMicrotasks();
         bloc.add(const DiscoverRealCallFinished());
         async.flushMicrotasks();
-        expect(repo.eligibilityRequests, ['a']);
+        expect(repo.eligibilityRequests, ['a', 'a']);
         expect(bloc.state.continuePrompt, _a);
         expect(bloc.state.continueNotice, isNot(0));
         expect(bloc.state.hasEnoughDiamonds, isTrue);
@@ -231,10 +265,10 @@ void main() {
     test('closing the dialog without the ad ends nothing more', () async {
       final freeCall = await makeFreeCall();
       fakeAsync((async) {
-        repo.hasEnoughDiamonds = false;
         final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
           ..add(const DiscoverVideoCallRequested(_a));
         async.flushMicrotasks();
+        repo.hasEnoughDiamonds = false;
         bloc.add(const DiscoverRealCallFinished());
         async.flushMicrotasks();
         expect(bloc.state.continuePrompt, _a);
@@ -251,15 +285,103 @@ void main() {
         'not a crash', () async {
       final freeCall = await makeFreeCall();
       fakeAsync((async) {
-        repo.eligibilityFails = true;
         final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
           ..add(const DiscoverVideoCallRequested(_a));
         async.flushMicrotasks();
+        repo.eligibilityFails = true;
         bloc.add(const DiscoverRealCallFinished());
         async.flushMicrotasks();
         expect(bloc.state.continuePrompt, _a);
         expect(bloc.state.hasEnoughDiamonds, isFalse);
         bloc.close();
+      });
+    });
+  });
+
+  group('Archive & 404 No unwatched videos remaining', () {
+    test('allVideosWatched == true archives partner when video call ends', () async {
+      final freeCall = await makeFreeCall();
+      repo.nextToken = const CallToken(
+        callId: 'c1',
+        channel: 'chan1',
+        token: 'tok1',
+        uid: 11,
+        publisherUid: 99,
+        allVideosWatched: true,
+        intervalSeconds: 15,
+      );
+      fakeAsync((async) {
+        final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
+          ..add(const DiscoverVideoCallRequested(_a));
+        async.flushMicrotasks();
+        expect(bloc.state.isAutomaticRecordedCall, isFalse);
+        bloc.add(const DiscoverVideoCallFallbackRequested(_a));
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, _a);
+        expect(bloc.state.isAutomaticRecordedCall, isFalse);
+        expect(bloc.state.videoCallToken?.allVideosWatched, isTrue);
+        expect(bloc.state.archiveNotice, 0);
+
+        bloc.add(const DiscoverVideoCallEnded());
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, isNull);
+        expect(bloc.state.archiveProfile, _a);
+        expect(bloc.state.archiveNotice, 1);
+        bloc.close();
+      });
+    });
+
+    test('DiscoverRecordedCallAccepted sets isAutomaticRecordedCall true and clears on end', () async {
+      final freeCall = await makeFreeCall();
+      fakeAsync((async) {
+        final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
+          ..add(const DiscoverRecordedCallAccepted(_notReal));
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, _notReal);
+        expect(bloc.state.isAutomaticRecordedCall, isTrue);
+
+        bloc.add(const DiscoverVideoCallEnded());
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, isNull);
+        expect(bloc.state.isAutomaticRecordedCall, isFalse);
+        bloc.close();
+      });
+    });
+
+    test('404 No unwatched videos remaining shows busy dialog and archives partner', () async {
+      final freeCall = await makeFreeCall();
+      repo.tokenError = const ApiException(
+        'No unwatched videos remaining',
+        statusCode: 404,
+      );
+      fakeAsync((async) {
+        final bloc = DiscoverVideoCallBloc(repository: repo, freeCall: freeCall)
+          ..add(const DiscoverVideoCallRequested(_a));
+        async.flushMicrotasks();
+        bloc.add(const DiscoverVideoCallFallbackRequested(_a));
+        async.flushMicrotasks();
+        expect(bloc.state.videoCall, isNull);
+        expect(bloc.state.realCall, isNull);
+        expect(bloc.state.busyPrompt, _a);
+        expect(bloc.state.busyNotice, 1);
+        expect(bloc.state.archiveProfile, _a);
+        expect(bloc.state.archiveNotice, 1);
+        expect(bloc.state.cancelRealCallNotice, 1);
+        bloc.close();
+      });
+    });
+
+    test('DiscoverPartnerArchived removes partner from Discover profiles', () {
+      fakeAsync((async) {
+        final discover = DiscoverBloc(repository: repo)
+          ..add(const DiscoverLoaded());
+        async.flushMicrotasks();
+        final first = discover.state.profiles.first;
+        discover.add(DiscoverPartnerArchived(first));
+        async.flushMicrotasks();
+        expect(discover.state.profiles.any((p) => p.id == first.id), isFalse);
+        expect(discover.state.archivedProfiles, [first]);
+        discover.close();
       });
     });
   });

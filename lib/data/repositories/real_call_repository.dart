@@ -34,7 +34,8 @@ class RealCallRepository {
   /// Returns the updated diamond balance when the server sends it.
   Future<int?> endCall(String callId) => _socket.endCall(callId);
 
-  /// `call:joined {callId}`: tells the server this device's Agora join
-  /// succeeded. Safe to call more than once for the same call.
-  Future<void> emitJoined(String callId) => _socket.emitJoined(callId);
+  /// `call:joined {callId, intervalSeconds?}`: tells the server this device's
+  /// Agora join succeeded. Safe to call more than once for the same call.
+  Future<void> emitJoined(String callId, {int? intervalSeconds}) =>
+      _socket.emitJoined(callId, intervalSeconds: intervalSeconds);
 }

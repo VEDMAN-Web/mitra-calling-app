@@ -29,6 +29,7 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
     on<FavoriteSynced>(_onFavoriteSynced);
     on<DiscoverPartnerStatusChanged>(_onPartnerStatusChanged);
     on<DiscoverPartnerBlocked>(_onPartnerBlocked);
+    on<DiscoverPartnerArchived>(_onPartnerArchived);
     // Live availability (`partner:status_changed`) on top of the API's
     // `isOnline`; a fresh list from the API replaces it. Nothing is replayed
     // after a reconnect, so the first batch is read again then.
@@ -84,6 +85,42 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
     );
   }
 
+  /// Moves [event.profile] to [DiscoverState.archivedProfiles] and drops it
+  /// from [DiscoverState.profiles] immediately.
+  void _onPartnerArchived(
+    DiscoverPartnerArchived event,
+    Emitter<DiscoverState> emit,
+  ) {
+    final partner = event.profile;
+    final alreadyArchived =
+        state.archivedProfiles.any((p) => p.id == partner.id);
+    final updatedArchive = alreadyArchived
+        ? state.archivedProfiles
+        : [...state.archivedProfiles, partner];
+    final updatedProfiles = [
+      for (final p in state.profiles)
+        if (p.id != partner.id) p,
+    ];
+    if (alreadyArchived && updatedProfiles.length == state.profiles.length) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        profiles: updatedProfiles,
+        archivedProfiles: updatedArchive,
+      ),
+    );
+  }
+
+  List<ProfileModel> _excludeArchived(List<ProfileModel> items) {
+    if (state.archivedProfiles.isEmpty) return items;
+    final archivedIds = {for (final p in state.archivedProfiles) p.id};
+    return [
+      for (final p in items)
+        if (!archivedIds.contains(p.id)) p,
+    ];
+  }
+
   @override
   Future<void> close() async {
     for (final s in _subscriptions) {
@@ -114,7 +151,8 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
       emit(
         DiscoverState(
           status: DiscoverStatus.success,
-          profiles: response.profiles,
+          profiles: _excludeArchived(response.profiles),
+          archivedProfiles: state.archivedProfiles,
           hasMore: response.hasMore,
         ),
       );
@@ -122,6 +160,7 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
       emit(
         DiscoverState(
           status: DiscoverStatus.failure,
+          archivedProfiles: state.archivedProfiles,
           errorMessage: _message(e),
         ),
       );
@@ -149,7 +188,8 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
       emit(
         DiscoverState(
           status: DiscoverStatus.success,
-          profiles: response.profiles,
+          profiles: _excludeArchived(response.profiles),
+          archivedProfiles: state.archivedProfiles,
           hasMore: response.hasMore,
           favoritePending: state.favoritePending,
         ),
@@ -185,7 +225,7 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
           : const <ProfileModel>[];
       emit(
         state.copyWith(
-          profiles: [...response.profiles, ...keep],
+          profiles: [..._excludeArchived(response.profiles), ...keep],
           // More batches loaded: paging carries on as before.
           hasMore: keep.isEmpty ? response.hasMore : state.hasMore,
         ),
@@ -218,7 +258,7 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
         state.copyWith(
           // Appended after the existing cards, so card positions (and the
           // first-8 video rule) never change.
-          profiles: [...state.profiles, ...response.profiles],
+          profiles: [...state.profiles, ..._excludeArchived(response.profiles)],
           // Keep going until the server says there is nothing more.
           hasMore: response.hasMore,
           isLoadingMore: false,

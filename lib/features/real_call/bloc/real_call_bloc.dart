@@ -74,13 +74,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   String? _callId;
   String _channel = '';
   String _token = '';
+  int? _uid;
+  int? _intervalSeconds;
 
   /// How long a real call is kept up before it ends itself (60 s unless a
   /// test overrides it).
   final Duration realCallDuration;
 
-  /// How long the connecting screen waits for `call:accepted` before falling
-  /// back to that partner's video (10 s unless a test overrides it).
+  /// How long the connecting screen waits for `call:accepted` / Case 5
+  /// busy wait before requesting `POST /api/calls/agora-token` (10 s unless
+  /// a test overrides it).
   final Duration noAnswerTimeout;
 
   /// End was pressed before `call:start` was answered.
@@ -91,13 +94,21 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   bool _cancelSilently = false;
   Timer? _ticker;
 
-  /// [noAnswerTimeout] passed, or the partner cut the ringing call: the
-  /// fallback flow now decides this call, so a later `call:accepted` (or
-  /// declined / missed / ended) is ignored.
+  /// [noAnswerTimeout] passed, `call:missed` arrived, or the partner cut the
+  /// ringing call: a later `call:accepted` (or declined / missed / ended) is
+  /// ignored.
   bool _unanswered = false;
 
-  /// The partner cut the ringing call: there is no call left to `call:end`.
+  /// The partner cut the ringing call or server already closed it (`call:missed`
+  /// / Case 5 busy wait with no `callId`): there is no call left to `call:end`.
   bool _partnerCut = false;
+
+  /// Whether this call reached [RealCallStatus.active].
+  bool _wasActive = false;
+
+  /// Case 5: `call:start` returned `"Partner is busy"`, waiting 10 s before
+  /// calling `POST /api/calls/agora-token`.
+  bool _busyWaiting = false;
 
   /// Auto-ends the call after [realCallDuration] in the channel.
   Timer? _autoEndTimer;
@@ -115,13 +126,25 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _cancelSilently = false;
     _unanswered = false;
     _partnerCut = false;
+    _wasActive = false;
+    _busyWaiting = false;
     _callId = null;
+    _uid = null;
+    _intervalSeconds = null;
     ChatLog.log('CALL_REAL', 'start: partnerId=${profile.id}');
     ChatLog.log(
       ChatLog.agora,
       'call initiation -> partnerId=${profile.id} partnerName=${profile.name}',
     );
-    emit(RealCallState(status: RealCallStatus.starting, profile: profile));
+    emit(
+      RealCallState(
+        status: RealCallStatus.starting,
+        profile: profile,
+        endNotice: state.endNotice,
+        offlineDialogNotice: state.offlineDialogNotice,
+        busyDialogNotice: state.busyDialogNotice,
+      ),
+    );
 
     if (!await _ensureMediaPermissions()) {
       ChatLog.log(
@@ -142,6 +165,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       _callId = ack.callId;
       _channel = ack.channel;
       _token = ack.token;
+      _uid = ack.uid;
+      _intervalSeconds = ack.intervalSeconds;
       ChatLog.log(
         'CALL_REAL',
         'call:start ok callId=${ack.callId} channel=${ack.channel}',
@@ -150,11 +175,39 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         ChatLog.agora,
         'call:start ack -> callId=${ack.callId} channel=${ack.channel} '
         'tokenReceived=${ack.token.isNotEmpty} tokenLength=${ack.token.length}'
+        '${ack.uid != null ? ' uid=${ack.uid}' : ''}'
         '${ack.publisherUid != null ? ' publisherUid=${ack.publisherUid}' : ''}',
       );
     } catch (e, stack) {
       ChatLog.failure('call:start failed', e, stack);
       ChatLog.log(ChatLog.agora, 'call:start FAILED: $e');
+      if (e is ApiException) {
+        final normalized = e.message.trim().toLowerCase();
+        // Case 1: Partner Offline -> close calling screen & show Offline dialog.
+        if (normalized == 'partner is offline') {
+          _finish(emit, '', silent: true, offlineDialog: true);
+          return;
+        }
+        // Case 5: Partner Already Busy -> show ringing/wait for 10s, then
+        // call POST /api/calls/agora-token { partnerId }.
+        if (normalized == 'partner is busy') {
+          if (emit.isDone) return;
+          if (_cancelRequested) {
+            final silent = _cancelSilently;
+            _cancelSilently = false;
+            _finish(emit, AppStrings.realCallCancelled, silent: silent);
+            return;
+          }
+          _busyWaiting = true;
+          _partnerCut = true;
+          emit(state.copyWith(status: RealCallStatus.ringing));
+          _noAnswerTimer?.cancel();
+          _noAnswerTimer = Timer(noAnswerTimeout, () {
+            if (!isClosed) add(const _RealCallNoAnswerTimedOut());
+          });
+          return;
+        }
+      }
       _finish(emit, e is ApiException ? e.message : AppStrings.realCallFailed);
       return;
     }
@@ -170,7 +223,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     // Fake-partner path: the backend already accepted the call and sent back
     // publisherUid in the ack.  Join Agora immediately — there is no
     // separate `call:accepted` event for these calls.
-    if (ack!.publisherUid != null) {
+    if (ack.publisherUid != null) {
       ChatLog.log(
         ChatLog.agora,
         'call:start ack has publisherUid=${ack.publisherUid} '
@@ -181,12 +234,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       return;
     }
 
-    // Real-partner path: wait for the partner to accept.
+    // Wait for `call:accepted`, `call:declined`, or `call:missed` (at 10 s).
+    // A slightly longer safety timer recovers if `call:missed` is ever lost.
     emit(state.copyWith(status: RealCallStatus.ringing));
-    // Keeps the connecting screen up; falls back to a video if the partner
-    // has not answered by then (Condition C: never assumed, always asked).
+    final safetyTimeout = noAnswerTimeout < const Duration(seconds: 2)
+        ? noAnswerTimeout
+        : noAnswerTimeout + const Duration(seconds: 5);
     _noAnswerTimer?.cancel();
-    _noAnswerTimer = Timer(noAnswerTimeout, () {
+    _noAnswerTimer = Timer(safetyTimeout, () {
       if (!isClosed) add(const _RealCallNoAnswerTimedOut());
     });
   }
@@ -222,8 +277,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         await _joinAgoraChannel(id, channel, emit);
       case 'call:declined':
         ChatLog.log(ChatLog.agora, 'call:declined callId=$id');
-        if (state.status == RealCallStatus.ringing) {
-          _onPartnerCut(emit);
+        // Case 2: Partner online & cuts call within 10s -> close calling
+        // screen and show "Partner is Busy" dialog (no video flow, no
+        // diamonds deducted).
+        _noAnswerTimer?.cancel();
+        _partnerCut = true;
+        if (state.status == RealCallStatus.ringing ||
+            state.status == RealCallStatus.starting) {
+          _finish(emit, '', silent: true, busyDialog: true);
         } else {
           _finish(emit, AppStrings.realCallDeclined);
         }
@@ -234,7 +295,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         if (state.status == RealCallStatus.incoming) {
           _finish(emit, '', silent: true);
         } else {
-          _finish(emit, AppStrings.realCallNoAnswer);
+          // Case 4: No answer for 10s (both isReal: true unanswered and
+          // isReal: false) -> immediately call POST /api/calls/agora-token.
+          _noAnswerTimer?.cancel();
+          _unanswered = true;
+          _partnerCut = true;
+          emit(state.copyWith(noAnswerNotice: state.noAnswerNotice + 1));
         }
       case 'call:ended':
         final seconds = e.event.data['durationSeconds'];
@@ -293,7 +359,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   ) async {
     emit(state.copyWith(status: RealCallStatus.connecting));
     final joinChannel = channel.isEmpty ? _channel : channel;
-    final uid = agoraUidFromId(_repository.userId ?? '');
+    final uid = _uid ?? agoraUidFromId(_repository.userId ?? '');
     ChatLog.log(
       ChatLog.agora,
       'joining channel=$joinChannel uid=$uid callId=$callId '
@@ -334,9 +400,15 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     }
     _cancelRequested = false;
     _cancelSilently = false;
+    _unanswered = false;
+    _partnerCut = false;
+    _wasActive = false;
+    _busyWaiting = false;
     _callId = call.callId;
     _channel = call.channel;
     _token = '';
+    _uid = null;
+    _intervalSeconds = null;
     ChatLog.log(
       'CALL_REAL',
       'incoming: callId=${call.callId} from=${call.caller.id}',
@@ -349,6 +421,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     emit(
       RealCallState(
         status: RealCallStatus.incoming,
+        endNotice: state.endNotice,
+        offlineDialogNotice: state.offlineDialogNotice,
+        busyDialogNotice: state.busyDialogNotice,
         profile: ProfileModel(
           id: call.caller.id,
           name: call.caller.name,
@@ -424,11 +499,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       case RealCallJoined():
         ChatLog.log(ChatLog.agora, 'engine event: local user joined channel');
         if (state.status != RealCallStatus.connecting) return;
+        _wasActive = true;
         final id = _callId;
         // Emit call:joined for both real and fake-partner calls: the server
         // needs this to start per-minute billing regardless of which path
         // was used to join the channel.
-        if (id != null) unawaited(_repository.emitJoined(id));
+        if (id != null) {
+          unawaited(
+            _repository.emitJoined(id, intervalSeconds: _intervalSeconds),
+          );
+        }
         emit(state.copyWith(status: RealCallStatus.active));
         ChatLog.log(
           ChatLog.agora,
@@ -472,6 +552,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     Emitter<RealCallState> emit,
   ) async {
     if (!state.isCallActive) return;
+    if (_busyWaiting) {
+      _noAnswerTimer?.cancel();
+      _finish(emit, AppStrings.realCallCancelled);
+      return;
+    }
     final id = _callId;
     if (id == null) {
       // call:start is still waiting for its ack.
@@ -507,6 +592,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     Emitter<RealCallState> emit,
   ) async {
     if (!state.isCallActive) return;
+    if (_busyWaiting) {
+      _noAnswerTimer?.cancel();
+      _finish(emit, '', silent: true);
+      return;
+    }
     final id = _callId;
     if (id == null) {
       // call:start is still waiting for its ack.
@@ -556,7 +646,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     Emitter<RealCallState> emit,
     String message, {
     bool silent = false,
+    bool offlineDialog = false,
+    bool busyDialog = false,
   }) {
+    final lastProfile = state.profile;
+    final wasActive = _wasActive;
     _ticker?.cancel();
     _ticker = null;
     _autoEndTimer?.cancel();
@@ -565,7 +659,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _noAnswerTimer = null;
     _unanswered = false;
     _partnerCut = false;
+    _wasActive = false;
+    _busyWaiting = false;
     _callId = null;
+    _uid = null;
+    _intervalSeconds = null;
     unawaited(_engine.leave());
     ChatLog.log('CALL_REAL', 'finished: ${silent ? 'fallback (no answer)' : message}');
     ChatLog.log(
@@ -573,9 +671,18 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       'call finished: ${silent ? 'fallback (no answer)' : message}',
     );
     emit(
-      silent
-          ? const RealCallState()
-          : RealCallState(endNotice: state.endNotice + 1, endMessage: message),
+      RealCallState(
+        endNotice: silent ? state.endNotice : state.endNotice + 1,
+        endMessage: silent ? null : message,
+        offlineDialogNotice: offlineDialog
+            ? state.offlineDialogNotice + 1
+            : state.offlineDialogNotice,
+        busyDialogNotice: busyDialog
+            ? state.busyDialogNotice + 1
+            : state.busyDialogNotice,
+        lastDialogProfile: (offlineDialog || busyDialog) ? lastProfile : null,
+        lastCallWasActive: wasActive,
+      ),
     );
   }
 

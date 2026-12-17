@@ -6,6 +6,7 @@ class DiscoverState extends Equatable {
   const DiscoverState({
     this.status = DiscoverStatus.initial,
     this.profiles = const [],
+    this.archivedProfiles = const [],
     this.hasMore = false,
     this.isLoadingMore = false,
     this.loadMoreFailed = false,
@@ -17,6 +18,9 @@ class DiscoverState extends Equatable {
 
   final DiscoverStatus status;
   final List<ProfileModel> profiles;
+
+  /// Partner profiles moved to Archive after all their videos were watched.
+  final List<ProfileModel> archivedProfiles;
   final bool hasMore;
   final bool isLoadingMore;
   final bool loadMoreFailed;
@@ -34,6 +38,7 @@ class DiscoverState extends Equatable {
   DiscoverState copyWith({
     DiscoverStatus? status,
     List<ProfileModel>? profiles,
+    List<ProfileModel>? archivedProfiles,
     bool? hasMore,
     bool? isLoadingMore,
     bool? loadMoreFailed,
@@ -44,6 +49,7 @@ class DiscoverState extends Equatable {
   }) => DiscoverState(
     status: status ?? this.status,
     profiles: profiles ?? this.profiles,
+    archivedProfiles: archivedProfiles ?? this.archivedProfiles,
     hasMore: hasMore ?? this.hasMore,
     isLoadingMore: isLoadingMore ?? this.isLoadingMore,
     loadMoreFailed: loadMoreFailed ?? this.loadMoreFailed,
@@ -57,6 +63,7 @@ class DiscoverState extends Equatable {
   List<Object?> get props => [
     status,
     profiles,
+    archivedProfiles,
     hasMore,
     isLoadingMore,
     loadMoreFailed,

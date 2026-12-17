@@ -73,3 +73,16 @@ class DiscoverPartnerBlocked extends DiscoverEvent {
   @override
   List<Object?> get props => [partnerId];
 }
+
+/// All unwatched videos for [profile] are complete (`allVideosWatched == true`
+/// or 404 `"No unwatched videos remaining"`): moves [profile] out of the
+/// Discover grid into [DiscoverState.archivedProfiles] ahead of the
+/// [DiscoverRefreshed] that follows.
+class DiscoverPartnerArchived extends DiscoverEvent {
+  const DiscoverPartnerArchived(this.profile);
+
+  final ProfileModel profile;
+
+  @override
+  List<Object?> get props => [profile];
+}

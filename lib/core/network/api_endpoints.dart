@@ -58,18 +58,10 @@ class ApiEndpoints {
   static String partnerDetails(String partnerId) =>
       '$discover/${Uri.encodeComponent(partnerId)}';
 
-  /// POST toggles the favorite flag for one profile.
-  /// GET: the partner's call videos.
-  static String partnerVideos(String partnerId) =>
-      '$discover/${Uri.encodeComponent(partnerId)}/videos';
-
-  /// GET: the partner's next unwatched video, skipping the real-call check.
-  static String partnerVideosFallback(String partnerId) =>
-      '${partnerVideos(partnerId)}/fallback';
-
-  /// POST `{url}`: records that one of the partner's videos was watched.
+  /// POST `{url}`: records that one of the partner's videos was watched (Reels
+  /// screen only).
   static String partnerVideoWatched(String partnerId) =>
-      '${partnerVideos(partnerId)}/watched';
+      '$discover/${Uri.encodeComponent(partnerId)}/videos/watched';
 
   static String favorite(String profileId) =>
       '$discover/${Uri.encodeComponent(profileId)}/favorite';

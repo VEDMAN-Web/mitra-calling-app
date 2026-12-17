@@ -13,10 +13,14 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/media/microphone_service.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_log.dart';
+import '../../../core/network/chat_socket_service.dart';
 import '../../../core/network/token_manager.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/network_image_fallback.dart';
+import '../../../core/widgets/recorded_video_badge.dart';
+import '../../../data/models/call_token.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
@@ -35,15 +39,38 @@ class VideoCallScreen extends StatefulWidget {
     required this.onEnd,
     required this.onPlaybackStarted,
     required this.onPlaybackFailed,
+    this.initialToken,
+    this.onServerEnded,
+    this.onDiamondBalanceUpdated,
+    this.onAllVideosWatched,
+    this.onNoUnwatchedVideos,
     this.microphone,
     this.agoraEngine,
     this.publisherTimeout = const Duration(seconds: 20),
+    this.maxCallDuration,
   });
 
   final ProfileModel profile;
 
+  /// Pre-fetched token from `POST /api/calls/agora-token` (Cases 4 & 5); when
+  /// omitted, this screen fetches it itself.
+  final CallToken? initialToken;
+
   /// End was pressed, or the video finished.
   final VoidCallback onEnd;
+
+  /// Server ended the call (`call:ended` with `reason` and `durationSeconds`).
+  final void Function(String reason, int durationSeconds)? onServerEnded;
+
+  /// Live balance update from `call:diamonds_deducted`.
+  final ValueChanged<int>? onDiamondBalanceUpdated;
+
+  /// Called when `POST /api/calls/agora-token` reports `allVideosWatched`.
+  final VoidCallback? onAllVideosWatched;
+
+  /// Called when `POST /api/calls/agora-token` returns 404
+  /// `"No unwatched videos remaining"`.
+  final VoidCallback? onNoUnwatchedVideos;
 
   /// The publisher is in the channel (called once).
   final VoidCallback onPlaybackStarted;
@@ -60,6 +87,10 @@ class VideoCallScreen extends StatefulWidget {
   /// How long to wait for the publisher before giving up.
   final Duration publisherTimeout;
 
+  /// Optional strict active call duration limit (59 s for automatic incoming
+  /// recorded-video calls; null for normal manual Discover calls).
+  final Duration? maxCallDuration;
+
   @override
   State<VideoCallScreen> createState() => _VideoCallViewState();
 }
@@ -73,15 +104,22 @@ class _VideoCallViewState extends State<VideoCallScreen>
   // The partner's stream.
   late final RealCallEngine _agoraEngine;
   StreamSubscription<RealCallEngineEvent>? _agoraEvents;
+  StreamSubscription<CallSocketEvent>? _callSocketEvents;
   Timer? _publisherTimer;
+  Timer? _maxDurationTimer;
 
   late final DiscoverRepository _repository;
 
   late final RealCallRepository _calls;
 
-  /// This call's id and publisher, from the token; null until it arrives.
+  /// This call's id, publisher, and billing interval, from the token.
   String? _callId;
   int? _publisherUid;
+  int? _intervalSeconds;
+  bool _endedByServer = false;
+  bool _endSent = false;
+  bool _publisherStopped = false;
+  bool _ended = false;
 
   /// The publisher's video; null until it joins.
   Widget? _partnerView;
@@ -122,25 +160,37 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _agoraEvents = _agoraEngine.events.listen(_onAgoraEvent);
     _repository = context.read<DiscoverRepository>();
     _calls = context.read<RealCallRepository>();
+    _callSocketEvents = _calls.events.listen(_onCallSocketEvent);
     _publisherTimer = Timer(widget.publisherTimeout, () {
       _onStreamError('no publisher joined');
     });
+    if (widget.maxCallDuration != null) {
+      _maxDurationTimer = Timer(
+        widget.maxCallDuration!,
+        _onMaxDurationReached,
+      );
+    }
     _connectToAgora();
     _setUpCamera();
   }
 
-  /// Gets this call's token and joins its channel as a viewer. The token
-  /// request is also what makes the backend start the publisher.
+  /// Gets this call's token (unless already provided via [widget.initialToken])
+  /// and joins its channel as a viewer.
   Future<void> _connectToAgora() async {
     final userId = context.read<TokenManager>().userId ?? '';
     final partnerId = widget.profile.id;
     try {
-      final token = await _repository.getCallToken(partnerId);
+      final token =
+          widget.initialToken ?? await _repository.getCallToken(partnerId);
       // The screen closed while waiting: the publisher that request started
       // is still stopped.
       if (_closed) return _stopPublisher(token.callId);
       _callId = token.callId;
       _publisherUid = token.publisherUid;
+      _intervalSeconds = token.intervalSeconds;
+      if (token.allVideosWatched) {
+        widget.onAllVideosWatched?.call();
+      }
       if (_videoDone) return;
       ChatLog.fakeCall(
         'joining as viewer',
@@ -154,17 +204,67 @@ class _VideoCallViewState extends State<VideoCallScreen>
       );
     } catch (e, stack) {
       ChatLog.failure('video call stream failed', e, stack);
+      final isNoVideos =
+          e is ApiException &&
+          (e.statusCode == 404 ||
+              e.message.toLowerCase().contains('no unwatched videos'));
+      if (isNoVideos && widget.onNoUnwatchedVideos != null) {
+        if (_closed || _videoDone) return;
+        _videoDone = true;
+        _publisherTimer?.cancel();
+        widget.onNoUnwatchedVideos!();
+        return;
+      }
       _onStreamError('$e');
+    }
+  }
+
+  void _onCallSocketEvent(CallSocketEvent event) {
+    if (_closed || _videoDone || _ended) return;
+    final id = _callId;
+    if (id == null || event.callId != id) return;
+    switch (event.name) {
+      case 'call:ended':
+        final reason = '${event.data['reason'] ?? ''}';
+        final rawSeconds = event.data['durationSeconds'];
+        final seconds = rawSeconds is num ? rawSeconds.toInt() : _elapsed;
+        ChatLog.fakeCall(
+          'call:ended reason=$reason durationSeconds=$seconds',
+          partnerId: widget.profile.id,
+        );
+        _ended = true;
+        _endedByServer = true;
+        _videoDone = true;
+        _maxDurationTimer?.cancel();
+        _maxDurationTimer = null;
+        _publisherTimer?.cancel();
+        _ticker?.cancel();
+        if (_partnerView != null && mounted) {
+          setState(() => _partnerView = null);
+        }
+        unawaited(_agoraEngine.leaveViewer());
+        if (widget.onServerEnded != null) {
+          widget.onServerEnded!(reason, seconds);
+        } else {
+          widget.onEnd();
+        }
+      case 'call:diamonds_deducted':
+        final balance = event.data['diamondBalance'];
+        if (balance is num) {
+          widget.onDiamondBalanceUpdated?.call(balance.toInt());
+        }
     }
   }
 
   /// Tells the backend the call is over. Nothing waits for it and its failure
   /// changes nothing here.
   void _stopPublisher(String? callId) {
+    if (_publisherStopped) return;
     if (callId == null) {
       ChatLog.fakeCall('no callId in the token response: publisher not stopped');
       return;
     }
+    _publisherStopped = true;
     unawaited(
       _repository.stopPublisher(callId).catchError((Object e) {
         ChatLog.fakeCall('publisher stop failed: $e');
@@ -183,14 +283,17 @@ class _VideoCallViewState extends State<VideoCallScreen>
         if (!_speakerOn) _agoraEngine.setRemoteAudioMuted(true);
         // The server starts billing on this.
         final callId = _callId;
-        if (callId != null) unawaited(_calls.emitJoined(callId));
+        if (callId != null) {
+          unawaited(
+            _calls.emitJoined(callId, intervalSeconds: _intervalSeconds),
+          );
+        }
       case RealCallRemoteJoined(:final uid):
         if (_isPublisher(uid)) _onPublisherJoined(uid);
       case RealCallRemoteLeft(:final uid):
         // The publisher leaves when the video is over.
         if (_playbackStarted && _isPublisher(uid)) {
-          _videoDone = true;
-          widget.onEnd();
+          _endCallOnce(sendCallEnd: false, leaveNow: false);
         }
       case RealCallEngineFailed(:final message):
         _onStreamError(message);
@@ -213,15 +316,57 @@ class _VideoCallViewState extends State<VideoCallScreen>
   /// Before the stream started: there is no video to show. Later: the call
   /// drops.
   void _onStreamError(String reason) {
-    if (_closed || _videoDone) return;
+    if (_closed || _videoDone || _ended) return;
+    _ended = true;
     _videoDone = true;
+    _maxDurationTimer?.cancel();
+    _maxDurationTimer = null;
     _publisherTimer?.cancel();
+    _ticker?.cancel();
     ChatLog.fakeCall('stream failed: $reason', partnerId: widget.profile.id);
     if (_playbackStarted) {
       widget.onEnd();
     } else {
       widget.onPlaybackFailed();
     }
+  }
+
+  /// Strict active call limit reached (59 s for automatic incoming recorded
+  /// calls): stops remote video, disconnects Agora, notifies server once, and
+  /// closes the call.
+  void _onMaxDurationReached() {
+    if (_closed || _ended) return;
+    ChatLog.fakeCall(
+      'max call duration (${widget.maxCallDuration?.inSeconds}s) reached',
+      partnerId: widget.profile.id,
+    );
+    _endCallOnce(sendCallEnd: true, leaveNow: true);
+  }
+
+  void _endCallOnce({required bool sendCallEnd, required bool leaveNow}) {
+    if (_closed || _ended) return;
+    _ended = true;
+    _videoDone = true;
+    _maxDurationTimer?.cancel();
+    _maxDurationTimer = null;
+    _publisherTimer?.cancel();
+    _ticker?.cancel();
+    _endGuardTimer?.cancel();
+    if (leaveNow) {
+      if (_partnerView != null && mounted) {
+        setState(() => _partnerView = null);
+      }
+      unawaited(_agoraEngine.leaveViewer());
+    }
+    final callId = _callId;
+    if (sendCallEnd && callId != null && !_endedByServer && !_endSent) {
+      _endSent = true;
+      unawaited(_calls.endCall(callId).catchError((_) => null));
+    }
+    if (leaveNow && callId != null && !_endedByServer) {
+      _stopPublisher(callId);
+    }
+    widget.onEnd();
   }
 
   // ---------------------------------------------------------------- camera
@@ -366,9 +511,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
   /// Hang up now.
   void _onEndPressed() {
     // Ignore the tap that opened the call carrying over onto End.
-    if (_closed || !_endArmed) return;
+    if (_closed || !_endArmed || _ended) return;
     ChatLog.fakeCall('End pressed', partnerId: widget.profile.id);
-    widget.onEnd();
+    _endCallOnce(sendCallEnd: true, leaveNow: false);
   }
 
   @override
@@ -377,11 +522,13 @@ class _VideoCallViewState extends State<VideoCallScreen>
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _endGuardTimer?.cancel();
-    
+    _maxDurationTimer?.cancel();
+    _maxDurationTimer = null;
     _publisherTimer?.cancel();
     _agoraEvents?.cancel();
+    _callSocketEvents?.cancel();
     _agoraEngine.leaveViewer();
-    if (_callId != null) _stopPublisher(_callId);
+    if (_callId != null && !_endedByServer) _stopPublisher(_callId);
     final camera = _camera;
     _camera = null;
     camera?.dispose();
@@ -438,6 +585,20 @@ class _VideoCallViewState extends State<VideoCallScreen>
                 child: Column(
                   children: [
                     _CallHeader(profile: profile, time: _format(_elapsed)),
+                    // Every video on this screen is a recording.
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        AppDimensions.lg,
+                        AppDimensions.sm,
+                        // Clear of the floating self-preview.
+                        132,
+                        0,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: RecordedVideoBadge(),
+                      ),
+                    ),
                     const Spacer(),
                     _CallControls(
                       muted: _muted,

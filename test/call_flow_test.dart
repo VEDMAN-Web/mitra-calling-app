@@ -11,12 +11,15 @@ import 'package:mitra_user_app/core/network/api_service.dart';
 import 'package:mitra_user_app/core/network/chat_socket_service.dart';
 import 'package:mitra_user_app/core/network/token_manager.dart';
 import 'package:mitra_user_app/core/permissions/permission_service.dart';
+import 'package:mitra_user_app/data/models/call_token.dart';
 import 'package:mitra_user_app/data/models/profile_model.dart';
 import 'package:mitra_user_app/data/repositories/discover_repository.dart';
 import 'package:mitra_user_app/data/repositories/free_call_repository.dart';
 import 'package:mitra_user_app/data/repositories/permission_repository.dart';
 import 'package:mitra_user_app/data/repositories/real_call_repository.dart';
 import 'package:mitra_user_app/features/discover/bloc/discover_video_call_bloc.dart';
+import 'package:mitra_user_app/features/discover/view/partner_busy_dialog.dart';
+import 'package:mitra_user_app/features/discover/view/partner_offline_dialog.dart';
 import 'package:mitra_user_app/features/real_call/bloc/real_call_bloc.dart';
 import 'package:mitra_user_app/features/video_call/view/video_call_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,6 +39,8 @@ class _Api extends Fake implements ApiService {
   final List<String> requests = [];
   final List<Object?> stopBodies = [];
   final List<Object?> watchedBodies = [];
+  bool allVideosWatched = false;
+  int? intervalSeconds;
 
   @override
   Future<ApiResponse<dynamic>> post(
@@ -48,7 +53,7 @@ class _Api extends Fake implements ApiService {
     requests.add('POST $path');
     if (path.endsWith('/agora-publisher/stop')) stopBodies.add(data);
     if (path == '/api/calls/agora-token') {
-      return const ApiResponse(
+      return ApiResponse(
         statusCode: 200,
         data: {
           'callId': 'call7',
@@ -56,6 +61,8 @@ class _Api extends Fake implements ApiService {
           'token': 'viewer-token',
           'uid': 5,
           'publisherUid': 7,
+          'allVideosWatched': allVideosWatched,
+          if (intervalSeconds != null) 'intervalSeconds': intervalSeconds,
         },
       );
     }
@@ -72,6 +79,7 @@ class _Api extends Fake implements ApiService {
 class _Transport implements ChatSocketTransport {
   final Map<String, List<void Function(dynamic)>> handlers = {};
   final List<String> emits = [];
+  final List<Map<dynamic, dynamic>> emitPayloads = [];
   final List<void Function(dynamic)> acks = [];
   bool _connected = false;
 
@@ -85,6 +93,7 @@ class _Transport implements ChatSocketTransport {
   @override
   void emitWithAck(String event, Object data, void Function(dynamic) ack) {
     emits.add(event);
+    emitPayloads.add(data as Map);
     acks.add(ack);
   }
 
@@ -190,42 +199,22 @@ void main() {
   late _Api api;
   setUp(() => api = _Api());
 
-  group('not real, or real and on a call: fallback stream, no video API', () {
+  group('real and fake partners both go through check-eligibility + call:start', () {
     for (final (name, profile) in [
       ('isReal false', _fake),
       ('isReal true, isOnCall true', _onCall),
     ]) {
-      group(name, () {
-        test('opens the video call, however often it is tapped', () async {
-          final bloc = await _discover(api);
-          bloc
-            ..add(DiscoverVideoCallRequested(profile))
-            ..add(DiscoverVideoCallRequested(profile));
-          await _settle();
-          expect(api.requests, isEmpty);
-          expect(bloc.state.realCall, isNull);
-          expect(bloc.state.videoCall, profile);
-          expect(bloc.state.connectionErrorNotice, 0);
-
-          bloc.add(const DiscoverVideoCallPlaybackStarted());
-          bloc.add(const DiscoverVideoCallEnded());
-          await _settle();
-          expect(bloc.state.isCallActive, isFalse);
-          expect(api.requests, isEmpty);
-          await bloc.close();
-        });
-
-        test('a stream that never starts: connection error', () async {
-          final bloc = await _discover(api)
-            ..add(DiscoverVideoCallRequested(profile));
-          await _settle();
-          bloc.add(const DiscoverVideoCallPlaybackFailed());
-          await _settle();
-          expect(bloc.state.connectionErrorNotice, 1);
-          expect(bloc.state.isCallActive, isFalse);
-          expect(api.requests, isEmpty);
-          await bloc.close();
-        });
+      test('$name: calls check-eligibility then starts realCall, ignoring double taps', () async {
+        final bloc = await _discover(api);
+        bloc
+          ..add(DiscoverVideoCallRequested(profile))
+          ..add(DiscoverVideoCallRequested(profile));
+        await _settle();
+        expect(api.requests, ['POST /api/calls/check-eligibility']);
+        expect(bloc.state.realCall, profile);
+        expect(bloc.state.videoCall, isNull);
+        expect(bloc.state.connectionErrorNotice, 0);
+        await bloc.close();
       });
     }
   });
@@ -279,7 +268,9 @@ void main() {
             discover.add(DiscoverVideoCallFallbackRequested(s.profile!));
           }
           if (s.profile != previousReal.profile && s.profile == null) {
-            discover.add(const DiscoverRealCallFinished());
+            discover.add(
+              DiscoverRealCallFinished(wasActive: s.lastCallWasActive),
+            );
           }
           previousReal = s;
         }),
@@ -319,26 +310,30 @@ void main() {
       'channel': 'call1',
     });
 
-    test('accepted in time: Agora, no video request at all', () async {
+    test('accepted in time: Agora, no agora-token request', () async {
       await ring();
       accept();
       await noAnswer();
       expect(engine.log, ['join']);
-      expect(api.requests, isEmpty);
+      expect(api.requests, ['POST /api/calls/check-eligibility']);
       expect(discover.state.videoCall, isNull);
     });
 
-    test('no answer: no video request, call ended, video call opens', () async {
+    test('Case 4: call:missed calls agora-token immediately and opens video call', () async {
       await ring();
-      await noAnswer();
-      expect(api.requests, isEmpty);
-      expect(transport.emits, ['call:start', 'call:end']);
+      transport.server('call:missed', {'callId': 'call1'});
+      await _settle();
+      expect(api.requests, [
+        'POST /api/calls/check-eligibility',
+        'POST /api/calls/agora-token',
+      ]);
+      expect(transport.emits, ['call:start']);
       expect(real.state.status, RealCallStatus.idle);
       expect(real.state.endNotice, 0);
       expect(discover.state.videoCall, _free);
+      expect(discover.state.videoCallToken?.callId, 'call7');
       expect(discover.state.realCall, isNull);
       expect(discover.state.continuePrompt, isNull);
-
     });
 
     for (final event in [
@@ -347,7 +342,7 @@ void main() {
       'call:missed',
       'call:ended',
     ]) {
-      test('$event after the 10 s is ignored: the fallback decides', () async {
+      test('$event after fallback decided is ignored', () async {
         await ring();
         await noAnswer();
         transport.server(event, {'callId': 'call1', 'channel': 'call1'});
@@ -355,42 +350,57 @@ void main() {
         expect(real.state.status, RealCallStatus.idle);
         expect(engine.log, isNot(contains('join')));
         expect(discover.state.videoCall, _free);
-        expect(api.requests, isEmpty);
+        expect(api.requests, [
+          'POST /api/calls/check-eligibility',
+          'POST /api/calls/agora-token',
+        ]);
       });
     }
 
-    for (final (event, reason) in [
-      ('call:declined', null),
-      ('call:ended', 'hangup'),
-      ('call:ended', 'connection_lost'),
-    ]) {
-      group('partner cuts the ringing call ($event ${reason ?? ''})', () {
+    test('Case 2: call:declined closes calling screen with busyDialogNotice, no video flow', () async {
+      await ring();
+      transport.server('call:declined', {'callId': 'call1'});
+      await _settle();
+      expect(real.state.status, RealCallStatus.idle);
+      expect(real.state.busyDialogNotice, 1);
+      expect(discover.state.videoCall, isNull);
+      expect(api.requests, ['POST /api/calls/check-eligibility']);
+      expect(engine.log, isNot(contains('join')));
+    });
+
+    for (final reason in ['hangup', 'connection_lost']) {
+      group('partner cuts the ringing call (call:ended $reason)', () {
         Future<void> cut() async {
           await ring();
-          final data = {'callId': 'call1', 'reason': ?reason};
-          transport.server(event, data);
-          transport.server(event, data);
+          final data = {'callId': 'call1', 'reason': reason};
+          transport.server('call:ended', data);
+          transport.server('call:ended', data);
           // No waiting for the 10 s.
           await _settle();
         }
 
         test('fallback video call at once and only once', () async {
           await cut();
-          expect(api.requests, isEmpty);
+          expect(api.requests, [
+            'POST /api/calls/check-eligibility',
+            'POST /api/calls/agora-token',
+          ]);
           expect(discover.state.videoCall, _free);
           expect(real.state.status, RealCallStatus.idle);
           expect(real.state.endNotice, 0);
           // The call is already over on the server.
           expect(transport.emits, ['call:start']);
           await noAnswer();
-          expect(api.requests, isEmpty);
+          expect(api.requests, [
+            'POST /api/calls/check-eligibility',
+            'POST /api/calls/agora-token',
+          ]);
           expect(engine.log, isNot(contains('join')));
         });
       });
     }
 
     for (final (why, event, data) in <(String, String, Map<String, Object>)>[
-      ('call:missed', 'call:missed', {'callId': 'call1'}),
       (
         'out of diamonds',
         'call:ended',
@@ -402,7 +412,7 @@ void main() {
         await ring();
         transport.server(event, data);
         await _settle();
-        expect(api.requests, isNot(contains(contains('/videos'))));
+        expect(api.requests, isNot(contains('POST /api/calls/agora-token')));
       });
     }
 
@@ -539,6 +549,328 @@ void main() {
       await tester.pump(const Duration(seconds: 21));
       expect(events, ['failed']);
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+      'initialToken skips redundant agora-token call, sends intervalSeconds on call:joined, and handles call:ended',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final tokens = TokenManager(prefs);
+        await tokens.saveSession(token: 'jwt', userId: 'a1b2c3d4', isGuest: true);
+        socket = ChatSocketService(
+          tokenManager: tokens,
+          transportFactory: (_, _) => transport,
+        );
+        addTearDown(socket.dispose);
+        socket.connect();
+        transport.server('connect');
+
+        final serverEndReasons = <(String, int)>[];
+        await tester.pumpWidget(
+          MultiRepositoryProvider(
+            providers: [
+              RepositoryProvider.value(
+                value: PermissionRepository(
+                  service: _Permissions(PermissionResult.permanentlyDenied),
+                  prefs: prefs,
+                ),
+              ),
+              RepositoryProvider.value(value: tokens),
+              RepositoryProvider.value(value: DiscoverRepository(apiService: api)),
+              RepositoryProvider.value(
+                value: RealCallRepository(socket: socket, tokenManager: tokens),
+              ),
+              RepositoryProvider<RealCallEngine>.value(value: engine),
+            ],
+            child: MaterialApp(
+              home: VideoCallScreen(
+                profile: _fake,
+                initialToken: const CallToken(
+                  callId: 'call99',
+                  channel: 'ch99',
+                  token: 'tok99',
+                  uid: 55,
+                  publisherUid: 77,
+                  allVideosWatched: true,
+                  intervalSeconds: 10,
+                ),
+                microphone: _Mic(),
+                onEnd: () => events.add('end'),
+                onServerEnded: (r, s) => serverEndReasons.add((r, s)),
+                onPlaybackStarted: () => events.add('started'),
+                onPlaybackFailed: () => events.add('failed'),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(api.requests, isEmpty);
+        expect(engine.log, ['view ch99 tok99 55']);
+        engine.push(const RealCallJoined());
+        await tester.pump();
+        expect(transport.emits, ['call:joined']);
+        expect(transport.emitPayloads.single, {
+          'callId': 'call99',
+          'intervalSeconds': 10,
+        });
+        transport.acks.last(<String, dynamic>{});
+
+        engine.push(const RealCallRemoteJoined(77));
+        await tester.pump();
+        expect(events, ['started']);
+
+        transport.server('call:ended', {
+          'callId': 'call99',
+          'reason': 'max_duration',
+          'durationSeconds': 60,
+        });
+        await tester.pump();
+        expect(serverEndReasons, [('max_duration', 60)]);
+        expect(engine.log.last, 'leaveViewer');
+        expect(transport.emits, ['call:joined']);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets('user pressing End emits call:end {callId}', (tester) async {
+      await pumpScreen(tester);
+      engine.push(const RealCallJoined());
+      await tester.pump(const Duration(seconds: 1));
+      transport.acks.last(<String, dynamic>{});
+      engine.push(const RealCallRemoteJoined(7));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('call-end')));
+      await tester.pump();
+      expect(events, ['started', 'end']);
+      expect(transport.emits, ['call:joined', 'call:end']);
+      expect(transport.emitPayloads.last, {'callId': 'call7'});
+      transport.acks.last(<String, dynamic>{});
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('59s maxCallDuration ends long video at 59s, disconnects Agora, and fires once', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final tokens = TokenManager(prefs);
+      await tokens.saveSession(token: 'jwt', userId: 'a1b2c3d4', isGuest: true);
+      socket = ChatSocketService(
+        tokenManager: tokens,
+        transportFactory: (_, _) => transport,
+      );
+      addTearDown(socket.dispose);
+      socket.connect();
+      transport.server('connect');
+
+      await tester.pumpWidget(
+        MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider.value(
+              value: PermissionRepository(
+                service: _Permissions(PermissionResult.permanentlyDenied),
+                prefs: prefs,
+              ),
+            ),
+            RepositoryProvider.value(value: tokens),
+            RepositoryProvider.value(value: DiscoverRepository(apiService: api)),
+            RepositoryProvider.value(
+              value: RealCallRepository(socket: socket, tokenManager: tokens),
+            ),
+            RepositoryProvider<RealCallEngine>.value(value: engine),
+          ],
+          child: MaterialApp(
+            home: VideoCallScreen(
+              profile: _fake,
+              maxCallDuration: const Duration(seconds: 59),
+              microphone: _Mic(),
+              onEnd: () => events.add('end'),
+              onPlaybackStarted: () => events.add('started'),
+              onPlaybackFailed: () => events.add('failed'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      engine.push(const RealCallJoined());
+      await tester.pump();
+      transport.acks.last(<String, dynamic>{});
+      engine.push(const RealCallRemoteJoined(7));
+      await tester.pump();
+      expect(events, ['started']);
+      expect(
+        find.byKey(const ValueKey('video-call-partner-agora-view')),
+        findsOneWidget,
+      );
+
+      // Still active at 58 s.
+      await tester.pump(const Duration(seconds: 58));
+      expect(events, ['started']);
+
+      // At 59 s: stops playback, leaves Agora, emits call:end once, calls onEnd once.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(events, ['started', 'end']);
+      expect(
+        find.byKey(const ValueKey('video-call-partner-agora-view')),
+        findsNothing,
+      );
+      expect(engine.log.last, 'leaveViewer');
+      expect(transport.emits, ['call:joined', 'call:end']);
+      expect(api.stopBodies, [
+        {'callId': 'call7'},
+      ]);
+      transport.acks.last(<String, dynamic>{});
+
+      // Remote leaving afterward does not fire duplicate end events.
+      engine.push(const RealCallRemoteLeft(7));
+      await tester.pump(const Duration(seconds: 5));
+      expect(events, ['started', 'end']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('manual hangup cancels 59s timer so no duplicate end fires', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final tokens = TokenManager(prefs);
+      await tokens.saveSession(token: 'jwt', userId: 'a1b2c3d4', isGuest: true);
+      socket = ChatSocketService(
+        tokenManager: tokens,
+        transportFactory: (_, _) => transport,
+      );
+      addTearDown(socket.dispose);
+      socket.connect();
+      transport.server('connect');
+
+      await tester.pumpWidget(
+        MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider.value(
+              value: PermissionRepository(
+                service: _Permissions(PermissionResult.permanentlyDenied),
+                prefs: prefs,
+              ),
+            ),
+            RepositoryProvider.value(value: tokens),
+            RepositoryProvider.value(value: DiscoverRepository(apiService: api)),
+            RepositoryProvider.value(
+              value: RealCallRepository(socket: socket, tokenManager: tokens),
+            ),
+            RepositoryProvider<RealCallEngine>.value(value: engine),
+          ],
+          child: MaterialApp(
+            home: VideoCallScreen(
+              profile: _fake,
+              maxCallDuration: const Duration(seconds: 59),
+              microphone: _Mic(),
+              onEnd: () => events.add('end'),
+              onPlaybackStarted: () => events.add('started'),
+              onPlaybackFailed: () => events.add('failed'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      engine.push(const RealCallJoined());
+      await tester.pump(const Duration(seconds: 1));
+      transport.acks.last(<String, dynamic>{});
+      engine.push(const RealCallRemoteJoined(7));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('call-end')));
+      await tester.pump();
+      transport.acks.last(<String, dynamic>{});
+      expect(events, ['started', 'end']);
+
+      // Passing 59s must NOT emit another call:end or onEnd.
+      await tester.pump(const Duration(seconds: 65));
+      expect(events, ['started', 'end']);
+      expect(transport.emits, ['call:joined', 'call:end']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('normal manual call (no maxCallDuration) stays open past 59s', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      engine.push(const RealCallJoined());
+      await tester.pump();
+      transport.acks.last(<String, dynamic>{});
+      engine.push(const RealCallRemoteJoined(7));
+      await tester.pump();
+
+      await tester.pump(const Duration(seconds: 70));
+      expect(events, ['started']);
+      expect(
+        find.byKey(const ValueKey('video-call-partner-agora-view')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Offline and Busy dialogs', () {
+    testWidgets('Partner Offline dialog renders and closes', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showPartnerOfflineDialog(
+                  context,
+                  partnerName: 'Meera',
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('partner-offline-dialog')), findsOneWidget);
+      expect(find.text('Partner is Offline'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('partner-offline-ok')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('partner-offline-dialog')), findsNothing);
+    });
+
+    testWidgets('Partner Busy dialog renders with no-diamonds badge and closes', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showPartnerBusyDialog(
+                  context,
+                  partnerName: 'Meera',
+                  noDiamondsDeducted: true,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('partner-busy-dialog')), findsOneWidget);
+      expect(find.text('Partner is Busy'), findsOneWidget);
+      expect(find.text('No diamonds were deducted'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('partner-busy-ok')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('partner-busy-dialog')), findsNothing);
     });
   });
 }

@@ -8,7 +8,6 @@ import '../models/call_token.dart';
 import '../models/discover_response.dart';
 import '../models/favorites_response.dart';
 import '../models/partner_details_response.dart';
-import '../models/partner_videos_response.dart';
 import '../models/reel_model.dart';
 
 /// Outcome sent to the call-log API (`status`).
@@ -73,27 +72,8 @@ class DiscoverRepository {
     return PartnerDetailsResponse.fromJson(response.data);
   }
 
-  /// `GET /api/discover/{partnerId}/videos`: the partner's call videos.
-  /// Throws `ApiException` on failure.
-  Future<PartnerVideosResponse> getPartnerVideos(String partnerId) async {
-    final response = await _api.get(ApiEndpoints.partnerVideos(partnerId));
-    return PartnerVideosResponse.fromJson(response.data);
-  }
-
-  /// `GET /api/discover/{partnerId}/videos/fallback`: the partner's next
-  /// unwatched video, ignoring the real-call check. Used when the partner
-  /// is on a call or did not answer. Throws `ApiException` on failure.
-  Future<PartnerVideosResponse> getPartnerVideosFallback(
-    String partnerId,
-  ) async {
-    final response = await _api.get(
-      ApiEndpoints.partnerVideosFallback(partnerId),
-    );
-    return PartnerVideosResponse.fromJson(response.data);
-  }
-
-  /// `POST /api/discover/{partnerId}/videos/watched` with `{url}`: the
-  /// partner's video [url] (as sent by [getPartnerVideos]) was watched.
+  /// `POST /api/discover/{partnerId}/videos/watched` with `{url}`: records
+  /// that a video was watched (Reels screen only).
   /// Throws `ApiException` on failure.
   Future<void> markVideoWatched(String partnerId, String url) async {
     await _api.post(

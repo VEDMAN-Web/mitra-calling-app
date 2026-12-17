@@ -78,7 +78,7 @@ class PartnerStatusChange {
   }
 }
 
-/// Ack of `call:start`: `{call, channel, token, publisherUid?}`.
+/// Ack of `call:start`: `{call, channel, token, uid?, publisherUid?, intervalSeconds?}`.
 ///
 /// When `publisherUid` is present the partner is a fake partner backed by an
 /// Agora cloud publisher.  Flutter must join the channel immediately — there
@@ -88,16 +88,25 @@ class CallStartAck {
     required this.callId,
     required this.channel,
     required this.token,
+    this.uid,
     this.publisherUid,
+    this.intervalSeconds,
   });
 
   final String callId;
   final String channel;
   final String token;
 
+  /// Agora UID for this user returned by the server (falls back to
+  /// `agoraUidFromId(userId)` when omitted).
+  final int? uid;
+
   /// Non-null for fake-partner calls: the UID the cloud publisher joins with
   /// (e.g. 999999).  Null for normal real-partner calls.
   final int? publisherUid;
+
+  /// Optional interval seconds for `call:joined`.
+  final int? intervalSeconds;
 }
 
 /// Who is calling, from `call:incoming`'s `caller` object.
@@ -295,12 +304,15 @@ class ChatSocketService {
   ];
 
   /// `call:start {partnerId}`: rings the partner. Ack
-  /// `{call, channel, token, publisherUid?}`; throws [ApiException] with the
-  /// server's reason (offline, busy, not enough diamonds, ...) on `{error}`.
+  /// `{call, channel, token, uid?, publisherUid?, intervalSeconds?}`; throws
+  /// [ApiException] with the server's reason (offline, busy, not enough
+  /// diamonds, ...) on `{error}`.
   Future<CallStartAck> startCall(String partnerId) async {
     final res = await _request('call:start', {'partnerId': partnerId});
     final call = res['call'];
-    final callId = call is Map ? '${call['_id'] ?? call['id'] ?? ''}' : '';
+    final callId = call is Map
+        ? '${call['_id'] ?? call['id'] ?? ''}'
+        : '${res['callId'] ?? ''}';
     final channel = '${res['channel'] ?? ''}';
     final token = '${res['token'] ?? ''}';
     if (callId.isEmpty || channel.isEmpty || token.isEmpty) {
@@ -310,13 +322,20 @@ class ChatSocketService {
         type: ApiErrorType.parsing,
       );
     }
-    final rawUid = res['publisherUid'];
-    final publisherUid = rawUid is num ? rawUid.toInt() : null;
+    final rawUid = res['uid'];
+    final uid = rawUid is num ? rawUid.toInt() : null;
+    final rawPublisherUid = res['publisherUid'];
+    final publisherUid =
+        rawPublisherUid is num ? rawPublisherUid.toInt() : null;
+    final rawInterval = res['intervalSeconds'];
+    final intervalSeconds = rawInterval is num ? rawInterval.toInt() : null;
     return CallStartAck(
       callId: callId,
       channel: channel,
       token: token,
+      uid: uid,
       publisherUid: publisherUid,
+      intervalSeconds: intervalSeconds,
     );
   }
 
@@ -341,14 +360,17 @@ class ChatSocketService {
     return CallRespondAck(token: token is String ? token : null);
   }
 
-  /// `call:joined {callId}`: tells the server this device's Agora join
-  /// succeeded (sent once, right after `onJoinChannelSuccess`). Per-minute
-  /// billing never starts until both sides send this. Any ack error is
-  /// logged, not thrown: a missed `call:joined` is the server's problem to
+  /// `call:joined {callId, intervalSeconds?}`: tells the server this device's
+  /// Agora join succeeded (sent once, right after `onJoinChannelSuccess`).
+  /// Per-minute billing never starts until both sides send this. Any ack error
+  /// is logged, not thrown: a missed `call:joined` is the server's problem to
   /// surface (no billing happens), not one the call screen need show.
-  Future<void> emitJoined(String callId) async {
+  Future<void> emitJoined(String callId, {int? intervalSeconds}) async {
     try {
-      await _request('call:joined', {'callId': callId});
+      await _request('call:joined', {
+        'callId': callId,
+        if (intervalSeconds != null) 'intervalSeconds': intervalSeconds,
+      });
     } catch (e, stack) {
       ChatLog.failure('call:joined failed', e, stack);
     }

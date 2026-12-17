@@ -41,6 +41,38 @@ void main() {
       expect(p.displayId, 'ID C96BFA28');
     });
 
+    test('keeps every field, for real and non-real partners', () {
+      Map<String, dynamic> partner(String id, {required bool isReal}) => {
+        'id': id,
+        'name': 'Pallavi',
+        'age': 27,
+        'bio': "Hi, I'm Pallavi!",
+        'avatarUrl': 'https://cdn.test/avatar.jpg',
+        'assets': ['https://cdn.test/1.jpg', 'https://cdn.test/2.jpg'],
+        'selfieImageUrl': 'https://cdn.test/selfie.jpg',
+        'previewUrl': 'https://cdn.test/preview.mp4',
+        'languages': ['English', 'Hindi'],
+        'isOnline': true,
+        'isReal': isReal,
+        'isOnCall': false,
+        'isFavorited': false,
+      };
+      final sent = [
+        partner('real', isReal: true),
+        partner('not-real', isReal: false),
+      ];
+      final r = DiscoverResponse.fromJson({'limit': 2, 'profiles': sent});
+
+      expect(r.limit, 2);
+      expect(r.profiles, hasLength(2));
+      for (var i = 0; i < sent.length; i++) {
+        final parsed = r.profiles[i].toJson();
+        for (final field in sent[i].entries) {
+          expect(parsed[field.key], field.value, reason: field.key);
+        }
+      }
+    });
+
     test('hasMore is true only for a full page', () {
       expect(DiscoverResponse.fromJson(_sample).hasMore, isTrue);
       expect(

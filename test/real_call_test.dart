@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mitra_user_app/core/call/real_call_engine.dart';
+import 'package:mitra_user_app/core/network/api_exception.dart';
 import 'package:mitra_user_app/core/network/chat_socket_service.dart';
 import 'package:mitra_user_app/core/network/token_manager.dart';
 import 'package:mitra_user_app/core/permissions/permission_service.dart';
 import 'package:mitra_user_app/data/models/call_eligibility_response.dart';
+import 'package:mitra_user_app/data/models/call_token.dart';
 import 'package:mitra_user_app/data/models/partner_videos_response.dart';
 import 'package:mitra_user_app/data/models/profile_model.dart';
 import 'package:mitra_user_app/data/repositories/discover_repository.dart';
@@ -139,6 +141,22 @@ class _FakeDiscover extends Fake implements DiscoverRepository {
     eligibilityRequests.add(partnerId);
     return CallEligibilityResponse(hasEnoughDiamonds: hasEnoughDiamonds);
   }
+
+  CallToken nextToken = const CallToken(
+    callId: 'call-fb',
+    channel: 'fb1',
+    token: 'tok-fb',
+    uid: 77,
+    publisherUid: 88,
+  );
+  ApiException? tokenError;
+
+  @override
+  Future<CallToken> getCallToken(String partnerId) async {
+    final err = tokenError;
+    if (err != null) throw err;
+    return nextToken;
+  }
 }
 
 void main() {
@@ -207,14 +225,14 @@ void main() {
     }
 
     test(
-      'real partner (isReal): sets realCall at once, no request, no '
-      'dialogs',
+      'eligible partner (isReal or not): check-eligibility then sets realCall',
       () async {
         final repo = _FakeDiscover();
-        repo.hasEnoughDiamonds = false;
+        repo.hasEnoughDiamonds = true;
         final b = await bloc(repo);
         b.add(const DiscoverVideoCallRequested(_realPartner));
         await _settle();
+        expect(repo.eligibilityRequests, ['p1']);
         expect(b.state.realCall, _realPartner);
         expect(b.state.videoCall, isNull);
         expect(b.state.accessNotice, 0);
@@ -227,9 +245,10 @@ void main() {
         // The real call ended: check-eligibility is asked for the partner,
         // and the Continue Call dialog offers to carry on with the answer
         // (still "active": nothing else may start).
+        repo.hasEnoughDiamonds = false;
         b.add(const DiscoverRealCallFinished());
         await _settle();
-        expect(repo.eligibilityRequests, ['p1']);
+        expect(repo.eligibilityRequests, ['p1', 'p1']);
         expect(b.state.realCall, isNull);
         expect(b.state.continuePrompt, _realPartner);
         expect(b.state.continueNotice, isNot(0));
@@ -264,13 +283,14 @@ void main() {
       },
     );
 
-    test('not a real partner: the fallback video call, no real call', () async {
+    test('not a real partner: also checks eligibility and starts call:start', () async {
       final repo = _FakeDiscover();
       final b = await bloc(repo);
       b.add(const DiscoverVideoCallRequested(_partner));
       await _settle();
-      expect(b.state.realCall, isNull);
-      expect(b.state.videoCall, _partner);
+      expect(repo.eligibilityRequests, ['p1']);
+      expect(b.state.realCall, _partner);
+      expect(b.state.videoCall, isNull);
       expect(b.state.connectionErrorNotice, 0);
       await b.close();
     });
@@ -404,23 +424,42 @@ void main() {
       },
     );
 
-    test('declined while ringing: the fallback notice fires at once, no '
-        'message, no Agora', () async {
+    test('Case 2: declined while ringing closes calling screen and shows '
+        'Partner is Busy dialog (no fallback, no Agora)', () async {
       await startAndRing();
       transport.server('call:declined', {'callId': 'call1'});
       await _settle();
-      expect(bloc.state.noAnswerNotice, 1);
-      expect(bloc.state.status, RealCallStatus.ringing);
+      expect(bloc.state.status, RealCallStatus.idle);
+      expect(bloc.state.busyDialogNotice, 1);
+      expect(bloc.state.noAnswerNotice, 0);
       expect(bloc.state.endNotice, 0);
       expect(engine.log.where((l) => l.startsWith('join')), isEmpty);
     });
 
-    test('missed (30 s without an answer)', () async {
+    test('Case 4: call:missed triggers noAnswerNotice for agora-token fallback', () async {
       await startAndRing();
       transport.server('call:missed', {'callId': 'call1'});
       await _settle();
-      expect(bloc.state.status, RealCallStatus.idle);
-      expect(bloc.state.endMessage, 'The host did not answer');
+      expect(bloc.state.noAnswerNotice, 1);
+      expect(bloc.state.status, RealCallStatus.ringing);
+    });
+
+    test('Case 3: call:start ack uid is used when joining Agora', () async {
+      bloc.add(const RealCallRequested(_partner));
+      await _settle();
+      transport.acks.single({
+        'call': {'_id': 'call1'},
+        'channel': 'call1',
+        'token': 'agora-token',
+        'uid': 123456,
+      });
+      await _settle();
+      transport.server('call:accepted', {'callId': 'call1', 'channel': 'call1'});
+      await _settle();
+      expect(
+        engine.log.where((l) => l.startsWith('join')).single,
+        'join call1 agora-token 123456',
+      );
     });
 
     test(
@@ -448,25 +487,45 @@ void main() {
       },
     );
 
-    test('call:start error (busy, offline, no diamonds) is shown', () async {
+    test('Case 5: Partner is busy enters ringing wait and fires noAnswerNotice after timeout', () async {
+      await bloc.close();
+      bloc = RealCallBloc(
+        repository: RealCallRepository(socket: socket, tokenManager: tokens),
+        engine: engine,
+        permissions: permissions,
+        noAnswerTimeout: const Duration(milliseconds: 100),
+      );
       bloc.add(const RealCallRequested(_partner));
       await _settle();
       transport.acks.single({'error': 'Partner is busy'});
       await _settle();
+      expect(bloc.state.status, RealCallStatus.ringing);
+      expect(bloc.state.noAnswerNotice, 0);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await _settle();
+      expect(bloc.state.noAnswerNotice, 1);
+    });
+
+    test('other call:start error (e.g. generic error) is shown', () async {
+      bloc.add(const RealCallRequested(_partner));
+      await _settle();
+      transport.acks.single({'error': 'Unable to start call'});
+      await _settle();
       expect(bloc.state.status, RealCallStatus.idle);
-      expect(bloc.state.endMessage, 'Partner is busy');
+      expect(bloc.state.endMessage, 'Unable to start call');
       expect(engine.log.where((l) => l.startsWith('join')), isEmpty);
     });
 
     test(
-      'offline partner: the server refuses call:start, nothing starts',
+      'Case 1: offline partner closes calling screen and triggers offlineDialogNotice',
       () async {
         bloc.add(const RealCallRequested(_partner));
         await _settle();
         transport.acks.single({'error': 'Partner is offline'});
         await _settle();
         expect(bloc.state.status, RealCallStatus.idle);
-        expect(bloc.state.endMessage, 'Partner is offline');
+        expect(bloc.state.offlineDialogNotice, 1);
+        expect(bloc.state.endNotice, 0);
         expect(engine.log.where((l) => l.startsWith('join')), isEmpty);
         // The user can try again later (a new call:start is allowed).
         bloc.add(const RealCallRequested(_partner));

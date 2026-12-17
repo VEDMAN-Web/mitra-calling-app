@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +28,8 @@ import '../../chats/view/chats_screen.dart';
 import '../../discover/bloc/discover_bloc.dart';
 import '../../discover/bloc/discover_video_call_bloc.dart';
 import '../../discover/view/discover_screen.dart';
+import '../../discover/view/partner_busy_dialog.dart';
+import '../../discover/view/partner_offline_dialog.dart';
 import '../../message_notification/bloc/message_notification_bloc.dart';
 import '../../message_notification/view/message_notification_banner.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
@@ -40,6 +43,8 @@ import '../../profile/bloc/profile_bloc.dart';
 import '../../profile/view/profile_screen.dart';
 import '../../real_call/bloc/real_call_bloc.dart';
 import '../../real_call/view/real_call_screen.dart';
+import '../../recorded_call/recorded_call_scheduler.dart';
+import '../../recorded_call/view/incoming_recorded_call_screen.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../../wallet/view/wallet_screen.dart';
@@ -162,6 +167,158 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// dismiss below never closes a later one shown within the same 3 s.
   int _callEndedSnackbarToken = 0;
 
+  /// Automatic incoming recorded-video calls.
+  late final RecordedCallScheduler _recordedCalls = RecordedCallScheduler(
+    onDue: _ringRecordedCall,
+  );
+  final Random _random = Random();
+
+  /// The ringing screen of a recorded-video call; null when not ringing.
+  Route<void>? _incomingRoute;
+  ModalRoute<Object?>? _homeRoute;
+  bool _appActive = true;
+  bool _schedulerInitialized = false;
+  bool _awaitingDiscoverReentry = false;
+  bool _wasAwayFromDiscover = false;
+
+  bool get _onDiscoverScreen =>
+      context.read<HomeBloc>().state.tabIndex == 0 &&
+      (_homeRoute?.isCurrent ?? true);
+
+  /// Starts the automatic incoming call scheduler when the user first reaches
+  /// the loaded Discover screen. Once initialized, it runs independently of
+  /// tab/route navigation, pausing only when a call is active/ringing or the
+  /// app is backgrounded. After all 3 calls complete, it disposes until the
+  /// user navigates to Discover again.
+  void _syncRecordedCalls() {
+    if (!mounted || !context.read<StartupPopups>().recordedCalls) return;
+    final discover = context.read<DiscoverBloc>().state;
+    final discoverLoaded = discover.status == DiscoverStatus.success;
+    final hasEligible = discover.profiles.any(
+      (p) => !p.isReal && p.isOnline && p.id.isNotEmpty,
+    );
+    final onDiscover = _onDiscoverScreen;
+
+    if (_awaitingDiscoverReentry) {
+      if (!onDiscover) {
+        _wasAwayFromDiscover = true;
+        return;
+      }
+      if (_wasAwayFromDiscover &&
+          _appActive &&
+          discoverLoaded &&
+          hasEligible &&
+          _incomingRoute == null &&
+          _noCallGoingOn) {
+        _awaitingDiscoverReentry = false;
+        _wasAwayFromDiscover = false;
+        _recordedCalls.reset();
+        _recordedCalls.start();
+      }
+      return;
+    }
+
+    if (_schedulerInitialized &&
+        !_recordedCalls.hasPending &&
+        _incomingRoute == null &&
+        _noCallGoingOn) {
+      _recordedCalls.dispose();
+      _awaitingDiscoverReentry = true;
+      _wasAwayFromDiscover = !onDiscover;
+      return;
+    }
+
+    if (!_schedulerInitialized) {
+      if (!(_appActive &&
+          onDiscover &&
+          discoverLoaded &&
+          hasEligible &&
+          _incomingRoute == null &&
+          _noCallGoingOn)) {
+        return;
+      }
+      _schedulerInitialized = true;
+    }
+
+    final canRun =
+        _appActive &&
+        discoverLoaded &&
+        hasEligible &&
+        _incomingRoute == null &&
+        _noCallGoingOn;
+    canRun ? _recordedCalls.start() : _recordedCalls.cancel();
+  }
+
+  /// No other call may be ringing, being set up or on.
+  bool get _noCallGoingOn =>
+      !context.read<DiscoverVideoCallBloc>().state.isCallActive &&
+      !context.read<RealCallBloc>().state.isCallActive;
+
+  /// A call is due: a random partner of the Discover list who is online and
+  /// not real rings over whichever screen is currently active. Nobody
+  /// eligible, or another call active: skipped.
+  bool _ringRecordedCall() {
+    if (!mounted || !_appActive || _incomingRoute != null) return false;
+    if (!_noCallGoingOn) return false;
+    final discover = context.read<DiscoverBloc>().state;
+    if (discover.status != DiscoverStatus.success) return false;
+    final seen = <String>{};
+    final partners = [
+      for (final p in discover.profiles)
+        if (!p.isReal && p.isOnline && p.id.isNotEmpty && seen.add(p.id)) p,
+    ];
+    if (partners.isEmpty) return false;
+    final partner = partners[_random.nextInt(partners.length)];
+    _recordedCalls.cancel();
+    MessageNotificationBanner.hide();
+    late final Route<void> route;
+    route = PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 350),
+      pageBuilder: (_, _, _) => IncomingRecordedCallScreen(
+        profile: partner,
+        onAccept: () => _acceptRecordedCall(route, partner),
+        onDecline: () => _dismissRecordedCall(route),
+      ),
+      transitionsBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+    );
+    _incomingRoute = route;
+    // Also clears state and resumes pending calls when popped any other way.
+    Navigator.of(context, rootNavigator: true).push(route).whenComplete(() {
+      if (identical(_incomingRoute, route)) {
+        _incomingRoute = null;
+        _syncRecordedCalls();
+      }
+    });
+    return true;
+  }
+
+  /// Removes the ringing screen ([only] it, when given). False when it is
+  /// already gone.
+  bool _dismissRecordedCall([Route<void>? only, bool resume = true]) {
+    final route = _incomingRoute;
+    if (route == null || (only != null && !identical(route, only))) {
+      return false;
+    }
+    _incomingRoute = null;
+    if (route.isActive) route.navigator?.removeRoute(route);
+    if (resume) _syncRecordedCalls();
+    return true;
+  }
+
+  /// Accept: runs the existing Recorded Video Call flow for [partner].
+  void _acceptRecordedCall(Route<void> route, ProfileModel partner) {
+    if (!_noCallGoingOn) {
+      _dismissRecordedCall(route);
+      return;
+    }
+    if (!_dismissRecordedCall(route, false)) return;
+    _recordedCalls.cancel();
+    context.read<DiscoverVideoCallBloc>().add(
+      DiscoverRecordedCallAccepted(partner),
+    );
+  }
+
   /// A fallback video call whose stream never started.
   void _showConnectionError(BuildContext context) {
     ScaffoldMessenger.of(context)
@@ -179,9 +336,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// "Buy Diamonds & Continue"; either one, same as "Watch Ad", connects
   /// that partner's call. Anything else cancels.
   Future<void> _showDiscoverRanOutDialog(
-    BuildContext context,
-    bool hasEnoughDiamonds,
-  ) async {
+    BuildContext context, [
+    bool? hasEnoughDiamonds,
+  ]) async {
     final bloc = context.read<DiscoverVideoCallBloc>();
     if (_ranOutDialogOpen) {
       bloc.add(const DiscoverVideoCallDialogDismissed());
@@ -235,14 +392,17 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void _onRealCallChanged(BuildContext context, RealCallState state) {
     final navigator = Navigator.of(context, rootNavigator: true);
     final old = _realCallRoute;
+    // A real call takes over from a ringing recorded one.
+    if (state.profile != null) _dismissRecordedCall(null, false);
     if (state.profile == null) {
       if (old != null) {
         if (old.isActive) navigator.removeRoute(old);
         _realCallRoute = null;
       }
       context.read<DiscoverVideoCallBloc>().add(
-        const DiscoverRealCallFinished(),
+        DiscoverRealCallFinished(wasActive: state.lastCallWasActive),
       );
+      _syncRecordedCalls();
       return;
     }
     if (old != null && old.isActive) return;
@@ -261,6 +421,57 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     );
     _realCallRoute = route;
     navigator.push(route);
+    _syncRecordedCalls();
+  }
+
+  /// Shows a floating "call ended" SnackBar with Report/Block action and
+  /// refreshes the diamond balance.
+  void _showCallEndedSnackBar(
+    BuildContext context,
+    String message,
+    ProfileModel? partner,
+  ) {
+    if (message.isEmpty) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          // The Report/Block action shows for 3 s, then hides itself.
+          duration: const Duration(seconds: 3),
+          action: partner == null
+              ? null
+              : SnackBarAction(
+                  label: AppStrings.reportOrBlockAction,
+                  onPressed: () => showPartnerSafetySheet(
+                    context,
+                    partnerId: partner.id,
+                    partnerName: partner.name,
+                  ),
+                ),
+        ),
+      );
+    // Belt and suspenders: some platforms (e.g. a screen reader enabled) pause
+    // the SnackBar's own dismiss timer, which would otherwise leave it on
+    // screen indefinitely. Force it closed at 3 s, unless a later "call ended"
+    // SnackBar has replaced it.
+    final token = ++_callEndedSnackbarToken;
+    Future.delayed(const Duration(seconds: 3), () {
+      if (token == _callEndedSnackbarToken) {
+        messenger.hideCurrentSnackBar();
+      }
+    });
+  }
+
+  static String _endedMessage(String reason, int seconds) {
+    final m = '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    return switch (reason) {
+      'out_of_diamonds' => AppStrings.realCallOutOfDiamonds,
+      'connection_lost' => AppStrings.realCallConnectionLost,
+      _ => '${AppStrings.realCallEnded} · $m',
+    };
   }
 
   /// Shows / removes the video call screen with the state's `videoCall`.
@@ -271,21 +482,56 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     _videoCallRoute = null;
     
     final profile = state.videoCall;
-    if (profile == null) return;
+    if (profile == null) {
+      _syncRecordedCalls();
+      return;
+    }
+    _dismissRecordedCall(null, false);
     
     MessageNotificationBanner.hide();
     final bloc = context.read<DiscoverVideoCallBloc>();
+    final diamonds = context.read<DiamondBloc>();
     void send(DiscoverVideoCallEvent event) {
       if (!bloc.isClosed) bloc.add(event);
     }
 
+    var allVideosWatched = false;
     final route = PageRouteBuilder<void>(
       opaque: true,
       transitionDuration: const Duration(milliseconds: 350),
       reverseTransitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (_, _, _) => VideoCallScreen(
         profile: profile,
-        onEnd: () => send(const DiscoverVideoCallEnded()),
+        initialToken: state.videoCallToken,
+        maxCallDuration: state.isAutomaticRecordedCall
+            ? const Duration(seconds: 59)
+            : null,
+        onAllVideosWatched: () => allVideosWatched = true,
+        onNoUnwatchedVideos: () => send(
+          const DiscoverVideoCallPlaybackFailed(noUnwatchedVideos: true),
+        ),
+        onEnd: () {
+          send(DiscoverVideoCallEnded(allVideosWatched: allVideosWatched));
+          if (!diamonds.isClosed) {
+            diamonds.add(const DiamondBalanceRequested());
+          }
+        },
+        onServerEnded: (reason, seconds) {
+          send(DiscoverVideoCallEnded(allVideosWatched: allVideosWatched));
+          if (!diamonds.isClosed) {
+            diamonds.add(const DiamondBalanceRequested());
+          }
+          if (mounted) {
+            _showCallEndedSnackBar(
+              this.context,
+              _endedMessage(reason, seconds),
+              profile,
+            );
+          }
+        },
+        onDiamondBalanceUpdated: (balance) {
+          if (!diamonds.isClosed) diamonds.add(DiamondBalanceUpdated(balance));
+        },
         onPlaybackStarted: () => send(const DiscoverVideoCallPlaybackStarted()),
         onPlaybackFailed: () => send(const DiscoverVideoCallPlaybackFailed()),
       ),
@@ -294,6 +540,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     );
     _videoCallRoute = route;
     navigator.push(route);
+    _syncRecordedCalls();
   }
 
   @override
@@ -333,6 +580,15 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   late final ChatSocketService _chatSocket;
 
+  /// Runs again whenever another screen or dialog covers or uncovers Home.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    ModalRoute.isCurrentOf(context);
+    _homeRoute = ModalRoute.of(context);
+    _syncRecordedCalls();
+  }
+
   /// Background: message notifications go to the device's notification
   /// scheduler; foreground: back to the in-app banner.
   @override
@@ -341,9 +597,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
+        _appActive = false;
+        _dismissRecordedCall();
+        _syncRecordedCalls();
         MessageNotificationBanner.hide();
         bloc.add(const MessageNotificationsAppBackgrounded());
       case AppLifecycleState.resumed:
+        _appActive = true;
+        _syncRecordedCalls();
         bloc.add(const MessageNotificationsAppResumed());
         // The OS may have dropped the socket in the background.
         _chatSocket.connect();
@@ -400,13 +661,15 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   }
 
   /// Tells the message notifications whether a call is on; a call starting
-  /// also removes a message banner that is showing.
+  /// also removes a message banner that is showing, and updates the incoming
+  /// call scheduler so timers pause while active and resume after ending.
   void _onCallActivityChanged(BuildContext context) {
-    final active = context.read<DiscoverVideoCallBloc>().state.isCallActive;
+    final active = !_noCallGoingOn;
     if (active) MessageNotificationBanner.hide();
     context.read<MessageNotificationBloc>().add(
       MessageNotificationsCallChanged(active: active),
     );
+    _syncRecordedCalls();
   }
 
   /// A fake message arrived: show it unless a call is on or the app is in
@@ -420,6 +683,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     if (context.read<DiscoverVideoCallBloc>().state.isCallActive) return;
+    if (_incomingRoute != null) return;
     MessageNotificationBanner.show(
       context,
       partner: partner,
@@ -431,6 +695,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _homeActions.detach(this);
+    _recordedCalls.dispose();
+    _dismissRecordedCall(null, false);
     final route = _realCallRoute;
     if (route != null && route.isActive) {
       // Home is going away: do not leave a call screen behind.
@@ -502,6 +768,23 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             }
           },
         ),
+        // Automatic incoming calls only run while Discover tab is active and
+        // loaded with eligible partners.
+        BlocListener<HomeBloc, HomeState>(
+          listenWhen: (a, b) => a.tabIndex != b.tabIndex,
+          listener: (_, _) => _syncRecordedCalls(),
+        ),
+        BlocListener<DiscoverBloc, DiscoverState>(
+          listenWhen: (a, b) =>
+              a.status != b.status || a.profiles != b.profiles,
+          listener: (_, _) => _syncRecordedCalls(),
+        ),
+        // Real call activity pauses / resumes automatic incoming calls and
+        // message notifications.
+        BlocListener<RealCallBloc, RealCallState>(
+          listenWhen: (a, b) => a.isCallActive != b.isCallActive,
+          listener: (context, _) => _onCallActivityChanged(context),
+        ),
         // Message notifications pause while a call is on.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) => a.isCallActive != b.isCallActive,
@@ -572,48 +855,67 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             return changed;
           },
           listener: (context, state) {
-            final partner = _lastCallPartner;
-            final messenger = ScaffoldMessenger.of(context);
-            messenger
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(
-                  content: Text(state.endMessage ?? ''),
-                  behavior: SnackBarBehavior.floating,
-                  // The Report/Block action shows for 3 s, then hides itself.
-                  duration: const Duration(seconds: 3),
-                  action: partner == null
-                      ? null
-                      : SnackBarAction(
-                          label: AppStrings.reportOrBlockAction,
-                          onPressed: () => showPartnerSafetySheet(
-                            context,
-                            partnerId: partner.id,
-                            partnerName: partner.name,
-                          ),
-                        ),
-                ),
-              );
-            // Belt and suspenders: some platforms (e.g. a screen reader
-            // enabled) pause the SnackBar's own dismiss timer, which would
-            // otherwise leave it on screen indefinitely. Force it closed at
-            // 3 s, unless a later "call ended" SnackBar has replaced it.
-            final token = ++_callEndedSnackbarToken;
-            Future.delayed(const Duration(seconds: 3), () {
-              if (token == _callEndedSnackbarToken) {
-                messenger.hideCurrentSnackBar();
-              }
-            });
+            _showCallEndedSnackBar(
+              context,
+              state.endMessage ?? '',
+              _lastCallPartner,
+            );
             context.read<DiamondBloc>().add(const DiamondBalanceRequested());
           },
         ),
-        // Discover video icon after the free video: offer the ad (or, per
-        // `check-eligibility`, spend / buy diamonds).
+        // Case 1: Partner Offline (`ack.error == "Partner is offline"`).
+        BlocListener<RealCallBloc, RealCallState>(
+          listenWhen: (a, b) =>
+              b.offlineDialogNotice != 0 &&
+              b.offlineDialogNotice != a.offlineDialogNotice,
+          listener: (context, state) => showPartnerOfflineDialog(
+            context,
+            partnerName: state.lastDialogProfile?.name,
+            avatarUrl: state.lastDialogProfile?.selfieUrl,
+          ),
+        ),
+        // Case 2: Partner Online & Cuts Call within 10s (`call:declined`).
+        BlocListener<RealCallBloc, RealCallState>(
+          listenWhen: (a, b) =>
+              b.busyDialogNotice != 0 &&
+              b.busyDialogNotice != a.busyDialogNotice,
+          listener: (context, state) => showPartnerBusyDialog(
+            context,
+            partnerName: state.lastDialogProfile?.name,
+            avatarUrl: state.lastDialogProfile?.selfieUrl,
+            noDiamondsDeducted: true,
+          ),
+        ),
+        // Case 5 (404 "No unwatched videos remaining"): show Partner is Busy.
+        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
+          listenWhen: (a, b) =>
+              b.busyNotice != 0 && b.busyNotice != a.busyNotice,
+          listener: (context, state) => showPartnerBusyDialog(
+            context,
+            partnerName: state.busyPrompt?.name,
+            avatarUrl: state.busyPrompt?.selfieUrl,
+            isNoVideos: true,
+          ),
+        ),
+        // All videos watched (`allVideosWatched == true`) or 404 no unwatched
+        // videos: move partner profile to Archive and refresh Discover list.
+        BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
+          listenWhen: (a, b) =>
+              b.archiveNotice != 0 && b.archiveNotice != a.archiveNotice,
+          listener: (context, state) {
+            final profile = state.archiveProfile;
+            if (profile == null) return;
+            context.read<DiscoverBloc>()
+              ..add(DiscoverPartnerArchived(profile))
+              ..add(const DiscoverRefreshed(keepLoaded: true));
+          },
+        ),
+        // Step 1 (`check-eligibility` returned `hasEnoughDiamonds: false`):
+        // show the Diamonds Ran Out / Buy Diamonds dialog.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) =>
               b.accessNotice != 0 && b.accessNotice != a.accessNotice,
-          listener: (context, state) =>
-              _showDiscoverRanOutDialog(context, state.hasEnoughDiamonds),
+          listener: (context, _) => _showDiscoverRanOutDialog(context),
         ),
         // A fallback video call could not connect.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(

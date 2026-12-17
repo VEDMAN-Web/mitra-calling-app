@@ -95,6 +95,7 @@ Future<void> _launch(WidgetTester tester, SharedPreferences prefs) async {
       startupPopups: const StartupPopups(
         showPurchaseDialog: false,
         profileVideo: false,
+        recordedCalls: false,
       ),
     ),
   );

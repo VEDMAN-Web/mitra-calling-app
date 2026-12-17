@@ -4,9 +4,8 @@ class CallEligibilityResponse {
   const CallEligibilityResponse({required this.hasEnoughDiamonds});
 
   factory CallEligibilityResponse.fromJson(Map<String, dynamic> json) {
-    return CallEligibilityResponse(
-      hasEnoughDiamonds: json['hasEnoughDiamonds'] == true,
-    );
+    final value = json['hasEnoughDiamonds'] ?? json['eligible'];
+    return CallEligibilityResponse(hasEnoughDiamonds: value == true);
   }
 
   final bool hasEnoughDiamonds;

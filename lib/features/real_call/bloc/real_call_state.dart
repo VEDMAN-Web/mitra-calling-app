@@ -17,6 +17,10 @@ class RealCallState extends Equatable {
     this.endNotice = 0,
     this.endMessage,
     this.noAnswerNotice = 0,
+    this.offlineDialogNotice = 0,
+    this.busyDialogNotice = 0,
+    this.lastDialogProfile,
+    this.lastCallWasActive = false,
     this.diamondBalance,
   });
 
@@ -43,9 +47,21 @@ class RealCallState extends Equatable {
   final int endNotice;
   final String? endMessage;
 
-  /// New each time a real call goes unanswered for 10 s: the connecting
-  /// screen stays up while the video API is asked for a fallback video.
+  /// New each time a call goes unanswered (`call:missed`, or Case 5 busy wait):
+  /// the connecting screen stays up while `POST /api/calls/agora-token` is fetched.
   final int noAnswerNotice;
+
+  /// New each time Case 1 ("Partner is offline") occurs.
+  final int offlineDialogNotice;
+
+  /// New each time Case 2 (`call:declined` -> "Partner is Busy") occurs.
+  final int busyDialogNotice;
+
+  /// Partner associated with [offlineDialogNotice] or [busyDialogNotice].
+  final ProfileModel? lastDialogProfile;
+
+  /// Whether the just-finished call reached [RealCallStatus.active].
+  final bool lastCallWasActive;
 
   /// The balance from the latest `call:diamonds_deducted` this call (null
   /// until the first minute is billed). Reset to null once the call ends.
@@ -73,6 +89,10 @@ class RealCallState extends Equatable {
     endNotice: endNotice,
     endMessage: endMessage,
     noAnswerNotice: noAnswerNotice ?? this.noAnswerNotice,
+    offlineDialogNotice: offlineDialogNotice,
+    busyDialogNotice: busyDialogNotice,
+    lastDialogProfile: lastDialogProfile,
+    lastCallWasActive: lastCallWasActive,
     diamondBalance: diamondBalance ?? this.diamondBalance,
   );
 
@@ -87,6 +107,10 @@ class RealCallState extends Equatable {
     endNotice,
     endMessage,
     noAnswerNotice,
+    offlineDialogNotice,
+    busyDialogNotice,
+    lastDialogProfile,
+    lastCallWasActive,
     diamondBalance,
   ];
 }

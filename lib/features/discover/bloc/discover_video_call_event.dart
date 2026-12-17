@@ -30,9 +30,26 @@ class DiscoverVideoCallDialogDismissed extends DiscoverVideoCallEvent {
   const DiscoverVideoCallDialogDismissed();
 }
 
+/// An automatic incoming recorded-video call was accepted by the user:
+/// executes the existing Recorded Video Call screen (`VideoCallScreen`)
+/// directly without the Discover Call Button socket handshake.
+class DiscoverRecordedCallAccepted extends DiscoverVideoCallEvent {
+  const DiscoverRecordedCallAccepted(this.profile);
+
+  final ProfileModel profile;
+
+  @override
+  List<Object?> get props => [profile];
+}
+
 /// The video call screen closes: End was pressed or the video finished.
 class DiscoverVideoCallEnded extends DiscoverVideoCallEvent {
-  const DiscoverVideoCallEnded();
+  const DiscoverVideoCallEnded({this.allVideosWatched = false});
+
+  final bool allVideosWatched;
+
+  @override
+  List<Object?> get props => [allVideosWatched];
 }
 
 /// The partner's video actually started playing (sends "watched" once).
@@ -42,7 +59,12 @@ class DiscoverVideoCallPlaybackStarted extends DiscoverVideoCallEvent {
 
 /// The player could not open the partner's video.
 class DiscoverVideoCallPlaybackFailed extends DiscoverVideoCallEvent {
-  const DiscoverVideoCallPlaybackFailed();
+  const DiscoverVideoCallPlaybackFailed({this.noUnwatchedVideos = false});
+
+  final bool noUnwatchedVideos;
+
+  @override
+  List<Object?> get props => [noUnwatchedVideos];
 }
 
 /// The call screen's timer shows [seconds]. No longer reachable, for the
@@ -57,9 +79,14 @@ class DiscoverVideoCallDurationShown extends DiscoverVideoCallEvent {
 }
 
 /// The real (Agora) call ended (or never started): Discover calls may start
-/// again.
+/// again. [wasActive] is true only when the call actually connected.
 class DiscoverRealCallFinished extends DiscoverVideoCallEvent {
-  const DiscoverRealCallFinished();
+  const DiscoverRealCallFinished({this.wasActive = true});
+
+  final bool wasActive;
+
+  @override
+  List<Object?> get props => [wasActive];
 }
 
 /// [profile]'s real (Agora) call went unanswered for 10 s: the fallback

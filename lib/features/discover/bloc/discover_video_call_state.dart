@@ -3,6 +3,8 @@ part of 'discover_video_call_bloc.dart';
 class DiscoverVideoCallState extends Equatable {
   const DiscoverVideoCallState({
     this.videoCall,
+    this.videoCallToken,
+    this.isAutomaticRecordedCall = false,
     this.pendingProfile,
     this.checkingProfile,
     this.videoDuration = const Duration(seconds: 30),
@@ -15,20 +17,32 @@ class DiscoverVideoCallState extends Equatable {
     this.continueNotice = 0,
     this.cancelRealCallNotice = 0,
     this.hasEnoughDiamonds = false,
+    this.busyPrompt,
+    this.busyNotice = 0,
+    this.archiveProfile,
+    this.archiveNotice = 0,
   });
 
   /// No longer set: real calls are billed server-side, with no free-call
   /// perk client-side; kept only so callers that still read it compile.
   final bool isFreeCall;
 
-  /// The partner of a real (Agora) call: the tapped profile's `isReal` was
-  /// true. The call itself runs in the real-call bloc; this keeps every
-  /// other call (and the call icons) off meanwhile. Null when none.
+  /// The partner of a real (Agora) call: the call runs in [RealCallBloc]
+  /// (which emits `call:start` and handles Cases 1–5). Null when none.
   final ProfileModel? realCall;
 
   /// The partner whose fallback video call (the publisher's stream) is on
   /// screen; null when none.
   final ProfileModel? videoCall;
+
+  /// Token returned by `POST /api/calls/agora-token` for [videoCall],
+  /// carrying `{callId, channel, token, uid, publisherUid, allVideosWatched,
+  /// intervalSeconds}`.
+  final CallToken? videoCallToken;
+
+  /// True only when [videoCall] was started by accepting an automatic incoming
+  /// recorded-video call (applies the strict 59-second duration limit).
+  final bool isAutomaticRecordedCall;
 
   /// No longer set (the free-call / diamonds dialog before a video call no
   /// longer exists); kept only so callers that still read it compile.
@@ -42,8 +56,8 @@ class DiscoverVideoCallState extends Equatable {
   /// set); kept only so callers that still read it compile.
   final Duration videoDuration;
 
-  /// No longer incremented: the free-call / diamonds dialog this opened
-  /// (the "Diamonds Ran Out" dialog before a video call) no longer exists.
+  /// Incremented when `check-eligibility` returns `hasEnoughDiamonds: false`:
+  /// opens the diamonds / buy-diamonds dialog before starting a call.
   final int accessNotice;
 
   /// The partner waiting for the Continue Call dialog's answer, after a
@@ -58,20 +72,35 @@ class DiscoverVideoCallState extends Equatable {
   /// [continueNotice] opens its dialog.
   final bool hasEnoughDiamonds;
 
-  /// New each time a fallback video call could not connect.
+  /// New each time `check-eligibility` or a fallback video call could not
+  /// connect.
   final int connectionErrorNotice;
 
   /// New each time a real (Agora) call that went unanswered must be ended
-  /// quietly (the fallback video call takes its place: no "call ended" message,
-  /// no Continue Call dialog for it).
+  /// quietly (the fallback video call or Busy dialog takes its place).
   final int cancelRealCallNotice;
 
   /// No longer incremented (there is no more Discover video call to log);
   /// kept only so callers that still read it compile.
   final int callLogNotice;
 
-  /// A Discover call is being checked, waiting in the "Diamonds Ran Out"
-  /// dialog, or on screen: no other call may start meanwhile.
+  /// Partner for whom `POST /api/calls/agora-token` returned 404
+  /// `"No unwatched videos remaining"`.
+  final ProfileModel? busyPrompt;
+
+  /// Incremented when [busyPrompt] should show the "Partner is Busy" dialog.
+  final int busyNotice;
+
+  /// Partner profile to move to Archive (after `allVideosWatched == true`
+  /// call ends, or on 404 `"No unwatched videos remaining"`).
+  final ProfileModel? archiveProfile;
+
+  /// Incremented when [archiveProfile] should be archived & Discover
+  /// refreshed.
+  final int archiveNotice;
+
+  /// A Discover call is being checked, waiting in a prompt, or on screen:
+  /// no other call may start meanwhile.
   bool get isCallActive =>
       videoCall != null ||
       pendingProfile != null ||
@@ -82,6 +111,8 @@ class DiscoverVideoCallState extends Equatable {
   DiscoverVideoCallState _copy({
     ProfileModel? videoCall,
     bool clearVideoCall = false,
+    CallToken? videoCallToken,
+    bool? isAutomaticRecordedCall,
     ProfileModel? pendingProfile,
     bool clearPending = false,
     ProfileModel? checkingProfile,
@@ -98,8 +129,18 @@ class DiscoverVideoCallState extends Equatable {
     int? continueNotice,
     int? cancelRealCallNotice,
     bool? hasEnoughDiamonds,
+    ProfileModel? busyPrompt,
+    int? busyNotice,
+    ProfileModel? archiveProfile,
+    int? archiveNotice,
   }) => DiscoverVideoCallState(
     videoCall: clearVideoCall ? null : videoCall ?? this.videoCall,
+    videoCallToken: clearVideoCall
+        ? null
+        : videoCallToken ?? this.videoCallToken,
+    isAutomaticRecordedCall: clearVideoCall
+        ? false
+        : isAutomaticRecordedCall ?? this.isAutomaticRecordedCall,
     pendingProfile: clearPending ? null : pendingProfile ?? this.pendingProfile,
     checkingProfile: clearChecking
         ? null
@@ -116,11 +157,17 @@ class DiscoverVideoCallState extends Equatable {
     continueNotice: continueNotice ?? this.continueNotice,
     cancelRealCallNotice: cancelRealCallNotice ?? this.cancelRealCallNotice,
     hasEnoughDiamonds: hasEnoughDiamonds ?? this.hasEnoughDiamonds,
+    busyPrompt: busyPrompt ?? this.busyPrompt,
+    busyNotice: busyNotice ?? this.busyNotice,
+    archiveProfile: archiveProfile ?? this.archiveProfile,
+    archiveNotice: archiveNotice ?? this.archiveNotice,
   );
 
   @override
   List<Object?> get props => [
     videoCall,
+    videoCallToken,
+    isAutomaticRecordedCall,
     pendingProfile,
     checkingProfile,
     videoDuration,
@@ -133,5 +180,9 @@ class DiscoverVideoCallState extends Equatable {
     continueNotice,
     cancelRealCallNotice,
     hasEnoughDiamonds,
+    busyPrompt,
+    busyNotice,
+    archiveProfile,
+    archiveNotice,
   ];
 }

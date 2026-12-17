@@ -201,7 +201,11 @@ class _CallBadge extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (!profile.isOnline) {
-          showPartnerOfflineDialog(context);
+          showPartnerOfflineDialog(
+            context,
+            partnerName: profile.name,
+            avatarUrl: profile.selfieUrl,
+          );
           return;
         }
         context.read<DiscoverVideoCallBloc>().add(
