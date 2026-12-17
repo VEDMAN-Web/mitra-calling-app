@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../core/network/chat_log.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
@@ -15,13 +14,11 @@ import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer.dart';
 import '../../../core/widgets/soft_button.dart';
 import '../../../core/widgets/status_indicator.dart';
-import '../../../core/router/app_router.dart';
-import '../../../data/models/chat_preview.dart';
 import '../../../data/models/profile_media.dart';
 import '../../../data/models/profile_model.dart';
-import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
+import '../../chat_details/open_partner_chat.dart';
 import '../../discover/view/favorite_toast.dart';
 import '../../discover/view/partner_offline_dialog.dart';
 import '../../home/home_actions.dart';
@@ -731,12 +728,6 @@ class _BottomActionsState extends State<_BottomActions> {
 
   ProfileModel get profile => widget.profile;
 
-  void _snack(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
-  }
-
   /// Exactly what the Discover video icon does (free call, "Diamonds Ran
   /// Out", Host is Busy, call screen, call log...).
   void _call() {
@@ -757,34 +748,12 @@ class _BottomActionsState extends State<_BottomActions> {
     if (_openingChat || profile.id.isEmpty) return;
     _openingChat = true;
     try {
-      final navigator = Navigator.of(context);
-      ChatPreview? found;
-      for (final chat in context.read<HomeActions>().loadedChats) {
-        if (chat.partnerId == profile.id) {
-          found = chat;
-          break;
-        }
-      }
-      try {
-        found ??= await context.read<ChatRepository>().findChatWithPartner(
-          profile.id,
-        );
-      } catch (e, stack) {
-        ChatLog.failure('opening the chat with ${profile.id} failed', e, stack);
-        if (mounted) _snack(AppStrings.chatOpenFailed);
-        return;
-      }
-      if (!mounted) return;
-      final chat = ChatPreview(
-        id: found?.id ?? '',
+      await openPartnerChat(
+        context,
         partnerId: profile.id,
-        name: profile.name.trim().isNotEmpty ? profile.name : found?.name ?? '',
-        avatar: profile.imageUrl ?? found?.avatar ?? '',
-        message: found?.message ?? '',
-        time: found?.time ?? '',
-        unread: found?.unread ?? 0,
+        name: profile.name,
+        avatar: profile.imageUrl ?? '',
       );
-      await navigator.pushNamed(AppRoutes.chatDetails, arguments: chat);
     } finally {
       _openingChat = false;
     }

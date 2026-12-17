@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -37,10 +38,13 @@ abstract class BackgroundMessageScheduler {
 ///
 /// Every failure is ignored: notifications must never break the app.
 class MessageNotificationService implements BackgroundMessageScheduler {
-  MessageNotificationService({FlutterLocalNotificationsPlugin? plugin})
-    : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+  MessageNotificationService({
+    FlutterLocalNotificationsPlugin? plugin,
+    this.onTap,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final void Function(ProfileModel partner)? onTap;
 
   /// Notification ids used for the fake messages (never shared).
   static const int firstId = 47000;
@@ -71,6 +75,7 @@ class MessageNotificationService implements BackgroundMessageScheduler {
             requestBadgePermission: false,
           ),
         ),
+        onDidReceiveNotificationResponse: _onNotificationResponse,
       );
       return ok ?? false;
     } catch (e) {
@@ -206,6 +211,12 @@ class MessageNotificationService implements BackgroundMessageScheduler {
               : null,
         ),
       ),
+      payload: jsonEncode({
+        'id': m.partner.id,
+        'name': m.partner.name,
+        'avatarUrl': m.partner.avatarUrl,
+        'selfieImageUrl': m.partner.selfieImageUrl,
+      }),
     );
     try {
       await send(withPhoto: true);
@@ -248,5 +259,17 @@ class MessageNotificationService implements BackgroundMessageScheduler {
     } catch (_) {
       return null;
     }
+  }
+
+  void _onNotificationResponse(NotificationResponse response) {
+    final handler = onTap;
+    final raw = response.payload;
+    if (handler == null || raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final partner = ProfileModel.fromJson(Map<String, dynamic>.from(decoded));
+      if (partner.id.isNotEmpty) handler(partner);
+    } catch (_) {}
   }
 }

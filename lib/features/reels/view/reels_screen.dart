@@ -7,12 +7,17 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
-import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/shimmer.dart';
+import '../../../data/models/profile_model.dart';
 import '../../../data/models/reel_model.dart';
+import '../../chat_details/open_partner_chat.dart';
+import '../../discover/bloc/discover_bloc.dart';
+import '../../discover/bloc/discover_video_call_bloc.dart';
 import '../../discover/view/favorite_toast.dart';
+import '../../discover/view/partner_offline_dialog.dart';
 import '../../home/bloc/home_bloc.dart';
+import '../../home/home_actions.dart';
 import '../bloc/reels_bloc.dart';
 
 /// Reels tab index inside Home (second tab).
@@ -33,6 +38,7 @@ class ReelsScreen extends StatefulWidget {
 class _ReelsScreenState extends State<ReelsScreen> {
   PageController _pager = PageController();
   int _current = 0;
+  bool _openingChat = false;
 
   @override
   void dispose() {
@@ -58,33 +64,69 @@ class _ReelsScreenState extends State<ReelsScreen> {
     }
   }
 
-  // TODO(api): hook these into the real chat / call flows.
-  void _openChat(ReelModel reel) {
+  Future<void> _openChat(ReelModel reel) async {
     AnalyticsService.instance.buttonTap('reel_chat');
-    AppToast.show(
-      context,
-      message: 'Chat with ${reel.name} coming soon',
-      icon: Icons.chat_bubble_rounded,
-    );
+    if (_openingChat || reel.partnerId.isEmpty) return;
+    _openingChat = true;
+    try {
+      await openPartnerChat(
+        context,
+        partnerId: reel.partnerId,
+        name: reel.name,
+        avatar: reel.avatarFullUrl ?? '',
+      );
+    } finally {
+      _openingChat = false;
+    }
   }
 
   void _startVideoCall(ReelModel reel) {
     AnalyticsService.instance.logEvent(AnalyticsEvents.callRequested, {
       'source': 'reels',
     });
-    AppToast.show(
-      context,
-      message: 'Video call with ${reel.name} coming soon',
-      icon: Icons.videocam_rounded,
-    );
+    if (reel.partnerId.isEmpty) return;
+    ProfileModel? match;
+    try {
+      for (final p in context.read<DiscoverBloc>().state.profiles) {
+        if (p.id == reel.partnerId) {
+          match = p;
+          break;
+        }
+      }
+    } catch (_) {}
+    if (match != null && !match.isOnline) {
+      showPartnerOfflineDialog(
+        context,
+        partnerName: match.name,
+        avatarUrl: match.selfieUrl,
+      );
+      return;
+    }
+    final partner =
+        match ??
+        ProfileModel(
+          id: reel.partnerId,
+          name: reel.name,
+          age: reel.age,
+          avatarUrl: reel.avatarUrl,
+          isOnline: true,
+        );
+    if (!context.read<HomeActions>().startCall(partner)) {
+      context.read<DiscoverVideoCallBloc>().add(
+        DiscoverVideoCallRequested(partner),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Only play while this tab is the visible one.
-    final tabActive = context.select<HomeBloc, bool>(
-      (b) => b.state.tabIndex == _reelsTabIndex,
-    );
+    // Only play while this tab is visible and nothing is pushed above Home.
+    final routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    final tabActive =
+        context.select<HomeBloc, bool>(
+          (b) => b.state.tabIndex == _reelsTabIndex,
+        ) &&
+        routeCurrent;
     return MultiBlocListener(
       listeners: [
         BlocListener<ReelsBloc, ReelsState>(

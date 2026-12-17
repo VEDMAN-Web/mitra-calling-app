@@ -176,6 +176,9 @@ class _FakeApiService extends Fake implements ApiService {
   /// Every `POST /api/calls/agora-token` body sent during tests.
   final List<Object?> tokenBodies = [];
 
+  /// POST /api/calls/check-eligibility answer.
+  bool hasEnoughDiamonds = true;
+
   /// `video.url` of the videos / fallback APIs (null: no video left), and
   /// every video, fallback and watched request.
   String? callVideo;
@@ -190,9 +193,9 @@ class _FakeApiService extends Fake implements ApiService {
     CancelToken? cancelToken,
   }) async {
     if (path == '/api/calls/check-eligibility') {
-      return const ApiResponse(
+      return ApiResponse(
         statusCode: 200,
-        data: {'hasEnoughDiamonds': true},
+        data: {'hasEnoughDiamonds': hasEnoughDiamonds},
       );
     }
     if (path == '/api/calls/agora-token') {
@@ -710,10 +713,11 @@ void main() {
     Future<_Harness> openHome(
       WidgetTester tester, {
       Map<String, dynamic> extra = const {'isOnline': true},
+      _FakeApiService? api,
     }) async {
       final h = await _openLogin(
         tester,
-        api: _FakeApiService()..profileExtra = extra,
+        api: (api ?? _FakeApiService())..profileExtra = extra,
         callEngine: _FakeCallEngine(),
         recordedCalls: true,
       );
@@ -962,6 +966,47 @@ void main() {
       expect(ringing, findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+      'zero or insufficient diamonds on Accept opens Buy Diamonds dialog and blocks call',
+      (tester) async {
+        // Case 1: Zero diamonds.
+        final apiZero = _FakeApiService()
+          ..profileExtra = const {'isOnline': true}
+          ..diamondBalance = 0;
+        await openHome(tester, api: apiZero);
+        await seconds(tester, 8);
+        expect(ringing, findsOneWidget);
+
+        await tester.tap(ringing);
+        await seconds(tester, 1);
+        expect(videoScreen, findsNothing);
+        expect(apiZero.tokenBodies, isEmpty);
+        expect(find.byKey(const ValueKey('call-limit-dialog')), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('call-limit-close')));
+        await seconds(tester, 1);
+        expect(videoScreen, findsNothing);
+        expect(apiZero.tokenBodies, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+
+        // Case 2: Non-zero but insufficient diamonds.
+        final apiLow = _FakeApiService()
+          ..profileExtra = const {'isOnline': true}
+          ..diamondBalance = 5
+          ..hasEnoughDiamonds = false;
+        await openHome(tester, api: apiLow);
+        await seconds(tester, 8);
+        expect(ringing, findsOneWidget);
+
+        await tester.tap(ringing);
+        await seconds(tester, 1);
+        expect(videoScreen, findsNothing);
+        expect(apiLow.tokenBodies, isEmpty);
+        expect(find.byKey(const ValueKey('call-limit-dialog')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 
   group('Startup popups on Home', () {

@@ -17,10 +17,11 @@ import '../../wallet/bloc/diamond_bloc.dart';
 
 /// "Buy Diamonds" dialog (the Diamond Purchase Dialog). Packs come from
 /// `GET /api/diamonds/packages`; Continue buys the selected pack by its
-/// `packageId`. Shown when Home opens and after a call, when the Discover
-/// video icon's dialogs offer to buy diamonds.
-Future<void> showDiamondPurchaseDialog(BuildContext context) {
-  return showDialog<void>(
+/// `packageId`. Shown when Home opens, on insufficient-diamond calls, and
+/// after a call. Returns the updated diamond balance when a purchase succeeds,
+/// or null if closed without buying.
+Future<int?> showDiamondPurchaseDialog(BuildContext context) {
+  return showDialog<int>(
     context: context,
     builder: (_) => BlocProvider(
       create: (ctx) => DiamondBloc(
@@ -62,8 +63,8 @@ class _CallLimitDialog extends StatelessWidget {
       listener: (context, state) {
         final notice = state.notice!;
         _showNotice(context, notice);
-        // A successful purchase closes the dialog.
-        if (!notice.isError) Navigator.of(context).maybePop();
+        // A successful purchase closes the dialog with the updated balance.
+        if (!notice.isError) Navigator.of(context).maybePop(state.balance);
       },
       child: Dialog(
         key: const ValueKey('call-limit-dialog'),

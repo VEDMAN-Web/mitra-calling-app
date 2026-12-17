@@ -22,6 +22,7 @@ class MessageNotificationBanner {
     BuildContext context, {
     required ProfileModel partner,
     required String message,
+    VoidCallback? onTap,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
@@ -32,6 +33,7 @@ class MessageNotificationBanner {
         partner: partner,
         message: message,
         topOffset: MediaQuery.paddingOf(context).top + AppDimensions.sm,
+        onTap: onTap,
         onFinished: () {
           if (_current == entry) hide();
         },
@@ -59,12 +61,14 @@ class _BannerView extends StatefulWidget {
     required this.partner,
     required this.message,
     required this.topOffset,
+    this.onTap,
     required this.onFinished,
   });
 
   final ProfileModel partner;
   final String message;
   final double topOffset;
+  final VoidCallback? onTap;
   final VoidCallback onFinished;
 
   @override
@@ -132,7 +136,10 @@ class _BannerViewState extends State<_BannerView>
           );
         },
         child: GestureDetector(
-          onTap: widget.onFinished,
+          onTap: () {
+            widget.onFinished();
+            widget.onTap?.call();
+          },
           child: _BannerCard(partner: widget.partner, message: widget.message),
         ),
       ),

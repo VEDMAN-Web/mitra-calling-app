@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app.dart';
 import '../../../core/analytics/analytics_service.dart';
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
@@ -23,6 +24,7 @@ import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/profile_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
+import '../../chat_details/open_partner_chat.dart';
 import '../../chats/bloc/chats_bloc.dart';
 import '../../chats/view/chats_screen.dart';
 import '../../discover/bloc/discover_bloc.dart';
@@ -127,7 +129,21 @@ class HomeScreen extends StatelessWidget {
               isCallActive: () => discoverCalls.state.isCallActive,
               // System notifications in the background (phones only).
               background: !kIsWeb && (Platform.isAndroid || Platform.isIOS)
-                  ? MessageNotificationService()
+                  ? MessageNotificationService(
+                      onTap: (partner) {
+                        final navContext = appNavigatorKey.currentContext;
+                        if (navContext == null || !navContext.mounted) return;
+                        unawaited(
+                          openPartnerChat(
+                            navContext,
+                            partnerId: partner.id,
+                            name: partner.name,
+                            avatar: partner.imageUrl ?? '',
+                            rootNavigator: true,
+                          ),
+                        );
+                      },
+                    )
                   : null,
               // Each message shown: POST /api/chats/message.
               chats: ctx.read<ChatRepository>(),
@@ -158,6 +174,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   /// The video call (recorded video) screen.
   Route<void>? _videoCallRoute;
+  bool _openingNotificationChat = false;
 
   /// Who the last real call was with, read by the "Call ended" SnackBar's
   /// Report/Block action; set from the state just before it ends.
@@ -180,6 +197,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   bool _schedulerInitialized = false;
   bool _awaitingDiscoverReentry = false;
   bool _wasAwayFromDiscover = false;
+  bool _checkingIncomingRecordedCall = false;
 
   bool get _onDiscoverScreen =>
       context.read<HomeBloc>().state.tabIndex == 0 &&
@@ -209,6 +227,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           discoverLoaded &&
           hasEligible &&
           _incomingRoute == null &&
+          !_checkingIncomingRecordedCall &&
           _noCallGoingOn) {
         _awaitingDiscoverReentry = false;
         _wasAwayFromDiscover = false;
@@ -221,6 +240,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     if (_schedulerInitialized &&
         !_recordedCalls.hasPending &&
         _incomingRoute == null &&
+        !_checkingIncomingRecordedCall &&
         _noCallGoingOn) {
       _recordedCalls.dispose();
       _awaitingDiscoverReentry = true;
@@ -234,6 +254,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           discoverLoaded &&
           hasEligible &&
           _incomingRoute == null &&
+          !_checkingIncomingRecordedCall &&
           _noCallGoingOn)) {
         return;
       }
@@ -245,6 +266,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         discoverLoaded &&
         hasEligible &&
         _incomingRoute == null &&
+        !_checkingIncomingRecordedCall &&
         _noCallGoingOn;
     canRun ? _recordedCalls.start() : _recordedCalls.cancel();
   }
@@ -258,7 +280,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// not real rings over whichever screen is currently active. Nobody
   /// eligible, or another call active: skipped.
   bool _ringRecordedCall() {
-    if (!mounted || !_appActive || _incomingRoute != null) return false;
+    if (!mounted ||
+        !_appActive ||
+        _incomingRoute != null ||
+        _checkingIncomingRecordedCall) {
+      return false;
+    }
     if (!_noCallGoingOn) return false;
     final discover = context.read<DiscoverBloc>().state;
     if (discover.status != DiscoverStatus.success) return false;
@@ -306,17 +333,98 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     return true;
   }
 
-  /// Accept: runs the existing Recorded Video Call flow for [partner].
-  void _acceptRecordedCall(Route<void> route, ProfileModel partner) {
-    if (!_noCallGoingOn) {
+  /// Accept: checks diamond balance/eligibility first; proceeds with the
+  /// existing Recorded Video Call flow when sufficient, or opens the existing
+  /// Purchase Diamonds dialog and resumes the call once sufficient diamonds
+  /// are purchased.
+  Future<void> _acceptRecordedCall(
+    Route<void> route,
+    ProfileModel partner,
+  ) async {
+    if (!_noCallGoingOn || _checkingIncomingRecordedCall) {
       _dismissRecordedCall(route);
       return;
     }
     if (!_dismissRecordedCall(route, false)) return;
     _recordedCalls.cancel();
-    context.read<DiscoverVideoCallBloc>().add(
-      DiscoverRecordedCallAccepted(partner),
-    );
+    _checkingIncomingRecordedCall = true;
+    final discoverCalls = context.read<DiscoverVideoCallBloc>();
+    final diamonds = context.read<DiamondBloc>();
+    try {
+      int? knownBalance;
+      while (true) {
+        if (!mounted || !_noCallGoingOn) return;
+        bool eligible;
+        try {
+          eligible = await _hasEnoughDiamondsForIncomingCall(
+            partner,
+            knownBalance: knownBalance,
+          );
+        } catch (_) {
+          if (mounted) _showConnectionError(context);
+          return;
+        }
+        if (!mounted || !_noCallGoingOn) return;
+        if (eligible) {
+          if (!discoverCalls.isClosed) {
+            discoverCalls.add(DiscoverRecordedCallAccepted(partner));
+          }
+          return;
+        }
+        final purchasedBalance = await showDiamondPurchaseDialog(context);
+        if (!mounted || purchasedBalance == null) return;
+        knownBalance = purchasedBalance;
+        if (!diamonds.isClosed) {
+          diamonds.add(DiamondBalanceUpdated(purchasedBalance));
+          diamonds.add(const DiamondBalanceRequested(silent: true));
+        }
+      }
+    } finally {
+      _checkingIncomingRecordedCall = false;
+      _syncRecordedCalls();
+    }
+  }
+
+  /// Latest diamond balance from [DiamondBloc] (waiting if still loading, or
+  /// querying `GET /api/diamonds/balance` if not loaded yet).
+  Future<int> _currentDiamondBalance() async {
+    final diamonds = context.read<DiamondBloc>();
+    final repo = context.read<DiamondRepository>();
+    var state = diamonds.state;
+    if (state.balanceStatus == DiamondBalanceStatus.loading) {
+      state = await diamonds.stream.firstWhere(
+        (s) => s.balanceStatus != DiamondBalanceStatus.loading,
+      );
+    }
+    if (state.balanceStatus == DiamondBalanceStatus.success) {
+      return state.balance;
+    }
+    try {
+      final fresh = await repo.getBalance();
+      if (!diamonds.isClosed) {
+        diamonds.add(DiamondBalanceUpdated(fresh.diamondBalance));
+      }
+      return fresh.diamondBalance;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Checks both local diamond balance and server call eligibility before
+  /// accepting an incoming call.
+  Future<bool> _hasEnoughDiamondsForIncomingCall(
+    ProfileModel partner, {
+    int? knownBalance,
+  }) async {
+    final balance = knownBalance ?? await _currentDiamondBalance();
+    if (!mounted) return false;
+    if (balance <= 0) return false;
+    final required = partner.callDiamonds;
+    if (required != null && balance < required) return false;
+    final result = await context
+        .read<DiscoverRepository>()
+        .checkCallEligibility(partner.id);
+    return result.hasEnoughDiamonds;
   }
 
   /// A fallback video call whose stream never started.
@@ -691,7 +799,24 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       context,
       partner: partner,
       message: state.message,
+      onTap: () => _openNotificationChat(partner),
     );
+  }
+
+  Future<void> _openNotificationChat(ProfileModel partner) async {
+    if (!mounted || _openingNotificationChat || partner.id.isEmpty) return;
+    _openingNotificationChat = true;
+    try {
+      await openPartnerChat(
+        context,
+        partnerId: partner.id,
+        name: partner.name,
+        avatar: partner.imageUrl ?? '',
+        rootNavigator: true,
+      );
+    } finally {
+      _openingNotificationChat = false;
+    }
   }
 
   @override
