@@ -178,7 +178,9 @@ void main() {
       expect(find.text('English'), findsOneWidget);
       expect(find.text('Hindi'), findsOneWidget);
       expect(find.text('Love music and late night talks'), findsOneWidget);
-      expect(find.text('Recorded video - not live'), findsOneWidget);
+      expect(find.text('Incoming call'), findsOneWidget);
+      expect(find.text('Recorded video - not live'), findsNothing);
+      expect(find.text('Incoming recorded video call'), findsNothing);
       expect(find.text('90 diamonds for 1 min'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('recorded-call-accept')));

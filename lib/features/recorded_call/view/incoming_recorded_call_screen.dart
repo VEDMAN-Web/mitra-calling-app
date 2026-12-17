@@ -10,7 +10,6 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/coin_icon.dart';
 import '../../../core/widgets/network_image_fallback.dart';
-import '../../../core/widgets/recorded_video_badge.dart';
 import '../../../core/widgets/status_indicator.dart';
 import '../../../data/models/profile_model.dart';
 
@@ -222,8 +221,6 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
                                   ),
                                 ],
                                 const SizedBox(height: AppDimensions.md),
-                                const RecordedVideoBadge(),
-                                const SizedBox(height: AppDimensions.md),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: AppDimensions.lg,
@@ -307,7 +304,7 @@ class _TopCallBadge extends StatelessWidget {
           const SizedBox(width: 8),
           Flexible(
             child: Text(
-              AppStrings.incomingRecordedCall,
+              AppStrings.incomingCall,
               textAlign: TextAlign.center,
               style: AppTypography.bodyBold.copyWith(
                 color: Colors.white,

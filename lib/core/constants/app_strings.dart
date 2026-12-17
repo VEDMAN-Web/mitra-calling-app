@@ -49,11 +49,6 @@ class AppStrings {
 
   static String get sayHello => _t('Say hello', 'नमस्ते कहें');
   static String get incomingCall => _t('Incoming call', 'आने वाली कॉल');
-  // Automatic recorded-video calls, and the notice on every recorded video.
-  static String get incomingRecordedCall =>
-      _t('Incoming recorded video call', 'रिकॉर्ड किया हुआ वीडियो कॉल');
-  static String get recordedVideoNotice =>
-      _t('Recorded video - not live', 'रिकॉर्ड किया हुआ वीडियो - लाइव नहीं');
   static String recordedCallPrice(int diamonds, int minutes) => _t(
     '$diamonds diamonds for $minutes min',
     '$minutes मिनट के लिए $diamonds डायमंड',

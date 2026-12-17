@@ -19,7 +19,6 @@ import '../../../core/network/chat_socket_service.dart';
 import '../../../core/network/token_manager.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/network_image_fallback.dart';
-import '../../../core/widgets/recorded_video_badge.dart';
 import '../../../data/models/call_token.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -594,20 +593,6 @@ class _VideoCallViewState extends State<VideoCallScreen>
                 child: Column(
                   children: [
                     _CallHeader(profile: profile, time: _format(_elapsed)),
-                    // Every video on this screen is a recording.
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        AppDimensions.lg,
-                        AppDimensions.sm,
-                        // Clear of the floating self-preview.
-                        132,
-                        0,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: RecordedVideoBadge(),
-                      ),
-                    ),
                     const Spacer(),
                     _CallControls(
                       muted: _muted,

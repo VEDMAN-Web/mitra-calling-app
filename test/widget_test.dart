@@ -733,7 +733,9 @@ void main() {
       expect(ringing, findsNothing);
       await seconds(tester, 4);
       expect(ringing, findsOneWidget);
-      expect(find.text('Recorded video - not live'), findsOneWidget);
+      expect(find.text('Incoming call'), findsOneWidget);
+      expect(find.text('Recorded video - not live'), findsNothing);
+      expect(find.text('Incoming recorded video call'), findsNothing);
       expect(
         find.text(
           'This call uses diamonds. The price is not available right now.',
@@ -787,7 +789,7 @@ void main() {
       await seconds(tester, 2);
       expect(ringing, findsNothing);
       expect(videoScreen, findsOneWidget);
-      expect(find.text('Recorded video - not live'), findsOneWidget);
+      expect(find.text('Recorded video - not live'), findsNothing);
       expect(
         api.tokenBodies.single,
         predicate<Object?>(
