@@ -25,6 +25,7 @@ export async function getDashboard(req: Request, res: Response) {
   const callsToday = await CallLog.find({
     partnerId,
     status: "completed",
+    isCloudVideo: { $ne: true },
     requestedAt: { $gte: startOfDay },
   }).select("durationSeconds");
 
@@ -65,6 +66,7 @@ export async function getPayoutSummary(req: Request, res: Response) {
   const calls = await CallLog.find({
     partnerId,
     status: "completed",
+    isCloudVideo: { $ne: true },
     requestedAt: { $gte: startOfDay, $lte: endOfDay },
   }).select("durationSeconds");
 

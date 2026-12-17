@@ -11,16 +11,17 @@ import { isBlocked, isBlockedByUser } from "../shared/services/block.service";
 import { sendPushToPartner } from "../common/utils/onesignal";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
-import { generateAgoraToken, uidFromId, PUBLISHER_UID } from "../common/utils/agora";
+import { generateAgoraToken, uidFromId } from "../common/utils/agora";
 import { toAbsoluteMediaUrl } from "../common/utils/cloudinary";
 import { room } from "./rooms";
-import { startFakePartnerCall, stopFakePartnerCall } from "../shared/services/fakePartnerCall.service";
+import { prepareCloudVideoCall } from "../shared/services/fakePartnerCall.service";
 
 type Actor = { id: string; role: ActorRole };
 type Ack = (response: Record<string, unknown>) => void;
 
 // NOTE: ring timers live in process memory. Assumes one backend process (PM2 single instance).
 const ringTimers = new Map<string, NodeJS.Timeout>();
+const fakeRingTimers = new Map<string, { timer: NodeJS.Timeout; callerId: string }>();
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 
 function clearRingTimer(callId: string): void {
@@ -76,7 +77,7 @@ async function assertPartnerCallable(
   if (await isBlocked(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
   if (await isBlockedByUser(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
   if (!partner.isOnline) throw new HttpError(409, "Partner is offline");
-  if (await CallLog.exists({ partnerId: partner._id, status: { $in: ACTIVE_CALL_STATUSES } })) {
+  if (await CallLog.exists({ partnerId: partner._id, status: { $in: ACTIVE_CALL_STATUSES }, isCloudVideo: { $ne: true } })) {
     throw new HttpError(409, "Partner is busy");
   }
   if (await CallLog.exists({ callerId, status: { $in: ACTIVE_CALL_STATUSES } })) {
@@ -93,7 +94,7 @@ async function assertUserCallable(
   if (await CallLog.exists({ callerId: user._id, status: { $in: ACTIVE_CALL_STATUSES } })) {
     throw new HttpError(409, "User is busy");
   }
-  if (await CallLog.exists({ partnerId, status: { $in: ACTIVE_CALL_STATUSES } })) {
+  if (await CallLog.exists({ partnerId, status: { $in: ACTIVE_CALL_STATUSES }, isCloudVideo: { $ne: true } })) {
     throw new HttpError(409, "You are already in a call");
   }
   const ratePerMinute = await getRatePerMinute();
@@ -105,12 +106,44 @@ async function assertUserCallable(
 export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
   socket.on("call:start", async (payload: { partnerId?: string; userId?: string }, ack?: Ack) => {
     try {
+      console.log(`Calls: call:start received from ${actor.role} ${actor.id} (socket ${socket.id}) payload=${JSON.stringify(payload)}`);
       if (actor.role === "user") {
         const { partnerId } = payload || {};
         if (!partnerId || !Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
 
         const partner = await Partner.findById(partnerId);
         if (!partner) throw new HttpError(404, "Partner not found");
+
+        if (!partner.isReal) {
+          await prepareCloudVideoCall(actor.id, partnerId);
+          const fakeCallId = new Types.ObjectId().toString();
+          const callerUid = uidFromId(actor.id);
+          const callerToken = generateAgoraToken(fakeCallId, callerUid);
+          const timer = setTimeout(() => {
+            fakeRingTimers.delete(fakeCallId);
+            io.to(room("user", actor.id)).emit("call:missed", { callId: fakeCallId });
+          }, RING_TIMEOUT_MS);
+          fakeRingTimers.set(fakeCallId, { timer, callerId: actor.id });
+          console.log(`Calls: fake partner ring ${fakeCallId} started (${RING_TIMEOUT_MS}ms) for user ${actor.id} → partner ${partner._id}`);
+          ack?.({
+            call: {
+              _id: fakeCallId,
+              callerId: actor.id,
+              partnerId: partner._id,
+              type: "video",
+              status: "pending",
+              initiatedBy: "user",
+              requestedAt: new Date(),
+            },
+            callId: fakeCallId,
+            channel: fakeCallId,
+            token: callerToken,
+            uid: callerUid,
+            isRinging: true,
+            isReal: false,
+          });
+          return;
+        }
 
         const caller = await User.findById(actor.id);
         if (!caller) throw new HttpError(404, "User not found");
@@ -119,34 +152,6 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
           throw new HttpError(402, "Insufficient diamond balance to start a call");
         }
         await assertPartnerCallable(partner, caller._id);
-
-        console.log(`Calls: partner ${partner._id} isReal=${partner.isReal} type=${typeof partner.isReal}`);
-
-        if (!partner.isReal) {
-          // Auto-accept: create the call directly as ongoing (skip ring/respond flow).
-          const call = await CallLog.create({
-            callerId: caller._id,
-            partnerId: partner._id,
-            type: "video",
-            status: "ongoing",
-            initiatedBy: "user",
-            requestedAt: new Date(),
-            acceptedAt: new Date(),
-          });
-
-          const channel = String(call._id);
-          const callerToken = generateAgoraToken(channel, uidFromId(String(caller._id)));
-
-          // Start the publisher (fetches video, registers partner join, fires cloud player).
-          // Non-blocking — publisher failure must not block the ack to Flutter.
-          void startFakePartnerCall(io, call, caller, partner).catch((err) =>
-            console.error(`Calls: fake partner call setup failed for ${call._id}`, err)
-          );
-
-          console.log(`Calls: fake partner call ${call._id} started for user ${caller._id} → partner ${partner._id}`);
-          ack?.({ call, channel, token: callerToken, publisherUid: PUBLISHER_UID });
-          return;
-        }
 
         const call = await CallLog.create({
           callerId: caller._id,
@@ -158,7 +163,8 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         });
 
         const channel = String(call._id);
-        const callerToken = generateAgoraToken(channel, uidFromId(String(caller._id)));
+        const callerUid = uidFromId(String(caller._id));
+        const callerToken = generateAgoraToken(channel, callerUid);
 
         io.to(room("partner", String(partner._id))).emit("call:incoming", {
           callId: call._id,
@@ -174,7 +180,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         });
         startRingTimer(io, channel, String(caller._id), String(partner._id));
 
-        ack?.({ call, channel, token: callerToken });
+        ack?.({ call, callId: channel, channel, token: callerToken, uid: callerUid });
         return;
       }
 
@@ -216,7 +222,9 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
       throw new HttpError(403, "Only users and partners can start calls");
     } catch (err) {
-      ack?.({ error: err instanceof HttpError ? err.message : "Failed to start call" });
+      const errorMsg = err instanceof HttpError ? err.message : "Failed to start call";
+      console.warn(`Calls: call:start error for ${actor.role} ${actor.id}: ${errorMsg}`);
+      ack?.({ error: errorMsg });
     }
   });
 
@@ -251,7 +259,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       } else {
         call.status = "declined";
         await call.save();
-        io.to(callerRoom).emit("call:declined", { callId: call._id });
+        io.to(callerRoom).emit("call:declined", { callId: call._id, message: "Partner is Busy" });
         await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "declined", call.initiatedBy);
         ack?.({ call });
       }
@@ -289,6 +297,15 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       const { callId } = payload || {};
       if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
 
+      const fakeRing = fakeRingTimers.get(callId);
+      if (fakeRing) {
+        if (fakeRing.callerId !== actor.id) throw new HttpError(403, "Not a participant of this call");
+        clearTimeout(fakeRing.timer);
+        fakeRingTimers.delete(callId);
+        ack?.({ ok: true, cancelled: true });
+        return;
+      }
+
       const call = await CallLog.findById(callId);
       if (!call) throw new HttpError(404, "Call not found");
 
@@ -314,12 +331,6 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
       const result = await endOngoingCall(io, String(call._id), "hangup");
       if (!result) throw new HttpError(400, "Call has already ended");
-
-      // Stop publisher for fake partner calls. No-op for real calls (stopFakePartnerCall
-      // checks the activeSessions map and returns immediately if no session exists).
-      void stopFakePartnerCall(String(call._id)).catch((err) =>
-        console.error(`Calls: failed to stop publisher for ${call._id}`, err)
-      );
 
       ack?.({ call: result.call, diamondBalance: result.diamondBalance });
     } catch (err) {

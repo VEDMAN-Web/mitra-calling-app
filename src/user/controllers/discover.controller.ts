@@ -24,12 +24,16 @@ export async function listDiscoverFeed(req: Request, res: Response) {
   const favorites = new Set((me?.favorites || []).map((id) => String(id)));
 
   const views = await PartnerVideoView.find({ userId: req.userId }).select("partnerId watchedUrls");
-  const watchedCountByPartner = new Map(views.map((v) => [String(v.partnerId), v.watchedUrls.length]));
-  const partnersWithVideos = await Partner.find({ _id: { $in: views.map((v) => v.partnerId) } }).select("videos isReal");
-  // A non-real partner with no unwatched videos left has nothing to show, online or not; a real
-  // partner is always directly callable regardless of her video reel, so she never gets excluded this way.
+  const watchedByPartner = new Map(views.map((v) => [String(v.partnerId), new Set(v.watchedUrls)]));
+  const partnersWithVideos = await Partner.find({ _id: { $in: views.map((v) => v.partnerId) } }).select("videos");
+  // Once a user has watched every video in a partner's videos[] list (whether real or non-real),
+  // exclude that partner from Discover so she moves out of the active feed ("archived").
   const exhaustedPartnerIds = partnersWithVideos
-    .filter((p) => !p.isReal && (p.videos?.length || 0) > 0 && (watchedCountByPartner.get(String(p._id)) || 0) >= p.videos!.length)
+    .filter((p) => {
+      if (!(p.videos?.length)) return false;
+      const watched = watchedByPartner.get(String(p._id));
+      return !!watched && p.videos.every((url) => watched.has(url));
+    })
     .map((p) => p._id);
 
   const blockedPartnerIds = await blockedPartnerIdsOf(String(req.userId));
@@ -74,6 +78,7 @@ export async function listDiscoverFeed(req: Request, res: Response) {
       await CallLog.find({
         partnerId: { $in: partners.map((p) => p._id) },
         status: { $in: ACTIVE_CALL_STATUSES },
+        isCloudVideo: { $ne: true },
       }).select("partnerId")
     ).map((c) => String(c.partnerId))
   );
@@ -106,11 +111,21 @@ export async function getDiscoverProfile(req: Request, res: Response) {
   const favorites = new Set((me?.favorites || []).map((id) => String(id)));
 
   const partner = await Partner.findOne({ _id: partnerId, verificationStatus: "approved" }).select(
-    "name age bio avatarUrl assets selfieImageUrl previewUrl languages isOnline isReal createdAt"
+    "name age bio avatarUrl assets selfieImageUrl previewUrl videos languages isOnline isReal createdAt"
   );
   if (!partner) throw new HttpError(404, "Partner not found");
 
-  const isOnCall = !!(await CallLog.exists({ partnerId: partner._id, status: { $in: ACTIVE_CALL_STATUSES } }));
+  const [activeCall, view] = await Promise.all([
+    CallLog.exists({
+      partnerId: partner._id,
+      status: { $in: ACTIVE_CALL_STATUSES },
+      isCloudVideo: { $ne: true },
+    }),
+    PartnerVideoView.findOne({ userId: req.userId, partnerId: partner._id }).select("watchedUrls"),
+  ]);
+  const isOnCall = !!activeCall;
+  const watchedSet = new Set(view?.watchedUrls ?? []);
+  const allVideosWatched = (partner.videos?.length ?? 0) > 0 && partner.videos!.every((url) => watchedSet.has(url));
 
   res.json({
     profile: {
@@ -126,6 +141,7 @@ export async function getDiscoverProfile(req: Request, res: Response) {
       isOnline: partner.isOnline,
       isReal: partner.isReal,
       isOnCall,
+      allVideosWatched,
       isFavorited: favorites.has(String(partner._id)),
       createdAt: partner.createdAt,
     },
@@ -190,47 +206,6 @@ export async function listReelsFeed(req: Request, res: Response) {
   res.json({ limit, reels });
 }
 
-async function nextUnwatchedVideo(userId: string, partnerId: string, videos?: string[]) {
-  const view = await PartnerVideoView.findOne({ userId, partnerId }).select("watchedUrls");
-  const watched = new Set(view?.watchedUrls || []);
-
-  const index = (videos || []).findIndex((v) => !watched.has(v));
-  const url = index === -1 ? undefined : videos![index];
-
-  return url ? { url, index } : null;
-}
-
-export async function getPartnerVideos(req: Request, res: Response) {
-  const partnerId = String(req.params.partnerId);
-  if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Invalid partner id");
-
-  const partner = await Partner.findById(partnerId).select("videos isOnline isReal");
-  if (!partner) throw new HttpError(404, "Partner not found");
-
-  if (partner.isOnline && partner.isReal) {
-    const isBusy = await CallLog.exists({ partnerId, status: { $in: ACTIVE_CALL_STATUSES } });
-    if (!isBusy) {
-      return res.json({ _id: partner._id, flag: "real", video: null });
-    }
-  }
-
-  const video = await nextUnwatchedVideo(String(req.userId), partnerId, partner.videos);
-
-  res.json({ _id: partner._id, flag: "video", video });
-}
-
-export async function getPartnerVideoFallback(req: Request, res: Response) {
-  const partnerId = String(req.params.partnerId);
-  if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Invalid partner id");
-
-  const partner = await Partner.findById(partnerId).select("videos");
-  if (!partner) throw new HttpError(404, "Partner not found");
-
-  const video = await nextUnwatchedVideo(String(req.userId), partnerId, partner.videos);
-
-  res.json({ _id: partner._id, video });
-}
-
 export async function markPartnerVideoWatched(req: Request, res: Response) {
   const partnerId = String(req.params.partnerId);
   const url = String(req.body?.url || "").trim();
@@ -293,6 +268,7 @@ export async function listFavorites(req: Request, res: Response) {
       await CallLog.find({
         partnerId: { $in: favoriteIds },
         status: { $in: ACTIVE_CALL_STATUSES },
+        isCloudVideo: { $ne: true },
       }).select("partnerId")
     ).map((c) => String(c.partnerId))
   );

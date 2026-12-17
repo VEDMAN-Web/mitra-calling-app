@@ -6,7 +6,10 @@ const CALL_STATUSES: CallStatus[] = ["pending", "ongoing", "declined", "complete
 
 export async function listCallHistory(req: Request, res: Response) {
   const actor = req.actor!;
-  const ownerFilter = actor.role === "user" ? { callerId: actor.id } : { partnerId: actor.id };
+  const ownerFilter =
+    actor.role === "user"
+      ? { callerId: actor.id }
+      : { partnerId: actor.id, isCloudVideo: { $ne: true } };
 
   const status = req.query.status;
   if (status !== undefined && !CALL_STATUSES.includes(status as CallStatus)) {

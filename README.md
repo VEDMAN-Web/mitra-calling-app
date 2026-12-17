@@ -67,7 +67,7 @@ All routes are prefixed with `/api`.
 - **Discover** — `GET /discover` (approved partners), `POST /discover/:partnerId/favorite`, `POST /discover/:partnerId/say-hello`, `POST /discover/:partnerId/gift`
 - **Chats** — `GET /chats`, `GET/POST /chats/:conversationId/messages` (also pushed in real time over Socket.io)
 - **Diamonds** — `GET /diamonds/balance`, `GET /diamonds/packages`, `POST /diamonds/purchase`, `GET /diamonds/transactions`
-- **Calls** — `POST /calls/start`, `POST /calls/:callId/end`, `GET /calls/history`
+- **Calls** — `POST /calls/check-eligibility`, `POST /calls/agora-token`, `POST /calls/agora-publisher/stop`, `GET /calls/history` (real-time call signaling via Socket.io `call:start`, `call:respond`, `call:joined`, `call:end`)
 
 **Partner-facing** (`/api/partners/*`)
 - **Auth** — `POST /partners/auth/otp/request`, `POST /partners/auth/otp/verify`
@@ -234,11 +234,7 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 
 ### Changed responses on existing endpoints (not new routes, but worth knowing)
 
-- **`GET /discover/{partnerId}/videos`** — now returns `flag: "real" | "video"`. `"real"` means the partner is online and not already on a call — the app should start a real Agora video call (`video` is `null`) instead of playing anything. `"video"` (every other case) behaves as before: next unwatched Cloudinary video URL, or `null` once exhausted.
-  ```json
-  { "_id": "...", "flag": "real", "video": null }
-  { "_id": "...", "flag": "video", "video": { "url": "https://.../playlist.m3u8" } }
-  ```
+- **Agora Cloud Player video calls (replaces `GET /discover/{partnerId}/videos` and `GET /discover/{partnerId}/videos/fallback`)** — Both endpoints were removed. Non-real partners (`isReal: false`) are called directly via Socket.io `call:start` (or `POST /calls/agora-token` for fallback when a real partner is offline, busy, missed, or declined). The backend streams the partner's next unwatched Cloudinary video via Agora Cloud Player (`publisherUid`), automatically marks it as watched in `PartnerVideoView`, creates a `CallLog`, and bills diamonds once the app emits `call:joined`. `POST /discover/{partnerId}/videos/watched` remains only for `GET /discover/reels`.
 - **`GET /partners/payout`** — now also returns `availablePaise` and `pendingPaise` (current wallet balance) alongside the existing daily `fixedPay` / `giftBonus` / `totalPayout` figures.
 
 ## How the pieces fit together
@@ -271,10 +267,11 @@ Each socket auto-joins a personal room scoped to its role, so events arrive rega
 | `message:new`              | `{ conversationId, message }` — sent to both sides of a conversation |
 | `call:incoming`            | `{ callId, type, caller }` — sent to the partner when a user calls |
 | `call:accepted`            | `{ callId }` — sent to the user when the partner accepts |
-| `call:declined`            | `{ callId }` — sent to the user when the partner declines |
+| `call:declined`            | `{ callId, message }` — sent to the user when the partner declines (`message: "Partner is Busy"`) |
+| `call:missed`              | `{ callId }` — sent after the 10s ring timeout if unanswered (or after 10s ring on `!isReal` partners) |
 | `call:diamonds_deducted`   | `{ callId, diamondsCharged, diamondBalance, chunkSeconds }` — sent to the user immediately on connect, then every chunk billed |
 | `call:earning_credited`    | `{ callId, amountDiamonds, amountInr, chunkSeconds }` — sent to the partner immediately on connect, then every chunk billed |
-| `call:ended`               | `{ callId, durationSeconds?, reason }` — sent to both sides when the call ends |
+| `call:ended`               | `{ callId, durationSeconds?, reason }` — sent when the call ends (`hangup`, `connection_lost`, `out_of_diamonds`, `max_duration`, `server_restart`) |
 | `partner:status_changed`   | `{ partnerId, status: "online" \| "offline", timestamp }` — sent to every connected **user** socket whenever a partner's `isOnline` actually flips (via `POST /partners/availability`, or the presence grace-timer after she loses her socket). See `docs/USER_APP_PARTNER_STATUS_INTEGRATION.md` (User app) and `docs/PARTNER_APP_PARTNER_STATUS_NOTE.md` (Partner app, no code changes needed) for the Flutter integration guides. |
 
 See `docs/call-diamond-billing-user.md` (User app) and `docs/call-diamond-billing-partner.md` (Partner app) for the full call + billing flow and what each app must do with `call:joined`.
@@ -325,7 +322,7 @@ The partner app connects to Socket.io with its JWT and must handle these events:
 - `call:incoming` — a user is calling (ring)
 - `call:missed` — a ring ended without an answer
 - `call:earning_credited` — live call-pay credit, prepaid per chunk billed (includes `amountInr`); see `docs/call-diamond-billing-partner.md`
-- `call:ended` — the call is over; includes `reason` (`hangup`, `connection_lost`, `out_of_diamonds`, `server_restart`)
+- `call:ended` — the call is over; includes `reason` (`hangup`, `connection_lost`, `out_of_diamonds`, `max_duration`, `server_restart`)
 - (`call:accepted` and `call:declined` go to the user app only; partners cannot start calls)
 - Partners must emit `call:joined` (with `intervalSeconds`) once their Agora join succeeds — billing won't start otherwise, see `docs/call-diamond-billing-partner.md`
 - `gift:received` — live gift popup (includes `bonusInr`)

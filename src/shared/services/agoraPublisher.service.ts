@@ -187,7 +187,7 @@ export async function startPublisher(
       return null; // Caller will retry once
     }
 
-    console.warn(`AgoraPublisher: create failed status=${res.status} callId=${callId}`);
+    console.warn(`AgoraPublisher: create failed status=${res.status} callId=${callId} body=${res.body}`);
     return null;
   }
 

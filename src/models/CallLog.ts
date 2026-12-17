@@ -17,6 +17,8 @@ export interface ICallLog extends Document {
   lastActiveAt?: Date;
   durationSeconds?: number;
   diamondsCharged: number;
+  isCloudVideo?: boolean;
+  videoUrl?: string;
 }
 
 const callLogSchema = new Schema<ICallLog>({
@@ -31,6 +33,8 @@ const callLogSchema = new Schema<ICallLog>({
   lastActiveAt: { type: Date },
   durationSeconds: { type: Number },
   diamondsCharged: { type: Number, required: true, default: 0 },
+  isCloudVideo: { type: Boolean, default: false },
+  videoUrl: { type: String },
 });
 
 export const CallLog = model<ICallLog>("CallLog", callLogSchema);

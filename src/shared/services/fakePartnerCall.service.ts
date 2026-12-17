@@ -1,59 +1,140 @@
 import { Server } from "socket.io";
 import { Types } from "mongoose";
-import { ICallLog } from "../../models/CallLog";
-import { IPartner } from "../../models/Partner";
+import { CallLog, CallStatus, ICallLog } from "../../models/CallLog";
+import { Partner } from "../../models/Partner";
+import { User } from "../../models/User";
 import { PartnerVideoView } from "../../models/PartnerVideoView";
-import { registerCallJoin } from "./call.service";
+import { HttpError } from "../../common/utils/HttpError";
+import { generateAgoraToken, uidFromId, PUBLISHER_UID } from "../../common/utils/agora";
+import { isBlocked, isBlockedByUser } from "./block.service";
+import { getRatePerMinute } from "./callRate.service";
+import { MAX_CLOUD_VIDEO_DURATION_MS } from "../../config/presence";
+import { registerCallJoin, scheduleCloudVideoCap } from "./call.service";
 import { startPublisher, stopPublisher, stopAllPublishers } from "./agoraPublisher.service";
 
-/**
- * Called from calls.socket.ts immediately after the CallLog is created as ongoing.
- * 1. Fetches the next unwatched video URL for this caller from partner.videos[].
- * 2. Calls registerCallJoin(io, callId, "partner") so billing starts when Flutter user joins.
- * 3. Calls startPublisher(callId, channel, videoUrl) non-blocking.
- * Does NOT throw — all errors are caught internally.
- */
-export async function startFakePartnerCall(
-  io: Server,
-  call: ICallLog,
-  caller: { _id: Types.ObjectId },
-  partner: IPartner
-): Promise<void> {
-  try {
-    // 1. Find next unwatched video URL using local logic (do not call the HTTP endpoint)
-    const view = await PartnerVideoView.findOne({
-      userId: String(caller._id),
-      partnerId: String(partner._id),
-    }).select("watchedUrls");
-    const watched = new Set(view?.watchedUrls ?? []);
-    const videoUrl =
-      (partner.videos ?? []).find((url) => !watched.has(url)) ??
-      (partner.videos?.[0] ?? null);
+const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 
-    // 2. Register partner side join so billing starts when Flutter user sends call:joined
-    await registerCallJoin(io, String(call._id), "partner");
-
-    // 3. Start cloud player (non-blocking — publisher failure must NOT crash billing)
-    if (videoUrl) {
-      const channel = String(call._id);
-      void startPublisher(String(call._id), channel, videoUrl).then((session) => {
-        if (!session)
-          console.error(`AgoraPublisher: failed to start for call ${call._id}`);
-      });
-    } else {
-      console.warn(
-        `FakePartnerCall: partner ${partner._id} has no videos — call ${call._id} will have no video stream`
-      );
-    }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`FakePartnerCall: startFakePartnerCall error for call ${call._id}: ${msg}`);
-  }
+export interface CloudVideoCallResult {
+  call: ICallLog;
+  callId: string;
+  channel: string;
+  token: string;
+  uid: number;
+  publisherUid: number;
+  allVideosWatched: boolean;
+  remainingVideos: number;
 }
 
 /**
- * Called when the user ends a fake partner call (from call:end handler).
- * Stops the cloud player; does NOT touch billing (endOngoingCall handles that).
+ * Validates whether a user can start a cloud-video call with this partner and returns the next
+ * unwatched video URL along with how many unwatched videos will remain afterward.
+ */
+export async function prepareCloudVideoCall(callerId: string, partnerId: string) {
+  if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
+
+  const partner = await Partner.findById(partnerId).select("_id verificationStatus videos");
+  if (!partner) throw new HttpError(404, "Partner not found");
+  if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
+
+  if (await isBlocked(String(partner._id), callerId)) throw new HttpError(403, "Partner is not available");
+  if (await isBlockedByUser(String(partner._id), callerId)) throw new HttpError(403, "Partner is not available");
+
+  const caller = await User.findById(callerId).select("_id diamondBalance");
+  if (!caller) throw new HttpError(404, "User not found");
+
+  const ratePerMinute = await getRatePerMinute();
+  if (caller.diamondBalance < ratePerMinute) {
+    throw new HttpError(402, "Insufficient diamond balance to start a call");
+  }
+
+  if (await CallLog.exists({ callerId: caller._id, status: { $in: ACTIVE_CALL_STATUSES } })) {
+    throw new HttpError(409, "You are already in a call");
+  }
+
+  const videos = partner.videos ?? [];
+  if (videos.length === 0) {
+    throw new HttpError(404, "No video available for this partner");
+  }
+
+  const view = await PartnerVideoView.findOne({
+    userId: caller._id,
+    partnerId: partner._id,
+  }).select("watchedUrls");
+  const watched = new Set(view?.watchedUrls ?? []);
+  const unwatched = videos.filter((url) => !watched.has(url));
+  if (unwatched.length === 0) {
+    throw new HttpError(404, "No unwatched videos remaining");
+  }
+
+  const videoUrl = unwatched[0];
+  const remainingVideos = unwatched.length - 1;
+  return { partner, caller, videoUrl, remainingVideos, allVideosWatched: remainingVideos === 0 };
+}
+
+/**
+ * Starts an Agora Cloud Player video call (used for non-real partners and fallback calls
+ * when a real partner is unavailable). Validates eligibility, selects the next unwatched
+ * video, starts the cloud player before billing is armed, and marks the video as watched.
+ */
+export async function startCloudVideoCall(
+  io: Server | undefined,
+  callerId: string,
+  partnerId: string
+): Promise<CloudVideoCallResult> {
+  const { partner, caller, videoUrl, remainingVideos, allVideosWatched } = await prepareCloudVideoCall(
+    callerId,
+    partnerId
+  );
+
+  const call = await CallLog.create({
+    callerId: caller._id,
+    partnerId: partner._id,
+    type: "video",
+    status: "ongoing",
+    initiatedBy: "user",
+    isCloudVideo: true,
+    videoUrl,
+    requestedAt: new Date(),
+    acceptedAt: new Date(),
+  });
+
+  const channel = String(call._id);
+  const session = await startPublisher(channel, channel, videoUrl);
+  if (!session) {
+    await CallLog.deleteOne({ _id: call._id });
+    throw new HttpError(502, "Failed to start video stream");
+  }
+
+  // Record this video as watched immediately so the next call advances instead of repeating.
+  await PartnerVideoView.updateOne(
+    { userId: caller._id, partnerId: partner._id },
+    { $addToSet: { watchedUrls: videoUrl } },
+    { upsert: true }
+  );
+
+  if (io) {
+    await registerCallJoin(io, channel, "partner");
+    // Safety cap if the client never emits call:joined; replaced by the exact 60s timer once joined.
+    scheduleCloudVideoCap(io, channel, MAX_CLOUD_VIDEO_DURATION_MS + 15_000);
+  }
+
+  const uid = uidFromId(String(caller._id));
+  const token = generateAgoraToken(channel, uid);
+
+  return {
+    call,
+    callId: channel,
+    channel,
+    token,
+    uid,
+    publisherUid: PUBLISHER_UID,
+    allVideosWatched,
+    remainingVideos,
+  };
+}
+
+/**
+ * Stops the cloud player for a call. Idempotent and safe to call even if no session exists.
  * Does NOT throw.
  */
 export async function stopFakePartnerCall(callId: string): Promise<void> {
