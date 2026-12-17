@@ -213,33 +213,6 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: AppDimensions.md),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppDimensions.lg,
-                                    vertical: AppDimensions.sm + 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.28),
-                                    borderRadius: BorderRadius.circular(
-                                      AppDimensions.radiusPill,
-                                    ),
-                                    border: Border.all(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.18,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (profile.hasCallPricing) ...[
-                                        const CoinIcon(size: 16),
-                                        const SizedBox(width: 6),
-                                      ],
-                                    ],
-                                  ),
-                                ),
                                 const SizedBox(height: AppDimensions.lg),
                               ],
                             ),

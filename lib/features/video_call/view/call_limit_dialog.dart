@@ -1,4 +1,3 @@
-import '../../../core/widgets/diamond_price_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -387,21 +386,10 @@ class _PackCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   // Struck-through old price when the API sends one,
                   // otherwise the pack's name.
-                  // Text(
-                  //   original ?? pack.label,
-                  //   maxLines: 1,
-                  //   overflow: TextOverflow.ellipsis,
-                  //   style: original == null
-                  //       ? small
-                  //       : small.copyWith(
-                  //           decoration: TextDecoration.lineThrough,
-                  //           decorationColor: AppColors.textSecondary,
-                  //         ),
-                  // ),
-                  // Same, with the Diamond icon instead of the ₹ symbol.
-                  DiamondPriceText(
+                  Text(
                     original ?? pack.label,
-                    iconSize: 11,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: original == null
                         ? small
                         : small.copyWith(
@@ -424,21 +412,10 @@ class _PackCard extends StatelessWidget {
                     ),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      // Price: Diamond icon instead of the ₹ symbol.
-                      // child: Text(
-                      //   pack.priceLabel == 'Free'
-                      //       ? AppStrings.getFree
-                      //       : pack.priceLabel,
-                      //   style: AppTypography.bodyBold.copyWith(
-                      //     color: Colors.white,
-                      //     fontSize: pack.priceLabel == 'Free' ? 11 : 15,
-                      //   ),
-                      // ),
-                      child: DiamondPriceText(
+                      child: Text(
                         pack.priceLabel == 'Free'
                             ? AppStrings.getFree
                             : pack.priceLabel,
-                        iconSize: 16,
                         style: AppTypography.bodyBold.copyWith(
                           color: Colors.white,
                           fontSize: pack.priceLabel == 'Free' ? 11 : 15,

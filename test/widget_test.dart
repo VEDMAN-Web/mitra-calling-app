@@ -1081,9 +1081,9 @@ void main() {
       ); // dialog + Coins tab
       expect(h.api.packageCalls, 0); // old coins API not used
       expect(find.text('8,820'), findsOneWidget);
-      expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('100')), findsOneWidget);
-      expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('199')), findsOneWidget);
-      expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('49')), findsOneWidget);
+      expect(find.text('₹100'), findsOneWidget);
+      expect(find.text('₹199'), findsOneWidget);
+      expect(find.text('₹49'), findsOneWidget);
       expect(find.text('60% Off'), findsOneWidget);
 
       // Close it: the permissions sheet follows, never overlapping, and
