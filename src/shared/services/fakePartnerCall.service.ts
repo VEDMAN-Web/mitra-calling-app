@@ -113,6 +113,11 @@ export async function startCloudVideoCall(
     { upsert: true }
   );
 
+  // If all of this partner's videos are now watched, remove her from the user's favorites too.
+  if (allVideosWatched) {
+    await User.updateOne({ _id: caller._id }, { $pull: { favorites: partner._id } });
+  }
+
   if (io) {
     await registerCallJoin(io, channel, "partner");
     // Safety cap if the client never emits call:joined; replaced by the exact 60s timer once joined.

@@ -17,17 +17,13 @@ function toAbsoluteUrls(paths?: string[]): string[] | undefined {
   return paths?.map((p) => toAbsoluteMediaUrl(p)!);
 }
 
-export async function listDiscoverFeed(req: Request, res: Response) {
-  const limit = Math.min(50, Number(req.query.limit) || 10);
-
-  const me = await User.findById(req.userId).select("favorites");
-  const favorites = new Set((me?.favorites || []).map((id) => String(id)));
-
-  const views = await PartnerVideoView.find({ userId: req.userId }).select("partnerId watchedUrls");
+async function getExcludedPartnerIds(userId: string): Promise<Types.ObjectId[]> {
+  const views = await PartnerVideoView.find({ userId }).select("partnerId watchedUrls");
   const watchedByPartner = new Map(views.map((v) => [String(v.partnerId), new Set(v.watchedUrls)]));
   const partnersWithVideos = await Partner.find({ _id: { $in: views.map((v) => v.partnerId) } }).select("videos");
-  // Once a user has watched every video in a partner's videos[] list (whether real or non-real),
-  // exclude that partner from Discover so she moves out of the active feed ("archived").
+
+  // Once a user has watched every video in a partner's videos[] list (real or non-real),
+  // exclude that partner from Discover and Favorites ("archived").
   const exhaustedPartnerIds = partnersWithVideos
     .filter((p) => {
       if (!(p.videos?.length)) return false;
@@ -36,8 +32,17 @@ export async function listDiscoverFeed(req: Request, res: Response) {
     })
     .map((p) => p._id);
 
-  const blockedPartnerIds = await blockedPartnerIdsOf(String(req.userId));
-  const excludedPartnerIds = [...exhaustedPartnerIds, ...blockedPartnerIds];
+  const blockedPartnerIds = await blockedPartnerIdsOf(userId);
+  return [...exhaustedPartnerIds, ...blockedPartnerIds];
+}
+
+export async function listDiscoverFeed(req: Request, res: Response) {
+  const limit = Math.min(50, Number(req.query.limit) || 10);
+
+  const me = await User.findById(req.userId).select("favorites");
+  const favorites = new Set((me?.favorites || []).map((id) => String(id)));
+
+  const excludedPartnerIds = await getExcludedPartnerIds(String(req.userId));
 
   const filter: Record<string, unknown> = { verificationStatus: "approved" };
   if (excludedPartnerIds.length) filter._id = { $nin: excludedPartnerIds };
@@ -255,8 +260,10 @@ export async function listFavorites(req: Request, res: Response) {
   const me = await User.findById(req.userId).select("favorites");
   if (!me) throw new HttpError(404, "User not found");
 
-  const total = me.favorites.length;
-  const favoriteIds = [...me.favorites].reverse().slice((page - 1) * limit, page * limit);
+  const excludedIds = new Set((await getExcludedPartnerIds(String(req.userId))).map(String));
+  const visibleFavorites = [...me.favorites].reverse().filter((id) => !excludedIds.has(String(id)));
+  const total = visibleFavorites.length;
+  const favoriteIds = visibleFavorites.slice((page - 1) * limit, page * limit);
 
   const partners = await Partner.find({ _id: { $in: favoriteIds } }).select(
     "name age bio selfieImageUrl languages isOnline isReal"
