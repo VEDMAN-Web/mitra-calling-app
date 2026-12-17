@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
-import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/media/image_picker_service.dart';
@@ -20,6 +19,7 @@ import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../gift/view/send_gift_sheet.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
@@ -105,7 +105,7 @@ class _ChatDetailsView extends StatelessWidget {
               ],
             ),
           ),
-          const _Composer(),
+          _Composer(chat: chat),
         ],
       ),
     );
@@ -803,7 +803,9 @@ class _CallRatePill extends StatelessWidget {
 /// chat socket). The field clears once the message is saved; a failed send
 /// keeps the text and shows why.
 class _Composer extends StatefulWidget {
-  const _Composer();
+  const _Composer({required this.chat});
+
+  final ChatPreview chat;
 
   @override
   State<_Composer> createState() => _ComposerState();
@@ -914,6 +916,35 @@ class _ComposerState extends State<_Composer> {
                               color: AppColors.purpleBright,
                               semanticLabel: AppStrings.attachImage,
                             ),
+                    ),
+                  ),
+                  const SizedBox(width: AppDimensions.sm),
+                  PressableScale(
+                    key: const ValueKey('chat-gift'),
+                    onTap: widget.chat.partnerId.isEmpty
+                        ? null
+                        : () => showSendGiftSheet(
+                            context,
+                            partnerId: widget.chat.partnerId,
+                            partnerName: widget.chat.name,
+                          ),
+                    child: Tooltip(
+                      message: AppStrings.giftButtonLabel,
+                      child: Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Icon(
+                          Icons.card_giftcard_rounded,
+                          size: 22,
+                          color: AppColors.pinkDeep,
+                          semanticLabel: AppStrings.giftButtonLabel,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: AppDimensions.sm),

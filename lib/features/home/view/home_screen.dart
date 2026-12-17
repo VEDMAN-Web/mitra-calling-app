@@ -640,6 +640,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final discoverCalls = context.read<DiscoverVideoCallBloc>();
     final chats = context.read<ChatsBloc>();
     final discover = context.read<DiscoverBloc>();
+    final diamonds = context.read<DiamondBloc>();
     _homeActions.attach(
       this,
       startCall: (partner) {
@@ -652,6 +653,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         if (discover.isClosed) return;
         discover.add(DiscoverPartnerBlocked(partnerId));
         discover.add(const DiscoverRefreshed(keepLoaded: true));
+      },
+      updateDiamondBalance: (balance) {
+        if (!diamonds.isClosed) {
+          diamonds.add(DiamondBalanceUpdated(balance));
+        }
       },
     );
     // Analytics: internal user id + guest / registered, never e-mail or phone.

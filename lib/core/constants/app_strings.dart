@@ -319,6 +319,15 @@ class AppStrings {
   static String get offline => _t('Offline', 'ऑफ़लाइन');
   static String get message => _t('Message', 'मैसेज');
   static String get callMe => _t('Call Me', 'मुझे कॉल करें');
+  static String get giftButtonLabel => _t('Gift', 'गिफ्ट');
+  static String get sendGiftTitle => _t('Send a Gift', 'गिफ्ट भेजें');
+  static String get sendGiftSubtitle => _t(
+    'Surprise them with a special gift',
+    'उन्हें एक खास गिफ्ट से सरप्राइज दें',
+  );
+  static String get sendGiftAction => _t('Send Gift', 'गिफ्ट भेजें');
+  static String giftSentToast(String emoji, String label) =>
+      _t('$emoji $label — Gift sent!', '$emoji $label — गिफ्ट भेजा गया!');
   static String get callAvailability => _t('Available for a call', 'कॉल के लिए उपलब्ध');
   static String get languages => _t('Languages', 'भाषाएं');
   static String get aboutMe => _t('About Me', 'मेरे बारे में');

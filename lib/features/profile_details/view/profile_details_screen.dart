@@ -21,6 +21,7 @@ import '../../../data/repositories/diamond_repository.dart';
 import '../../chat_details/open_partner_chat.dart';
 import '../../discover/view/favorite_toast.dart';
 import '../../discover/view/partner_offline_dialog.dart';
+import '../../gift/view/send_gift_sheet.dart';
 import '../../home/home_actions.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../video_call/view/call_limit_dialog.dart';
@@ -46,13 +47,23 @@ class ProfileDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (ctx) => ProfileDetailsBloc(
-        profile: profile,
-        repository: ctx.read<DiscoverRepository>(),
-        statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
-        reconnected: ctx.read<DiscoverRepository>().reconnected,
-      )..add(const ProfileDetailsRequested()),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (ctx) => ProfileDetailsBloc(
+            profile: profile,
+            repository: ctx.read<DiscoverRepository>(),
+            statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
+            reconnected: ctx.read<DiscoverRepository>().reconnected,
+          )..add(const ProfileDetailsRequested()),
+        ),
+        BlocProvider(
+          create: (ctx) => DiamondBloc(
+            repository: ctx.read<DiamondRepository>(),
+            checkout: ctx.read<PaymentCheckout>(),
+          )..add(const DiamondBalanceRequested()),
+        ),
+      ],
       child: const _ProfileDetailsView(),
     );
   }
@@ -158,40 +169,34 @@ class _AppHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (ctx) => DiamondBloc(
-        repository: ctx.read<DiamondRepository>(),
-        checkout: ctx.read<PaymentCheckout>(),
-      )..add(const DiamondBalanceRequested()),
-      child: Container(
-        decoration: const BoxDecoration(gradient: AppColors.headerGradient),
-        child: SafeArea(
-          bottom: false,
-          child: SizedBox(
-            height: AppDimensions.headerHeight,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const MitraLogo(fontSize: 24),
-                  BlocBuilder<DiamondBloc, DiamondState>(
-                    buildWhen: (a, b) => a.balance != b.balance,
-                    builder: (context, state) => CoinChip(
-                      coins: state.balance,
-                      onTap: () async {
-                        final diamonds = context.read<DiamondBloc>();
-                        await showDiamondPurchaseDialog(context);
-                        if (!diamonds.isClosed) {
-                          diamonds.add(
-                            const DiamondBalanceRequested(silent: true),
-                          );
-                        }
-                      },
-                    ),
+    return Container(
+      decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox(
+          height: AppDimensions.headerHeight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const MitraLogo(fontSize: 24),
+                BlocBuilder<DiamondBloc, DiamondState>(
+                  buildWhen: (a, b) => a.balance != b.balance,
+                  builder: (context, state) => CoinChip(
+                    coins: state.balance,
+                    onTap: () async {
+                      final diamonds = context.read<DiamondBloc>();
+                      await showDiamondPurchaseDialog(context);
+                      if (!diamonds.isClosed) {
+                        diamonds.add(
+                          const DiamondBalanceRequested(silent: true),
+                        );
+                      }
+                    },
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -796,7 +801,18 @@ class _BottomActionsState extends State<_BottomActions> {
                   ),
                 ),
               ),
-              const SizedBox(width: AppDimensions.md),
+              const SizedBox(width: AppDimensions.sm),
+              _GiftActionButton(
+                key: const ValueKey('details-gift'),
+                onPressed: profile.id.isEmpty
+                    ? null
+                    : () => showSendGiftSheet(
+                        context,
+                        partnerId: profile.id,
+                        partnerName: profile.name,
+                      ),
+              ),
+              const SizedBox(width: AppDimensions.sm),
               Expanded(
                 child: PrimaryButton(
                   label: AppStrings.callMe,
@@ -805,6 +821,51 @@ class _BottomActionsState extends State<_BottomActions> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GiftActionButton extends StatelessWidget {
+  const _GiftActionButton({super.key, required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: AppDimensions.buttonHeight,
+      decoration: BoxDecoration(
+        color: AppColors.pinkTint,
+        borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+        border: Border.all(color: AppColors.pink.withValues(alpha: 0.5)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.md),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.card_giftcard_rounded,
+                  size: 20,
+                  color: AppColors.pinkDeep,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  AppStrings.giftButtonLabel,
+                  style: AppTypography.button.copyWith(
+                    color: AppColors.pinkDeep,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

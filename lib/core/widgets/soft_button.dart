@@ -37,10 +37,14 @@ class SoftButton extends StatelessWidget {
                 Icon(icon, color: AppColors.sayHelloText, size: 20),
                 const SizedBox(width: AppDimensions.sm),
               ],
-              Text(
-                label,
-                style: AppTypography.button.copyWith(
-                  color: AppColors.sayHelloText,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.button.copyWith(
+                    color: AppColors.sayHelloText,
+                  ),
                 ),
               ),
             ],

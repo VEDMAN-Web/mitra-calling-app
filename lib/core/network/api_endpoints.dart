@@ -66,6 +66,10 @@ class ApiEndpoints {
   static String favorite(String profileId) =>
       '$discover/${Uri.encodeComponent(profileId)}/favorite';
 
+  /// POST `{giftId}`: sends a gift to that partner. `201 {diamondBalance, gift}`.
+  static String sendGift(String partnerId) =>
+      '$discover/${Uri.encodeComponent(partnerId)}/gift';
+
   /// POST `{partnerId}`: whether the user has enough diamonds for a call
   /// with that partner (`{hasEnoughDiamonds}`).
   static const String checkCallEligibility = '/api/calls/check-eligibility';

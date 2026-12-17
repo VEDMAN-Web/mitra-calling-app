@@ -7,6 +7,7 @@ import '../models/call_eligibility_response.dart';
 import '../models/call_token.dart';
 import '../models/discover_response.dart';
 import '../models/favorites_response.dart';
+import '../models/gift_model.dart';
 import '../models/partner_details_response.dart';
 import '../models/reel_model.dart';
 
@@ -123,6 +124,20 @@ class DiscoverRepository {
       );
     }
     return isFavorited;
+  }
+
+  /// `POST /api/discover/{partnerId}/gift` with `{giftId}`: sends a gift to
+  /// [partnerId]. Never retries automatically on timeout so a gift is never
+  /// charged twice. Throws `ApiException` on failure (400, 401, 402, 403, 404).
+  Future<SendGiftResponse> sendGift({
+    required String partnerId,
+    required String giftId,
+  }) async {
+    final response = await _api.post(
+      ApiEndpoints.sendGift(partnerId),
+      data: {'giftId': giftId},
+    );
+    return SendGiftResponse.fromJson(response.data);
   }
 
   /// `POST /api/calls/check-eligibility` with `{partnerId}`: whether the
