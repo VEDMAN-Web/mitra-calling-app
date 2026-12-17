@@ -1,10 +1,11 @@
-import 'dart:async';
+// Firebase is disabled: the code below is commented out.
+// import 'dart:async';
 
-import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:firebase_core/firebase_core.dart';
+// import 'package:firebase_analytics/firebase_analytics.dart';
+// import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../firebase_options.dart';
+// import '../../firebase_options.dart';
 import '../crash/crash_reporter.dart';
 
 /// Event names. One place, snake_case, so dashboards stay consistent.
@@ -42,10 +43,11 @@ class AnalyticsService {
 
   static final AnalyticsService instance = AnalyticsService._();
 
-  FirebaseAnalytics? _analytics;
+  // FirebaseAnalytics? _analytics;
   String _currentScreen = 'unknown';
 
-  bool get isEnabled => _analytics != null;
+  // bool get isEnabled => _analytics != null;
+  bool get isEnabled => false;
 
   /// Screen the user is on now; attached to taps and actions.
   String get currentScreen => _currentScreen;
@@ -53,51 +55,51 @@ class AnalyticsService {
   /// Initialises Firebase (reusing the existing [DefaultFirebaseOptions]) and
   /// Analytics. A failure leaves analytics disabled; the app keeps working.
   Future<void> init() async {
-    try {
-      await ensureFirebaseInitialized();
-      final analytics = FirebaseAnalytics.instance;
-      await analytics.setAnalyticsCollectionEnabled(true);
-      await analytics.setUserProperty(name: 'user_type', value: 'partner');
-      _analytics = analytics;
-    } catch (e) {
-      debugPrint('Analytics disabled: $e');
-    }
+    // try {
+      // await ensureFirebaseInitialized();
+      // final analytics = FirebaseAnalytics.instance;
+      // await analytics.setAnalyticsCollectionEnabled(true);
+      // await analytics.setUserProperty(name: 'user_type', value: 'partner');
+      // _analytics = analytics;
+    // } catch (e) {
+      // debugPrint('Analytics disabled: $e');
+    // }
   }
 
-  /// Initialises the default Firebase app exactly once. Shared with
-  /// Crashlytics so there is never a second initialisation.
-  static Future<void> ensureFirebaseInitialized() async {
-    try {
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(
-          options: DefaultFirebaseOptions.currentPlatform,
-        );
-      }
-    } catch (e, s) {
-      debugPrint('Firebase init failed: $e\n$s');
-    }
-  }
+  // /// Initialises the default Firebase app exactly once. Shared with
+  // /// Crashlytics so there is never a second initialisation.
+  // static Future<void> ensureFirebaseInitialized() async {
+    // try {
+      // if (Firebase.apps.isEmpty) {
+        // await Firebase.initializeApp(
+          // options: DefaultFirebaseOptions.currentPlatform,
+        // );
+      // }
+    // } catch (e, s) {
+      // debugPrint('Firebase init failed: $e\n$s');
+    // }
+  // }
 
   // ── Generic ──────────────────────────────────────────────────────────
 
   void logEvent(String name, [Map<String, Object?> params = const {}]) {
     CrashReporter.instance.log('event: $name on $_currentScreen');
-    final analytics = _analytics;
-    if (analytics == null) return;
-    try {
-      final clean = _sanitize({
-        'screen_name': _currentScreen,
-        'user_type': 'partner',
-        ...params,
-      });
-      unawaited(
-        analytics
-            .logEvent(name: name, parameters: clean)
-            .catchError((Object e) => debugPrint('Analytics error: $e')),
-      );
-    } catch (e) {
-      debugPrint('Analytics error: $e');
-    }
+    // final analytics = _analytics;
+    // if (analytics == null) return;
+    // try {
+      // final clean = _sanitize({
+        // 'screen_name': _currentScreen,
+        // 'user_type': 'partner',
+        // ...params,
+      // });
+      // unawaited(
+        // analytics
+            // .logEvent(name: name, parameters: clean)
+            // .catchError((Object e) => debugPrint('Analytics error: $e')),
+      // );
+    // } catch (e) {
+      // debugPrint('Analytics error: $e');
+    // }
   }
 
   // ── Navigation ───────────────────────────────────────────────────────
@@ -106,16 +108,16 @@ class AnalyticsService {
     _currentScreen = screenName;
     CrashReporter.instance.setScreen(screenName);
     CrashReporter.instance.log('screen: $screenName');
-    final analytics = _analytics;
-    if (analytics == null) return;
-    unawaited(
-      analytics
-          .logScreenView(
-            screenName: screenName,
-            screenClass: screenClass ?? screenName,
-          )
-          .catchError((Object e) => debugPrint('Analytics error: $e')),
-    );
+    // final analytics = _analytics;
+    // if (analytics == null) return;
+    // unawaited(
+      // analytics
+          // .logScreenView(
+            // screenName: screenName,
+            // screenClass: screenClass ?? screenName,
+          // )
+          // .catchError((Object e) => debugPrint('Analytics error: $e')),
+    // );
   }
 
   void logTabSelected(String tabName) {
@@ -142,10 +144,10 @@ class AnalyticsService {
 
   void logLogout() {
     logEvent(AnalyticsEvents.logout);
-    final analytics = _analytics;
-    if (analytics != null) {
-      unawaited(analytics.setUserId(id: null).catchError((_) {}));
-    }
+    // final analytics = _analytics;
+    // if (analytics != null) {
+      // unawaited(analytics.setUserId(id: null).catchError((_) {}));
+    // }
   }
 
   // ── Calls ────────────────────────────────────────────────────────────

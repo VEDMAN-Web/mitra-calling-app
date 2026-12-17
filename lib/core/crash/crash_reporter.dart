@@ -1,10 +1,11 @@
+// Firebase is disabled: the code below is commented out.
 import 'dart:isolate';
 
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+// import 'package:firebase_core/firebase_core.dart';
+// import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 
-import '../analytics/analytics_service.dart';
+// import '../analytics/analytics_service.dart';
 
 /// Single entry point for Firebase Crashlytics.
 ///
@@ -32,8 +33,9 @@ class CrashReporter {
     'CRASHLYTICS_TEST_CRASH',
   );
 
-  FirebaseCrashlytics? _crashlytics;
-  bool get isEnabled => _crashlytics != null;
+  // FirebaseCrashlytics? _crashlytics;
+  // bool get isEnabled => _crashlytics != null;
+  bool get isEnabled => false;
 
   static String get environment => kReleaseMode
       ? 'production'
@@ -45,31 +47,31 @@ class CrashReporter {
   /// installs the global error handlers. Call once, first thing in `main`.
   Future<void> init() async {
     // Firebase is initialised once, in AnalyticsService; this reuses it.
-    await AnalyticsService.ensureFirebaseInitialized();
+    // await AnalyticsService.ensureFirebaseInitialized();
     _installHandlers();
-    if (Firebase.apps.isEmpty) return;
-    try {
-      final crashlytics = FirebaseCrashlytics.instance;
-      final collect = !kDebugMode || _enabledInDebug;
-      await crashlytics.setCrashlyticsCollectionEnabled(collect);
-      _crashlytics = crashlytics;
-      await Future.wait([
-        crashlytics.setCustomKey('environment', environment),
-        crashlytics.setCustomKey('user_type', 'partner'),
-        crashlytics.setCustomKey('screen', 'launch'),
-      ]);
-    } catch (e, s) {
-      debugPrint('Crashlytics disabled: $e\n$s');
-    }
+    // if (Firebase.apps.isEmpty) return;
+    // try {
+      // final crashlytics = FirebaseCrashlytics.instance;
+      // final collect = !kDebugMode || _enabledInDebug;
+      // await crashlytics.setCrashlyticsCollectionEnabled(collect);
+      // _crashlytics = crashlytics;
+      // await Future.wait([
+        // crashlytics.setCustomKey('environment', environment),
+        // crashlytics.setCustomKey('user_type', 'partner'),
+        // crashlytics.setCustomKey('screen', 'launch'),
+      // ]);
+    // } catch (e, s) {
+      // debugPrint('Crashlytics disabled: $e\n$s');
+    // }
   }
 
   void _installHandlers() {
     // Flutter framework errors (build, layout, paint, gestures…).
     FlutterError.onError = (details) {
       FlutterError.presentError(details); // keep the normal console output
-      final c = _crashlytics;
-      if (c == null) return;
-      c.recordFlutterFatalError(details).catchError(_reportFailure);
+      // final c = _crashlytics;
+      // if (c == null) return;
+      // c.recordFlutterFatalError(details).catchError(_reportFailure);
     };
 
     // Uncaught async errors and platform-channel errors.
@@ -102,25 +104,25 @@ class CrashReporter {
 
   /// A short breadcrumb attached to the next crash report.
   void log(String message) {
-    final c = _crashlytics;
-    if (c == null) return;
-    try {
-      c.log(redact(message)).catchError(_reportFailure);
-    } catch (e) {
-      debugPrint('Crashlytics log failed: $e');
-    }
+    // final c = _crashlytics;
+    // if (c == null) return;
+    // try {
+      // c.log(redact(message)).catchError(_reportFailure);
+    // } catch (e) {
+      // debugPrint('Crashlytics log failed: $e');
+    // }
   }
 
   void setScreen(String screen) => _setKey('screen', screen);
 
   void _setKey(String key, Object value) {
-    final c = _crashlytics;
-    if (c == null) return;
-    try {
-      c.setCustomKey(key, value).catchError(_reportFailure);
-    } catch (e) {
-      debugPrint('Crashlytics key failed: $e');
-    }
+    // final c = _crashlytics;
+    // if (c == null) return;
+    // try {
+      // c.setCustomKey(key, value).catchError(_reportFailure);
+    // } catch (e) {
+      // debugPrint('Crashlytics key failed: $e');
+    // }
   }
 
   void _record(
@@ -129,28 +131,28 @@ class CrashReporter {
     required bool fatal,
     String? reason,
   }) {
-    final c = _crashlytics;
-    if (c == null) return;
-    try {
-      final text = error.toString();
-      final safe = redact(text);
-      c
-          .recordError(
-            // Keep the original object (type + grouping) unless it carried
-            // something sensitive.
-            safe == text ? error : _RedactedError(error.runtimeType, safe),
-            stack,
-            reason: reason,
-            fatal: fatal,
-          )
-          .catchError(_reportFailure);
-    } catch (e) {
-      debugPrint('Crashlytics record failed: $e');
-    }
+    // final c = _crashlytics;
+    // if (c == null) return;
+    // try {
+      // final text = error.toString();
+      // final safe = redact(text);
+      // c
+          // .recordError(
+            // // Keep the original object (type + grouping) unless it carried
+            // // something sensitive.
+            // safe == text ? error : _RedactedError(error.runtimeType, safe),
+            // stack,
+            // reason: reason,
+            // fatal: fatal,
+          // )
+          // .catchError(_reportFailure);
+    // } catch (e) {
+      // debugPrint('Crashlytics record failed: $e');
+    // }
   }
 
-  static void _reportFailure(Object e) =>
-      debugPrint('Crashlytics call failed: $e');
+  // static void _reportFailure(Object e) =>
+      // debugPrint('Crashlytics call failed: $e');
 
   // ── Redaction ────────────────────────────────────────────────────────
 
@@ -192,31 +194,31 @@ class CrashReporter {
   /// with `--dart-define=CRASHLYTICS_TEST_CRASH=true`.
   Future<void> runTestCrash() async {
     if (!testCrashRequested) return;
-    final c = _crashlytics;
-    if (c == null) {
-      debugPrint(
-        'Test crash skipped: Crashlytics is disabled in this build '
-        '(add --dart-define=CRASHLYTICS_IN_DEBUG=true).',
-      );
-      return;
-    }
-    log('Controlled Crashlytics test started');
-    try {
-      throw StateError('Crashlytics test non-fatal error');
-    } catch (e, s) {
-      recordNonFatal(e, s, reason: 'controlled_test');
-    }
-    await Future<void>.delayed(const Duration(seconds: 2));
-    c.crash(); // Fatal native crash; reported on the next launch.
+    // final c = _crashlytics;
+    // if (c == null) {
+      // debugPrint(
+        // 'Test crash skipped: Crashlytics is disabled in this build '
+        // '(add --dart-define=CRASHLYTICS_IN_DEBUG=true).',
+      // );
+      // return;
+    // }
+    // log('Controlled Crashlytics test started');
+    // try {
+      // throw StateError('Crashlytics test non-fatal error');
+    // } catch (e, s) {
+      // recordNonFatal(e, s, reason: 'controlled_test');
+    // }
+    // await Future<void>.delayed(const Duration(seconds: 2));
+    // c.crash(); // Fatal native crash; reported on the next launch.
   }
 }
 
-/// An error whose message had sensitive text removed; keeps the original type
-/// name so reports still group sensibly.
-class _RedactedError implements Exception {
-  _RedactedError(this.type, this.message);
-  final Type type;
-  final String message;
-  @override
-  String toString() => '$type: $message';
-}
+// /// An error whose message had sensitive text removed; keeps the original type
+// /// name so reports still group sensibly.
+// class _RedactedError implements Exception {
+  // _RedactedError(this.type, this.message);
+  // final Type type;
+  // final String message;
+  // @override
+  // String toString() => '$type: $message';
+// }

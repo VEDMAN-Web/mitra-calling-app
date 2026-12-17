@@ -282,7 +282,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Uploads dSYMs to Crashlytics (Swift Package Manager checkout).\nCRASHLYTICS_RUN=\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\nif [ -f \"$CRASHLYTICS_RUN\" ]; then \"$CRASHLYTICS_RUN\"; else echo \"warning: Crashlytics run script not found\"; fi\n";
+			shellScript = "# Uploads dSYMs to Crashlytics (Swift Package Manager checkout).\n# CRASHLYTICS_RUN=\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\n# if [ -f \"$CRASHLYTICS_RUN\" ]; then \"$CRASHLYTICS_RUN\"; else echo \"warning: Crashlytics run script not found\"; fi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
