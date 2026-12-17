@@ -1,6 +1,6 @@
 import { Server } from "socket.io";
 import { Types } from "mongoose";
-import { CallLog, CallStatus, ICallLog } from "../../models/CallLog";
+import { CallInitiator, CallLog, CallStatus, ICallLog } from "../../models/CallLog";
 import { Partner } from "../../models/Partner";
 import { User } from "../../models/User";
 import { PartnerVideoView } from "../../models/PartnerVideoView";
@@ -79,7 +79,8 @@ export async function prepareCloudVideoCall(callerId: string, partnerId: string)
 export async function startCloudVideoCall(
   io: Server | undefined,
   callerId: string,
-  partnerId: string
+  partnerId: string,
+  initiatedBy: CallInitiator = "user"
 ): Promise<CloudVideoCallResult> {
   const { partner, caller, videoUrl, remainingVideos, allVideosWatched } = await prepareCloudVideoCall(
     callerId,
@@ -91,7 +92,7 @@ export async function startCloudVideoCall(
     partnerId: partner._id,
     type: "video",
     status: "ongoing",
-    initiatedBy: "user",
+    initiatedBy,
     isCloudVideo: true,
     videoUrl,
     requestedAt: new Date(),

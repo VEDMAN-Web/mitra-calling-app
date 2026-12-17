@@ -27,9 +27,17 @@ export async function checkCallEligibility(req: Request, res: Response) {
 }
 
 export async function getAgoraToken(req: Request, res: Response) {
-  const { partnerId } = req.body as { partnerId?: string };
-  console.log(`AgoraToken: request from user ${req.userId} for partner ${partnerId}`);
-  const result = await startCloudVideoCall(req.app.get("io"), req.userId!, partnerId || "");
+  const { partnerId, initiatedBy } = req.body as { partnerId?: string; initiatedBy?: string };
+  if (initiatedBy !== undefined && initiatedBy !== "user" && initiatedBy !== "partner") {
+    throw new HttpError(400, "initiatedBy must be 'user' or 'partner'");
+  }
+  console.log(`AgoraToken: request from user ${req.userId} for partner ${partnerId} initiatedBy=${initiatedBy ?? "user"}`);
+  const result = await startCloudVideoCall(
+    req.app.get("io"),
+    req.userId!,
+    partnerId || "",
+    initiatedBy
+  );
 
   res.json({
     channel: result.channel,

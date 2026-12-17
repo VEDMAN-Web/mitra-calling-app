@@ -104,6 +104,7 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *             required: [partnerId]
  *             properties:
  *               partnerId: { type: string, description: "MongoDB ObjectId of the partner the user intends to connect with." }
+ *               initiatedBy: { type: string, enum: [user, partner], default: user, description: "Who initiated the call (pass 'partner' when the user accepted a partner-side/incoming call)." }
  *     responses:
  *       200:
  *         description: Agora token, channel, and call details
