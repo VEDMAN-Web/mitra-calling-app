@@ -195,8 +195,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   ModalRoute<Object?>? _homeRoute;
   bool _appActive = true;
   bool _schedulerInitialized = false;
-  bool _awaitingDiscoverReentry = false;
-  bool _wasAwayFromDiscover = false;
   bool _checkingIncomingRecordedCall = false;
 
   bool get _onDiscoverScreen =>
@@ -204,10 +202,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       (_homeRoute?.isCurrent ?? true);
 
   /// Starts the automatic incoming call scheduler when the user first reaches
-  /// the loaded Discover screen. Once initialized, it runs independently of
-  /// tab/route navigation, pausing only when a call is active/ringing or the
-  /// app is backgrounded. After all 3 calls complete, it disposes until the
-  /// user navigates to Discover again.
+  /// the loaded Discover screen after launch/login. Once started, it runs
+  /// across all screens while in the foreground, pausing only when a call is
+  /// active/ringing or the app is backgrounded. After all 3 calls finish, it
+  /// disposes for the rest of this app session; a fresh app launch starts a
+  /// fresh sequence of 3 calls.
   void _syncRecordedCalls() {
     if (!mounted || !context.read<StartupPopups>().recordedCalls) return;
     final discover = context.read<DiscoverBloc>().state;
@@ -215,27 +214,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final hasEligible = discover.profiles.any(
       (p) => !p.isReal && p.isOnline && p.id.isNotEmpty,
     );
-    final onDiscover = _onDiscoverScreen;
-
-    if (_awaitingDiscoverReentry) {
-      if (!onDiscover) {
-        _wasAwayFromDiscover = true;
-        return;
-      }
-      if (_wasAwayFromDiscover &&
-          _appActive &&
-          discoverLoaded &&
-          hasEligible &&
-          _incomingRoute == null &&
-          !_checkingIncomingRecordedCall &&
-          _noCallGoingOn) {
-        _awaitingDiscoverReentry = false;
-        _wasAwayFromDiscover = false;
-        _recordedCalls.reset();
-        _recordedCalls.start();
-      }
-      return;
-    }
 
     if (_schedulerInitialized &&
         !_recordedCalls.hasPending &&
@@ -243,14 +221,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         !_checkingIncomingRecordedCall &&
         _noCallGoingOn) {
       _recordedCalls.dispose();
-      _awaitingDiscoverReentry = true;
-      _wasAwayFromDiscover = !onDiscover;
       return;
     }
 
     if (!_schedulerInitialized) {
       if (!(_appActive &&
-          onDiscover &&
+          _onDiscoverScreen &&
           discoverLoaded &&
           hasEligible &&
           _incomingRoute == null &&

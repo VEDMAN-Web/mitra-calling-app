@@ -934,7 +934,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('after 3 calls complete, navigating away and back to Discover starts fresh sequence', (
+    testWidgets('after 3 calls complete, returning to Discover stays stopped until fresh app launch', (
       tester,
     ) async {
       await openHome(tester);
@@ -950,11 +950,10 @@ void main() {
       expect(ringing, findsOneWidget);
       await tester.tap(decline);
 
-      // Staying on Discover after 3 calls: nothing more triggers.
+      // Staying on Discover or returning to Discover in same session: nothing more triggers.
       await seconds(tester, 40);
       expect(ringing, findsNothing);
 
-      // Navigate away to Chats, then return to Discover -> fresh sequence begins.
       await tester.tap(find.text('Chats'));
       await tester.pump();
       await seconds(tester, 10);
@@ -962,8 +961,26 @@ void main() {
 
       await tester.tap(find.text('Discover'));
       await tester.pump();
+      await seconds(tester, 30);
+      expect(ringing, findsNothing);
+
+      // Unmount current app session and launch fresh (simulating app kill + relaunch).
+      await tester.pumpWidget(const SizedBox());
+      await openHome(tester);
       await seconds(tester, 8);
       expect(ringing, findsOneWidget);
+      await tester.tap(decline);
+
+      await seconds(tester, 16);
+      expect(ringing, findsOneWidget);
+      await tester.tap(decline);
+
+      await seconds(tester, 21);
+      expect(ringing, findsOneWidget);
+      await tester.tap(decline);
+
+      await seconds(tester, 30);
+      expect(ringing, findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 
