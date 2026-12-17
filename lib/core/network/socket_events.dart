@@ -49,4 +49,13 @@ class SocketEvents {
   /// Client → server, once this device's Agora join succeeds:
   /// `{callId, intervalSeconds?}`; ack `{ok: true}` or `{error}`.
   static const String callJoined = 'call:joined';
+
+  /// Server → client: `{callId, amountDiamonds, amountInr, chunkSeconds}`.
+  static const String callEarningCredited = 'call:earning_credited';
+
+  /// Server → client: `{..., bonusInr}`.
+  static const String giftReceived = 'gift:received';
+
+  /// Server → client: `{type, title?, message?, data?}`.
+  static const String notificationNew = 'notification:new';
 }

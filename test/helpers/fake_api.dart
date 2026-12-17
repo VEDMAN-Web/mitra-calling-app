@@ -267,14 +267,17 @@ class FakeApi implements HttpClientAdapter {
     }),
     'GET /partners/payout-account': (_) => const FakeReply({'account': null}),
     'PUT /partners/payout-account': (r) => FakeReply({
-      'account': {...(r.data as Map), 'status': 'pending'},
+      'account': {...(r.data as Map), 'status': 'approved'},
     }),
     'GET /partners/withdrawals': (_) =>
         const FakeReply({'page': 1, 'limit': 20, 'requests': []}),
     'POST /partners/withdrawals': (r) => FakeReply({
       '_id': 'w1',
       'amountPaise': (r.data as Map)['amountPaise'],
-      'status': 'pending',
+      'status': 'requested',
+      'payoutMode': 'manual',
+      'payTo': {'method': 'upi', 'maskedTo': 'UPI ••••axis'},
+      'requestedAt': '2026-12-17T08:00:00Z',
     }, status: 201),
   };
 }

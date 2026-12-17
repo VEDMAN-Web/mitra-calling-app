@@ -43,7 +43,7 @@ final _screens = <(String, Object?, String)>[
   (AppRoutes.chatDetails, _rahul, AppStrings.videoCallRequest),
   (AppRoutes.home, HomeTab.rewards.index, AppStrings.giftHistory),
   (AppRoutes.payoutSummary, null, AppStrings.dailyPayoutSummary),
-  (AppRoutes.home, HomeTab.me.index, AppStrings.verifiedPartner),
+  (AppRoutes.home, HomeTab.me.index, AppStrings.editProfile),
   (AppRoutes.wallet, null, AppStrings.availableBalance),
   (AppRoutes.payoutAccount, null, AppStrings.savePayoutDetails),
 ];
@@ -396,16 +396,38 @@ void main() {
   testWidgets('wallet withdrawal is requested', (tester) async {
     _setSize(tester, const Size(412, 915));
     final api = FakeApi();
+    api.routes['GET /partners/wallet'] = (_) => const FakeReply({
+      'availablePaise': 125000,
+      'pendingPaise': 0,
+      'earnedTodayPaise': 90000,
+      'canWithdraw': true,
+    });
+    api.routes['GET /partners/payout-account'] = (_) => const FakeReply({
+      'account': {
+        'method': 'upi',
+        'maskedTo': 'UPI ••••axis',
+        'hasPan': true,
+        'status': 'approved',
+      },
+    });
     final deps = await fakeDependencies(api);
     await tester.pumpWidget(_harness(deps, AppRoutes.wallet, null));
     await tester.pumpAndSettle();
-    expect(find.text('💎1250'), findsOneWidget);
+    expect(find.text('₹1250'), findsOneWidget);
     await tester.tap(find.text(AppStrings.withdraw));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '100');
+    await tester.enterText(find.byType(TextField), '500');
     await tester.tap(find.text(AppStrings.requestWithdrawal));
     await tester.pumpAndSettle();
     expect(api.paths('POST'), contains('/partners/withdrawals'));
+    expect(
+      api.requests
+          .lastWhere(
+            (r) => r.method == 'POST' && r.path == '/partners/withdrawals',
+          )
+          .data,
+      {'amountPaise': 50000},
+    );
     expect(find.text(AppStrings.withdrawalRequested), findsOneWidget);
     await _teardown(tester);
   });

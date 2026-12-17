@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -7,6 +9,7 @@ import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/partner_repository.dart';
+import '../../../data/repositories/wallet_repository.dart';
 import '../../chats/bloc/chats_bloc.dart';
 import '../../chats/view/chats_screen.dart';
 import '../../dashboard/bloc/dashboard_bloc.dart';
@@ -55,6 +58,7 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final partners = context.read<PartnerRepository>();
+    final wallet = context.read<WalletRepository>();
     return MultiBlocProvider(
       providers: [
         BlocProvider(
@@ -66,6 +70,18 @@ class HomeScreen extends StatelessWidget {
           create: (ctx) => DashboardBloc(
             repository: partners,
             reconnected: ctx.read<ChatRepository>().reconnected,
+            earningsUpdated: Stream<void>.multi((controller) {
+              final s1 = wallet.giftReceivedEvents.listen(
+                (_) => controller.add(null),
+              );
+              final s2 = wallet.callEarningEvents.listen(
+                (_) => controller.add(null),
+              );
+              controller.onCancel = () async {
+                await s1.cancel();
+                await s2.cancel();
+              };
+            }),
           )..add(const DashboardStarted()),
         ),
         BlocProvider(
@@ -78,9 +94,10 @@ class HomeScreen extends StatelessWidget {
                 ..add(const ChatsStarted()),
         ),
         BlocProvider(
-          create: (_) =>
-              GiftRewardsBloc(repository: partners)
-                ..add(const GiftRewardsStarted()),
+          create: (_) => GiftRewardsBloc(
+            repository: partners,
+            giftReceived: wallet.giftReceivedEvents.map((_) {}),
+          )..add(const GiftRewardsStarted()),
         ),
         BlocProvider(
           create: (ctx) => ProfileBloc(

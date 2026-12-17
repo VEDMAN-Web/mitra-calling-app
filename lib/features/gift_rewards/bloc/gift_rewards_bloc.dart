@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -13,13 +15,17 @@ part 'gift_rewards_state.dart';
 
 /// Today's gift totals plus the paginated gift history.
 class GiftRewardsBloc extends Bloc<GiftRewardsEvent, GiftRewardsState> {
-  GiftRewardsBloc({required this._repository})
-    : super(const GiftRewardsState()) {
+  GiftRewardsBloc({
+    required this._repository,
+    Stream<void> giftReceived = const Stream.empty(),
+  }) : super(const GiftRewardsState()) {
     on<GiftRewardsStarted>(_onStarted);
     on<GiftRewardsMoreRequested>(_onMore);
+    _giftSub = giftReceived.listen((_) => add(const GiftRewardsStarted()));
   }
 
   final PartnerRepository _repository;
+  late final StreamSubscription<void> _giftSub;
 
   /// Also used for refresh and retry.
   Future<void> _onStarted(
@@ -62,5 +68,11 @@ class GiftRewardsBloc extends Bloc<GiftRewardsEvent, GiftRewardsState> {
       // Keep what is loaded; scrolling again retries.
       emit(state.copyWith(gifts: state.gifts.loadingMore(false)));
     }
+  }
+
+  @override
+  Future<void> close() async {
+    await _giftSub.cancel();
+    return super.close();
   }
 }

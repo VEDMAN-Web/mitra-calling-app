@@ -143,15 +143,15 @@ class _SettingsList extends StatelessWidget {
                 bloc.add(const ProfileStarted());
               },
             ),
-            // ListCardRow(
-            //   padding: rowPadding,
-            //   leading: const IconTile(emoji: '💰'),
-            //   title: AppStrings.walletPayouts,
-            //   analyticsName: AppStrings.walletPayouts,
-            //   subtitle: AppStrings.walletPayoutsDesc,
-            //   trailing: const RowChevron(),
-            //   onTap: () => navigator.pushNamed(AppRoutes.wallet),
-            // ),
+            ListCardRow(
+              padding: rowPadding,
+              leading: const IconTile(emoji: '💰'),
+              title: AppStrings.walletPayouts,
+              analyticsName: AppStrings.walletPayouts,
+              subtitle: AppStrings.walletPayoutsDesc,
+              trailing: const RowChevron(),
+              onTap: () => navigator.pushNamed(AppRoutes.wallet),
+            ),
             ListCardRow(
               padding: rowPadding,
               leading: const IconTile(emoji: '📊'),

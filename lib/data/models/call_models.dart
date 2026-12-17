@@ -138,3 +138,37 @@ class EndedCall extends Equatable {
   @override
   List<Object?> get props => [callId, durationSeconds, reason];
 }
+
+/// Real-time call earning chunk (`call:earning_credited`).
+class CallEarningCredited extends Equatable {
+  const CallEarningCredited({
+    required this.callId,
+    this.amountDiamonds = 0,
+    this.amountInr = 0,
+    this.chunkSeconds = 60,
+  });
+
+  static CallEarningCredited? tryParse(Object? data) {
+    final json = Json.map(data);
+    if (json.isEmpty) return null;
+    final amountInr = Json.number(json['amountInr']) ?? 0;
+    final amountDiamonds = Json.integer(json['amountDiamonds']) ?? 0;
+    if (amountInr <= 0 && amountDiamonds <= 0) return null;
+    return CallEarningCredited(
+      callId: Json.id(json['callId']),
+      amountDiamonds: amountDiamonds,
+      amountInr: amountInr,
+      chunkSeconds: Json.integer(json['chunkSeconds']) ?? 60,
+    );
+  }
+
+  final String callId;
+  final int amountDiamonds;
+  final num amountInr;
+  final int chunkSeconds;
+
+  int get amountPaise => (amountInr * 100).round();
+
+  @override
+  List<Object?> get props => [callId, amountDiamonds, amountInr, chunkSeconds];
+}

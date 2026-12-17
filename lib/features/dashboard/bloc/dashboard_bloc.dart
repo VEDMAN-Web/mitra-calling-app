@@ -17,6 +17,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
   DashboardBloc({
     required this._repository,
     Stream<void> reconnected = const Stream.empty(),
+    Stream<void> earningsUpdated = const Stream.empty(),
   }) : super(const DashboardState()) {
     on<DashboardStarted>(_onStarted);
     on<DashboardOnlineToggled>(_onToggled);
@@ -24,10 +25,14 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     _reconnected = reconnected.listen(
       (_) => add(const DashboardStatusRefreshed()),
     );
+    _earningsUpdated = earningsUpdated.listen(
+      (_) => add(const DashboardStatusRefreshed()),
+    );
   }
 
   final PartnerRepository _repository;
   late final StreamSubscription<void> _reconnected;
+  late final StreamSubscription<void> _earningsUpdated;
 
   /// Also used for pull-to-refresh and retry.
   Future<void> _onStarted(
@@ -106,6 +111,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
   @override
   Future<void> close() async {
     await _reconnected.cancel();
+    await _earningsUpdated.cancel();
     return super.close();
   }
 }

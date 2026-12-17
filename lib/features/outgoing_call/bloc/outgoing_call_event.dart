@@ -86,3 +86,11 @@ class _OutgoingEngineEvent extends OutgoingCallEvent {
 class _OutgoingTicked extends OutgoingCallEvent {
   const _OutgoingTicked();
 }
+
+class _OutgoingEarningCredited extends OutgoingCallEvent {
+  const _OutgoingEarningCredited(this.credit);
+  final CallEarningCredited credit;
+
+  @override
+  List<Object?> get props => [credit];
+}

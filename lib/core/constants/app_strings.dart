@@ -441,40 +441,81 @@ class AppStrings {
 
   // Wallet
   static const String wallet = 'Wallet';
-  static const String availableBalance = 'Available balance';
-  static const String pendingLabel = 'Pending';
+  static const String availableBalance = 'Available to withdraw';
+  static const String pendingLabel = 'Pending withdrawal';
   static const String earnedToday = 'Earned today';
+  static const String todayEarningsNote =
+      'Today’s earnings become withdrawable the next day.';
   static const String withdraw = 'Withdraw';
   static const String withdrawMoney = 'Withdraw money';
-  static const String amountHint = 'Amount in 💎';
+  static const String amountHint = 'Amount in ₹';
   static const String requestWithdrawal = 'Request withdrawal';
-  static const String withdrawalRequested = 'Withdrawal requested';
+  static const String withdrawalRequested =
+      'Withdrawal request submitted! Admin will process it shortly.';
+  static const String withdrawalProcessing =
+      'Payout is being processed automatically via RazorpayX.';
+  static const String withdrawalPaidSuccess = 'Payment sent successfully!';
   static const String invalidAmount = 'Enter a valid amount';
+  static const String minWithdrawalError = 'Minimum withdrawal amount is ₹500.';
+  static const String exceedsBalanceError =
+      'Amount exceeds your available balance.';
+  static const String payoutNotApprovedError =
+      'Please add or update your UPI/Bank payout details first';
+  static const String activeWithdrawalError =
+      'You already have a withdrawal request waiting';
+  static const String goToPayoutDetails = 'Payout details';
   static String maxWithdrawal(String amount) => 'Available: $amount';
   static const String payoutDetails = 'Payout details';
   static const String addPayoutDetails = 'Add payout details';
+  static const String addPayoutDetailsPrompt =
+      'Add UPI or Bank Account to receive payouts.';
   static const String addPayoutDetailsDesc =
       'Add UPI or bank details to withdraw your earnings';
   static const String edit = 'Edit';
+  static const String editPayoutDetails = 'Edit details';
+  static const String updateAndResubmit = 'Update & Resubmit';
   static const String transactions = 'Transactions';
   static const String withdrawals = 'Withdrawals';
   static const String noTransactions = 'No wallet activity yet';
   static const String noWithdrawalRequests = 'No withdrawal requests yet';
   static const String statusPending = 'Pending';
-  static const String statusApproved = 'Approved';
+  static const String statusRequestedPending = 'Requested / Pending';
+  static const String statusProcessing = 'Processing';
+  static const String statusApproved = 'Approved ✓';
   static const String statusRejected = 'Rejected';
-  static const String statusPaid = 'Paid';
+  static const String statusPaid = 'Paid ✓';
+  static const String razorpayxProcessingNote =
+      'RazorpayX transfer in progress';
+  static const String withdrawalRefundedNote =
+      'Amount has been refunded to your wallet';
+  static const String copyUtr = 'Copy';
+  static const String utrCopied = 'UTR copied';
 
   // Payout account
   static const String payoutMethod = 'Payout method';
   static const String upiId = 'UPI ID';
   static const String upiHint = 'name@bank';
+  static const String invalidUpiError = 'Enter a valid UPI ID (e.g. name@bank)';
   static const String accountHolder = 'Account holder name';
   static const String accountNumber = 'Account number';
   static const String ifsc = 'IFSC code';
+  static const String invalidIfscError = 'Enter a valid 11-character IFSC code';
   static const String panOptional = 'PAN (optional)';
-  static const String payoutAccountNote =
-      'Any change is reviewed by Crush Call before you can withdraw.';
-  static const String payoutSaved = 'Payout details saved • pending review';
+  static const String invalidPanError =
+      'Enter a valid 10-character PAN (e.g. ABCDE1234F)';
+  static const String payoutRejectedUpdatePrompt =
+      'Please update your payout details below to continue withdrawing.';
+  static const String payoutSaved = 'Payout details saved';
   static const String savePayoutDetails = 'Save payout details';
+
+  // Live earnings & notifications
+  static String callEarned(String amount) => 'Earned $amount';
+  static String giftPopupTitle(String emoji, String name) =>
+      '$emoji $name received!';
+  static String giftPopupBonus(String bonus) => 'Bonus: +$bonus';
+  static const String payoutRejectedNotice = 'Your payout details were rejected';
+  static const String withdrawalPaidNotice =
+      'Your withdrawal has been paid!';
+  static const String withdrawalRejectedNotice =
+      'Withdrawal rejected. Amount has been refunded to your wallet.';
 }

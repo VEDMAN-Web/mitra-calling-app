@@ -24,6 +24,14 @@ class Formatters {
   /// 12550 paise → "💎125.50".
   static String paise(int paise) => rupees(paise / 100);
 
+  /// 500 → "₹500", 12.5 → "₹12.50".
+  static String inr(num amount) => amount == amount.roundToDouble()
+      ? '₹${amount.round()}'
+      : '₹${amount.toStringAsFixed(2)}';
+
+  /// 12550 paise → "₹125.50", 50000 paise → "₹500".
+  static String inrPaise(int paise) => inr(paise / 100);
+
   /// 120 → "💎120".
   static String diamonds(int amount) => '💎$amount';
 

@@ -10,6 +10,7 @@ import '../../../core/services/call_permissions.dart';
 import '../../../core/services/video_call_engine.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/avatars.dart';
+import '../../../core/widgets/call_earning_badge.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../data/models/partner_user.dart';
 import '../../../data/repositories/call_repository.dart';
@@ -418,12 +419,19 @@ class _LiveCallView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: _CallHeader(
-                        name: user.name,
-                        photo: photo,
-                        status: state.isReconnecting
-                            ? AppStrings.callReconnecting
-                            : Formatters.duration(state.elapsedSeconds),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _CallHeader(
+                            name: user.name,
+                            photo: photo,
+                            status: state.isReconnecting
+                                ? AppStrings.callReconnecting
+                                : Formatters.duration(state.elapsedSeconds),
+                          ),
+                          CallEarningBadge(earnedPaise: state.earnedPaise),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 12),

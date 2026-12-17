@@ -89,3 +89,11 @@ class _CallRemoteGone extends CallEvent {
   @override
   List<Object?> get props => [callId];
 }
+
+class _CallEarningCredited extends CallEvent {
+  const _CallEarningCredited(this.credit);
+  final CallEarningCredited credit;
+
+  @override
+  List<Object?> get props => [credit];
+}

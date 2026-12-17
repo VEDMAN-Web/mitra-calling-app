@@ -31,6 +31,7 @@ class OutgoingCallState extends Equatable {
     this.isEnding = false,
     this.remoteUid,
     this.elapsedSeconds = 0,
+    this.earnedPaise = 0,
     this.isMuted = false,
     this.isSpeakerOn = true,
     this.isReconnecting = false,
@@ -63,6 +64,9 @@ class OutgoingCallState extends Equatable {
 
   /// Talk time, counted from when the user joined.
   final int elapsedSeconds;
+
+  /// Live earnings accumulated during this call, in paise.
+  final int earnedPaise;
   final bool isMuted;
   final bool isSpeakerOn;
   final bool isReconnecting;
@@ -87,6 +91,7 @@ class OutgoingCallState extends Equatable {
     bool? isEnding,
     Object? remoteUid = _keep,
     int? elapsedSeconds,
+    int? earnedPaise,
     bool? isMuted,
     bool? isSpeakerOn,
     bool? isReconnecting,
@@ -99,6 +104,7 @@ class OutgoingCallState extends Equatable {
     isEnding: isEnding ?? this.isEnding,
     remoteUid: identical(remoteUid, _keep) ? this.remoteUid : remoteUid as int?,
     elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
+    earnedPaise: earnedPaise ?? this.earnedPaise,
     isMuted: isMuted ?? this.isMuted,
     isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
     isReconnecting: isReconnecting ?? this.isReconnecting,
@@ -123,6 +129,7 @@ class OutgoingCallState extends Equatable {
     isEnding: isEnding,
     remoteUid: remoteUid,
     elapsedSeconds: elapsedSeconds,
+    earnedPaise: earnedPaise,
     isMuted: isMuted,
     isSpeakerOn: isSpeakerOn,
     isReconnecting: isReconnecting,
@@ -141,6 +148,7 @@ class OutgoingCallState extends Equatable {
     isEnding,
     remoteUid,
     elapsedSeconds,
+    earnedPaise,
     isMuted,
     isSpeakerOn,
     isReconnecting,

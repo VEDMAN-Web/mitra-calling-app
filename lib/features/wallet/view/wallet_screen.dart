@@ -17,6 +17,7 @@ import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../../core/widgets/tip_card.dart';
 import '../../../data/models/wallet_models.dart';
 import '../../../data/repositories/wallet_repository.dart';
 import '../bloc/wallet_bloc.dart';
@@ -32,7 +33,7 @@ class WalletScreen extends StatelessWidget {
           WalletBloc(repository: ctx.read<WalletRepository>())
             ..add(const WalletStarted()),
       child: BlocListener<WalletBloc, WalletState>(
-        listenWhen: (p, c) => p.noticeId != c.noticeId,
+        listenWhen: (p, c) => p.noticeId != c.noticeId && c.notice != null,
         listener: (context, state) =>
             AppSnackbar.show(context, state.notice!, isError: state.isError),
         child: Scaffold(
@@ -103,17 +104,18 @@ class _Content extends StatelessWidget {
       children: [
         _BalanceCard(
           wallet: wallet,
+          account: state.account,
+          activeWithdrawal: state.activeWithdrawal,
           isWithdrawing: state.isWithdrawing,
-          onWithdraw: () => _withdraw(context, wallet),
+          onOpenPayoutAccount: () => _openPayoutAccount(context, state.account),
+          onWithdraw: () => _withdraw(context, state),
         ),
+        const SizedBox(height: 12),
+        const TipCard(text: AppStrings.todayEarningsNote),
         const SizedBox(height: 15),
         _PayoutAccountCard(
           account: state.account,
-          onTap: () async {
-            final saved = await Navigator.of(context)
-                .pushNamed(AppRoutes.payoutAccount, arguments: state.account);
-            if (saved == true) bloc.add(const WalletStarted());
-          },
+          onTap: () => _openPayoutAccount(context, state.account),
         ),
         const SizedBox(height: 24),
         Row(
@@ -138,9 +140,20 @@ class _Content extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        if (isTransactions) ..._transactions(state) else ..._withdrawals(state),
+        if (isTransactions) ..._transactions(state) else ..._withdrawals(context, state),
       ],
     );
+  }
+
+  Future<void> _openPayoutAccount(
+    BuildContext context,
+    PayoutAccount? account,
+  ) async {
+    final bloc = context.read<WalletBloc>();
+    final saved = await Navigator.of(
+      context,
+    ).pushNamed(AppRoutes.payoutAccount, arguments: account);
+    if (saved == true && context.mounted) bloc.add(const WalletStarted());
   }
 
   List<Widget> _transactions(WalletState state) {
@@ -173,12 +186,12 @@ class _Content extends StatelessWidget {
                   ? null
                   : Formatters.dateTime(t.createdAt!),
               trailing: Text(
-                '${t.isCredit ? '+' : '−'}'
-                '${Formatters.paise(t.amountPaise.abs())}',
+                '${t.isCredit ? '+' : '-'}'
+                '${Formatters.inrPaise(t.amountPaise.abs())}',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: t.isCredit ? AppColors.success : AppColors.heading,
+                  color: t.isCredit ? AppColors.success : AppColors.decline,
                 ),
               ),
             ),
@@ -188,7 +201,7 @@ class _Content extends StatelessWidget {
     ];
   }
 
-  List<Widget> _withdrawals(WalletState state) {
+  List<Widget> _withdrawals(BuildContext context, WalletState state) {
     final items = state.withdrawals.items;
     if (items.isEmpty) {
       return const [
@@ -200,28 +213,64 @@ class _Content extends StatelessWidget {
         dividerIndent: 15,
         padding: const EdgeInsets.symmetric(vertical: 6),
         children: [
-          for (final w in items)
-            ListCardRow(
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-              leading: const IconTile(emoji: '🏦', size: 36),
-              title: Formatters.paise(w.amountPaise),
-              subtitle: [
-                if (w.createdAt != null) Formatters.dateTime(w.createdAt!),
-                if (w.note != null && w.note!.isNotEmpty) w.note!,
-              ].join(' • '),
-              trailing: StatusPill(status: w.status),
-            ),
+          for (final w in items) _WithdrawalRow(withdrawal: w),
         ],
       ),
       if (state.withdrawals.isLoadingMore) const LoadMoreIndicator(),
     ];
   }
 
-  Future<void> _withdraw(BuildContext context, WalletSummary wallet) async {
-    if (!wallet.canWithdraw) {
-      AppSnackbar.error(context, wallet.whyNot ?? AppStrings.loadFailed);
+  Future<void> _withdraw(BuildContext context, WalletState state) async {
+    final wallet = state.wallet!;
+    final account = state.account;
+
+    // Pre-check 1: No payout account or rejected -> redirect/prompt Payout Details.
+    if (account == null) {
+      await _openPayoutAccount(context, null);
       return;
     }
+    if (account.isRejected) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              wallet.whyNot ?? AppStrings.payoutNotApprovedError,
+            ),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: AppColors.decline,
+            action: SnackBarAction(
+              label: AppStrings.goToPayoutDetails,
+              textColor: AppColors.white,
+              onPressed: () => _openPayoutAccount(context, account),
+            ),
+          ),
+        );
+      return;
+    }
+    // Pre-check 2: Existing active withdrawal.
+    if (state.hasActiveWithdrawal) {
+      final active = state.activeWithdrawal;
+      final statusLabel = active?.isProcessing == true
+          ? AppStrings.statusProcessing
+          : AppStrings.statusRequestedPending;
+      AppSnackbar.error(
+        context,
+        '${AppStrings.activeWithdrawalError} ($statusLabel)',
+      );
+      return;
+    }
+    // Backend gate check.
+    if (!wallet.canWithdraw) {
+      AppSnackbar.error(context, wallet.whyNot ?? AppStrings.minWithdrawalError);
+      return;
+    }
+    // Pre-check 3: Available balance < ₹500.
+    if (wallet.availablePaise < kMinWithdrawalPaise) {
+      AppSnackbar.error(context, AppStrings.minWithdrawalError);
+      return;
+    }
+
     final bloc = context.read<WalletBloc>();
     final amount = await showModalBottomSheet<int>(
       context: context,
@@ -238,20 +287,160 @@ class _Content extends StatelessWidget {
   }
 }
 
+class _WithdrawalRow extends StatelessWidget {
+  const _WithdrawalRow({required this.withdrawal});
+
+  final WithdrawalRequest withdrawal;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = withdrawal;
+    final date = w.isPaid && w.processedAt != null
+        ? w.processedAt!
+        : w.requestedAt;
+    final details = <String>[
+      if (w.payToMaskedTo != null && w.payToMaskedTo!.isNotEmpty)
+        w.payToMaskedTo!,
+      if (date != null) Formatters.dateTime(date),
+      if (w.isProcessing) AppStrings.razorpayxProcessingNote,
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const IconTile(emoji: '🏦', size: 36),
+              const SizedBox(width: AppDimensions.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      Formatters.inrPaise(w.amountPaise),
+                      style: AppTypography.rowTitle,
+                    ),
+                    if (details.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(details.join(' • '), style: AppTypography.caption),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppDimensions.sm),
+              StatusPill(status: w.status),
+            ],
+          ),
+          if (w.isPaid && w.utr != null && w.utr!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.successTint,
+                borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'UTR: ${w.utr}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.success,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: w.utr!));
+                      AppSnackbar.show(context, AppStrings.utrCopied);
+                    },
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.copy_rounded,
+                          size: 14,
+                          color: AppColors.success,
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          AppStrings.copyUtr,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.success,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (w.isRejected) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.giftTint,
+                borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (w.rejectReason != null && w.rejectReason!.isNotEmpty)
+                    Text(
+                      w.rejectReason!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.decline,
+                      ),
+                    ),
+                  const Text(
+                    AppStrings.withdrawalRefundedNote,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.decline,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _BalanceCard extends StatelessWidget {
   const _BalanceCard({
     required this.wallet,
+    required this.account,
+    required this.activeWithdrawal,
     required this.isWithdrawing,
+    required this.onOpenPayoutAccount,
     required this.onWithdraw,
   });
 
   final WalletSummary wallet;
+  final PayoutAccount? account;
+  final WithdrawalRequest? activeWithdrawal;
   final bool isWithdrawing;
+  final VoidCallback onOpenPayoutAccount;
   final VoidCallback onWithdraw;
 
   @override
   Widget build(BuildContext context) {
     final soft = Colors.white.withValues(alpha: 0.88);
+    final canTapWithdraw = wallet.canWithdraw;
     Widget stat(String label, int paise) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,7 +448,7 @@ class _BalanceCard extends StatelessWidget {
           Text(label, style: TextStyle(fontSize: 11, color: soft)),
           const SizedBox(height: 2),
           Text(
-            Formatters.paise(paise),
+            Formatters.inrPaise(paise),
             style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
@@ -269,6 +458,14 @@ class _BalanceCard extends StatelessWidget {
         ],
       ),
     );
+
+    final whyNotText = !wallet.canWithdraw
+        ? (wallet.whyNot ??
+              (account == null || account!.isRejected
+                  ? AppStrings.payoutNotApprovedError
+                  : null))
+        : null;
+
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
       decoration: BoxDecoration(
@@ -291,14 +488,15 @@ class _BalanceCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            Formatters.paise(wallet.availablePaise),
+            Formatters.inrPaise(wallet.availablePaise),
             style: AppTypography.amount.copyWith(fontSize: 30),
           ),
           const SizedBox(height: 14),
           Row(
             children: [
-              stat(AppStrings.pendingLabel, wallet.pendingPaise),
               stat(AppStrings.earnedToday, wallet.earnedTodayPaise),
+              if (wallet.pendingPaise > 0)
+                stat(AppStrings.pendingLabel, wallet.pendingPaise),
             ],
           ),
           const SizedBox(height: 16),
@@ -314,18 +512,40 @@ class _BalanceCard extends StatelessWidget {
               ),
             )
           else
-            OutlinePillButton(
-              label: AppStrings.withdraw,
-              height: 42,
-              onPressed: onWithdraw,
+            Opacity(
+              opacity: canTapWithdraw ? 1 : 0.55,
+              child: OutlinePillButton(
+                label: AppStrings.withdraw,
+                height: 42,
+                onPressed: canTapWithdraw ? onWithdraw : null,
+              ),
             ),
-          if (!wallet.canWithdraw && wallet.whyNot != null) ...[
+          if (whyNotText != null) ...[
             const SizedBox(height: 10),
             Text(
-              wallet.whyNot!,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: soft),
+              activeWithdrawal != null
+                  ? '$whyNotText (${activeWithdrawal!.isProcessing ? AppStrings.statusProcessing : AppStrings.statusRequestedPending})'
+                  : whyNotText,
+              style: TextStyle(fontSize: 11.5, color: soft),
             ),
+            if (account == null || account!.isRejected) ...[
+              const SizedBox(height: 6),
+              GestureDetector(
+                onTap: onOpenPayoutAccount,
+                child: Text(
+                  account == null
+                      ? '${AppStrings.addPayoutDetails} →'
+                      : '${AppStrings.goToPayoutDetails} →',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.white,
+                    decoration: TextDecoration.underline,
+                    decorationColor: AppColors.white,
+                  ),
+                ),
+              ),
+            ],
           ],
         ],
       ),
@@ -351,16 +571,17 @@ class _PayoutAccountCard extends StatelessWidget {
               ? AppStrings.addPayoutDetails
               : '${AppStrings.payoutDetails} • ${account.method.label}',
           subtitle: account == null
-              ? AppStrings.addPayoutDetailsDesc
+              ? AppStrings.addPayoutDetailsPrompt
               : [
                   account.summary,
-                  if (account.rejectionReason != null &&
-                      account.status == 'rejected')
-                    account.rejectionReason!,
+                  if (account.isRejected &&
+                      account.rejectReason != null &&
+                      account.rejectReason!.isNotEmpty)
+                    account.rejectReason!,
                 ].where((s) => s.isNotEmpty).join('\n'),
           trailing: account == null
               ? const RowChevron()
-              : StatusPill(status: account.status),
+              : StatusPill(status: account.status, isPayoutAccount: true),
           onTap: onTap,
         ),
       ],
@@ -368,11 +589,16 @@ class _PayoutAccountCard extends StatelessWidget {
   }
 }
 
-/// Coloured label for pending / approved / paid / rejected.
+/// Coloured label for payout account & withdrawal request statuses.
 class StatusPill extends StatelessWidget {
-  const StatusPill({super.key, required this.status});
+  const StatusPill({
+    super.key,
+    required this.status,
+    this.isPayoutAccount = false,
+  });
 
   final String status;
+  final bool isPayoutAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -387,15 +613,27 @@ class StatusPill extends StatelessWidget {
         AppColors.success,
         AppColors.successTint,
       ),
+      'processing' => (
+        AppStrings.statusProcessing,
+        const Color(0xFF1D4ED8),
+        const Color(0xFFDBEAFE),
+      ),
       'rejected' => (
         AppStrings.statusRejected,
         AppColors.decline,
         AppColors.giftTint,
       ),
+      'requested' => (
+        AppStrings.statusRequestedPending,
+        const Color(0xFFB45309),
+        const Color(0xFFFEF3C7),
+      ),
       _ => (
-        AppStrings.statusPending,
-        AppColors.purpleBright,
-        AppColors.iconTint,
+        isPayoutAccount
+            ? AppStrings.statusApproved
+            : AppStrings.statusRequestedPending,
+        isPayoutAccount ? AppColors.success : const Color(0xFFB45309),
+        isPayoutAccount ? AppColors.successTint : const Color(0xFFFEF3C7),
       ),
     };
     return Container(
@@ -458,7 +696,7 @@ class _TabChip extends StatelessWidget {
   }
 }
 
-/// Amount entry; pops with the amount in paise.
+/// Amount entry; pops with the amount in integer paise.
 class _WithdrawSheet extends StatefulWidget {
   const _WithdrawSheet({required this.availablePaise});
 
@@ -479,10 +717,22 @@ class _WithdrawSheetState extends State<_WithdrawSheet> {
   }
 
   void _submit() {
+    if (widget.availablePaise < kMinWithdrawalPaise) {
+      setState(() => _error = AppStrings.minWithdrawalError);
+      return;
+    }
     final rupees = double.tryParse(_controller.text.trim());
-    final paise = rupees == null ? 0 : (rupees * 100).round();
-    if (paise <= 0 || paise > widget.availablePaise) {
+    if (rupees == null || rupees <= 0) {
       setState(() => _error = AppStrings.invalidAmount);
+      return;
+    }
+    final paise = (rupees * 100).round();
+    if (paise < kMinWithdrawalPaise) {
+      setState(() => _error = AppStrings.minWithdrawalError);
+      return;
+    }
+    if (paise > widget.availablePaise) {
+      setState(() => _error = AppStrings.exceedsBalanceError);
       return;
     }
     Navigator.of(context).pop(paise);
@@ -511,7 +761,7 @@ class _WithdrawSheetState extends State<_WithdrawSheet> {
           ),
           const SizedBox(height: 4),
           Text(
-            AppStrings.maxWithdrawal(Formatters.paise(widget.availablePaise)),
+            '${AppStrings.maxWithdrawal(Formatters.inrPaise(widget.availablePaise))} • Min ₹500',
             style: AppTypography.caption,
           ),
           const SizedBox(height: 16),
@@ -522,11 +772,14 @@ class _WithdrawSheetState extends State<_WithdrawSheet> {
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
             ],
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             onSubmitted: (_) => _submit(),
             style: AppTypography.field,
             decoration: InputDecoration(
               hintText: AppStrings.amountHint,
-              prefixText: '💎 ',
+              prefixText: '₹ ',
               errorText: _error,
               isDense: true,
               border: border,

@@ -42,6 +42,15 @@ class CallSocketService {
     return data;
   });
 
+  /// Server → client: `{callId, amountDiamonds, amountInr, chunkSeconds}`.
+  Stream<dynamic> get earningCredited =>
+      _socket.on(SocketEvents.callEarningCredited).map((data) {
+        logAgoraPartner(
+          'socket event "${SocketEvents.callEarningCredited}" raw=$data',
+        );
+        return data;
+      });
+
   /// `call:start`; ack `{call, channel, token}` or `{error}`.
   Future<dynamic> start(String userId) async {
     logAgoraPartner(

@@ -46,6 +46,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
       (e, emit) =>
           emit(state.copyWith(elapsedSeconds: state.elapsedSeconds + 1)),
     );
+    on<_OutgoingEarningCredited>(_onEarningCredited);
     on<OutgoingCallMuteToggled>(_onMute);
     on<OutgoingCallSpeakerToggled>(_onSpeaker);
     on<OutgoingCallCameraFlipped>((e, emit) => _engine.switchCamera());
@@ -55,6 +56,9 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
       _repository.declinedCalls.listen((id) => add(_OutgoingDeclined(id))),
       _repository.missedCalls.listen((id) => add(_OutgoingMissed(id))),
       _repository.endedCalls.listen((c) => add(_OutgoingEnded(c))),
+      _repository.earningCredits.listen(
+        (e) => add(_OutgoingEarningCredited(e)),
+      ),
       _engine.events.listen((e) => add(_OutgoingEngineEvent(e))),
     ];
   }
@@ -403,6 +407,23 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     final on = !state.isSpeakerOn;
     emit(state.copyWith(isSpeakerOn: on));
     await _engine.setSpeakerphoneOn(on);
+  }
+
+  void _onEarningCredited(
+    _OutgoingEarningCredited event,
+    Emitter<OutgoingCallState> emit,
+  ) {
+    if (!state.isInCall) return;
+    if (event.credit.callId.isNotEmpty &&
+        state.callId != null &&
+        event.credit.callId != state.callId) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        earnedPaise: state.earnedPaise + event.credit.amountPaise,
+      ),
+    );
   }
 
   void _stopTimers() {

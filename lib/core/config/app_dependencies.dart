@@ -28,7 +28,7 @@ class AppDependencies {
        calls = CallRepository.fromSocket(socket, storage),
        partners = PartnerRepository.fromClient(client, storage),
        chats = ChatRepository.fromClient(client, socket),
-       wallet = WalletRepository.fromClient(client);
+       wallet = WalletRepository.fromClient(client, socket: socket);
 
   /// [dio], [socketTransport], [callEngine] and [callPermissions] let tests
   /// plug in fakes.

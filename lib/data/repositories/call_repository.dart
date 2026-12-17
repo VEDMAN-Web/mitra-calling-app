@@ -96,6 +96,12 @@ class CallRepository {
       })
       .where((id) => id.isNotEmpty);
 
+  /// Live earning chunks credited during an active call (`call:earning_credited`).
+  Stream<CallEarningCredited> get earningCredits => _realtime.earningCredited
+      .map(CallEarningCredited.tryParse)
+      .where((e) => e != null)
+      .cast<CallEarningCredited>();
+
   /// The Agora uid for this partner: the last 8 hex digits of their id,
   /// the same formula as the server's `uidFromId()`, so both sides agree.
   int? get localUid {
@@ -174,9 +180,11 @@ class CallRepository {
 
   /// Tells the server this device's Agora join succeeded, so billing and
   /// the partner's earnings for this call can start.
-  Future<void> markJoined(String callId) async {
-    logAgoraPartner('markJoined(): callId=$callId');
-    _checked(await _realtime.joined(callId));
+  Future<void> markJoined(String callId, {int intervalSeconds = 60}) async {
+    logAgoraPartner(
+      'markJoined(): callId=$callId intervalSeconds=$intervalSeconds',
+    );
+    _checked(await _realtime.joined(callId, intervalSeconds: intervalSeconds));
   }
 
   static const String callJoinFailedMessage =

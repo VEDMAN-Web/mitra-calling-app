@@ -35,11 +35,22 @@ class WalletState extends Equatable {
   final bool isError;
   final int noticeId;
 
+  bool get hasActiveWithdrawal =>
+      (wallet?.pendingPaise ?? 0) > 0 ||
+      withdrawals.items.any((w) => w.isActive);
+
+  WithdrawalRequest? get activeWithdrawal {
+    for (final w in withdrawals.items) {
+      if (w.isActive) return w;
+    }
+    return null;
+  }
+
   static const Object _keep = Object();
 
   WalletState copyWith({
     WalletSummary? wallet,
-    PayoutAccount? account,
+    Object? account = _keep,
     PagedItems<WalletTransaction>? transactions,
     PagedItems<WithdrawalRequest>? withdrawals,
     WalletTab? tab,
@@ -51,7 +62,7 @@ class WalletState extends Equatable {
     int? noticeId,
   }) => WalletState(
     wallet: wallet ?? this.wallet,
-    account: account ?? this.account,
+    account: identical(account, _keep) ? this.account : account as PayoutAccount?,
     transactions: transactions ?? this.transactions,
     withdrawals: withdrawals ?? this.withdrawals,
     tab: tab ?? this.tab,

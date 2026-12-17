@@ -9,6 +9,7 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/services/video_call_engine.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/avatars.dart';
+import '../../../core/widgets/call_earning_badge.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../call/bloc/call_bloc.dart';
 
@@ -78,14 +79,23 @@ class VideoCallScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
-                                child: _CallHeader(
-                                  name: call.callerName,
-                                  photo: photo,
-                                  status: state.isReconnecting
-                                      ? AppStrings.callReconnecting
-                                      : Formatters.duration(
-                                          state.elapsedSeconds,
-                                        ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _CallHeader(
+                                      name: call.callerName,
+                                      photo: photo,
+                                      status: state.isReconnecting
+                                          ? AppStrings.callReconnecting
+                                          : Formatters.duration(
+                                              state.elapsedSeconds,
+                                            ),
+                                    ),
+                                    CallEarningBadge(
+                                      earnedPaise: state.earnedPaise,
+                                    ),
+                                  ],
                                 ),
                               ),
                               const SizedBox(width: 12),

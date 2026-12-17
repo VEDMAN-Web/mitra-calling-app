@@ -44,6 +44,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       (e, emit) =>
           emit(state.copyWith(elapsedSeconds: state.elapsedSeconds + 1)),
     );
+    on<_CallEarningCredited>(_onEarningCredited);
     on<CallMuteToggled>(_onMute);
     on<CallSpeakerToggled>(_onSpeaker);
     on<CallCameraFlipped>((e, emit) => _engine.switchCamera());
@@ -52,6 +53,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       _repository.incomingCalls.listen((c) => add(_CallIncoming(c))),
       _repository.missedCalls.listen((id) => add(_CallMissed(id))),
       _repository.endedCalls.listen((c) => add(_CallEnded(c))),
+      _repository.earningCredits.listen((e) => add(_CallEarningCredited(e))),
       _engine.events.listen((e) => add(_CallEngineEvent(e))),
     ];
     logAgoraPartner(
@@ -434,6 +436,23 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     final on = !state.isSpeakerOn;
     emit(state.copyWith(isSpeakerOn: on));
     await _engine.setSpeakerphoneOn(on);
+  }
+
+  void _onEarningCredited(
+    _CallEarningCredited event,
+    Emitter<CallState> emit,
+  ) {
+    final call = state.call;
+    if (call == null || !state.isInCall) return;
+    if (event.credit.callId.isNotEmpty &&
+        event.credit.callId != call.callId) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        earnedPaise: state.earnedPaise + event.credit.amountPaise,
+      ),
+    );
   }
 
   void _stopTimers() {
