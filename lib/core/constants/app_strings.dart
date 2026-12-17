@@ -214,14 +214,9 @@ class AppStrings {
   // 14 Gift rewards
   static const String giftRewards = 'Gift rewards';
   static const String giftShareToday =
-      'Your 50% share from gifts received today';
+      'Bonus earned from gifts received today';
   static const String giftValue = 'Gift value';
-  static const String yourShare = 'Your share';
   static const String totalGifts = 'Total gifts';
-  static const String howThisWorks = 'How this works';
-  static const String howThisWorksDesc =
-      'If a user sends a ₹100 gift, your bonus is ₹50. Crush Call keeps the '
-      'remaining ₹50 before fees and costs.';
   static const String valuePrefix = 'value ';
 
   // 15 Payout summary
@@ -378,8 +373,8 @@ class AppStrings {
   // Dashboard
   static const String nowOnline = 'You’re online now';
   static const String nowOffline = 'You’re offline now';
-  static String fromGifts(String value, int percent) =>
-      'From $value total gifts • your share is $percent%';
+  static String fromGifts(String value, int count) =>
+      'From $value across $count ${count == 1 ? 'gift' : 'gifts'}';
 
   // Gifts
   static const String giftHistory = 'Gift history';
@@ -510,9 +505,9 @@ class AppStrings {
 
   // Live earnings & notifications
   static String callEarned(String amount) => 'Earned $amount';
-  static String giftPopupTitle(String emoji, String name) =>
-      '$emoji $name received!';
-  static String giftPopupBonus(String bonus) => 'Bonus: +$bonus';
+  static String giftSentTitle(String from, String emoji, String name) =>
+      from.isNotEmpty ? '$from sent $emoji $name' : '$emoji $name received!';
+  static String giftBonusAmount(String bonus) => '+$bonus';
   static const String payoutRejectedNotice = 'Your payout details were rejected';
   static const String withdrawalPaidNotice =
       'Your withdrawal has been paid!';

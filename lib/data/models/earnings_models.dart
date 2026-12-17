@@ -135,7 +135,6 @@ class GiftSummary extends Equatable {
     this.giftsCount = 0,
     this.giftDiamonds = 0,
     this.bonusInr = 0,
-    this.sharePercent = 50,
   });
 
   factory GiftSummary.fromJson(Map<String, dynamic> json) => GiftSummary(
@@ -149,12 +148,9 @@ class GiftSummary extends Equatable {
   /// Total value of gifts received, in diamonds.
   final int giftDiamonds;
 
-  /// The partner's bonus from those gifts, in rupees.
+  /// The partner's bonus from those gifts, in rupees (from API `bonusTotalInr`).
   final num bonusInr;
 
-  /// Partners keep half of each gift's value.
-  final int sharePercent;
-
   @override
-  List<Object?> get props => [giftsCount, giftDiamonds, bonusInr, sharePercent];
+  List<Object?> get props => [giftsCount, giftDiamonds, bonusInr];
 }

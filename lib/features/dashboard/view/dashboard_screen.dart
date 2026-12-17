@@ -5,7 +5,6 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
-import '../../../core/router/app_router.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/page_layout.dart';
@@ -54,7 +53,7 @@ class DashboardScreen extends StatelessWidget {
           child: BlocBuilder<DashboardBloc, DashboardState>(
             builder: (context, state) {
               final summary = state.summary;
-              // Gift UI disabled: final gifts = state.gifts;
+              final gifts = state.gifts;
               return RefreshIndicator(
                 onRefresh: () async {
                   bloc.add(const DashboardStarted());
@@ -75,7 +74,7 @@ class DashboardScreen extends StatelessWidget {
                         if (summary != null)
                           _Body(
                             summary: summary,
-                            // Gift UI disabled: gifts: gifts,
+                            gifts: gifts,
                             onOpenRewards: onOpenRewards,
                             onOpenUsers: onOpenUsers,
                           )
@@ -358,20 +357,18 @@ class _Toggle extends StatelessWidget {
 class _Body extends StatelessWidget {
   const _Body({
     required this.summary,
-    // Gift UI disabled: required this.gifts,
+    required this.gifts,
     required this.onOpenRewards,
     required this.onOpenUsers,
   });
 
   final DashboardSummary summary;
-  // Gift UI disabled: final GiftSummary gifts;
+  final GiftSummary? gifts;
   final VoidCallback onOpenRewards;
   final VoidCallback onOpenUsers;
 
   @override
   Widget build(BuildContext context) {
-    void openPayout() =>
-        Navigator.of(context).pushNamed(AppRoutes.payoutSummary);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppDimensions.pagePadding,
@@ -382,6 +379,20 @@ class _Body extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (gifts != null) ...[
+            _EarningCard(
+              gradient: AppColors.giftBonusGradient,
+              icon: Icons.card_giftcard_rounded,
+              label: AppStrings.todaysGiftBonus,
+              amount: Formatters.inr(gifts!.bonusInr),
+              note: AppStrings.fromGifts(
+                Formatters.diamonds(gifts!.giftDiamonds),
+                gifts!.giftsCount,
+              ),
+              onTap: onOpenRewards,
+            ),
+            const SizedBox(height: 24),
+          ],
           const _SectionTitle(AppStrings.todaysKpis),
           const SizedBox(height: 15),
           Row(

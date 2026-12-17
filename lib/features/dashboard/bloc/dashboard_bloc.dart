@@ -44,15 +44,15 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     try {
       final profile = _repository.fetchProfile();
       final summary = _repository.fetchDashboard();
-      // Gift UI disabled: final gifts = _repository.fetchGiftSummary();
+      final gifts = _repository.fetchGiftSummary();
       // Runs in parallel and throws the first failure.
-      await Future.wait([profile, summary]);
+      await Future.wait([profile, summary, gifts]);
       final today = await summary;
       emit(
         state.copyWith(
           profile: await profile,
           summary: today,
-          // Gift UI disabled: gifts: await gifts,
+          gifts: await gifts,
           isOnline: today.isOnline,
           isRefreshing: false,
         ),
@@ -99,10 +99,19 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     // Not while a change or the first load is in flight: those settle it.
     if (state.isToggling || state.isRefreshing || state.summary == null) return;
     try {
-      final today = await _repository.fetchStatus();
+      final todayFuture = _repository.fetchStatus();
+      final giftsFuture = _repository.fetchGiftSummary();
+      await Future.wait([todayFuture, giftsFuture]);
       // A toggle that started meanwhile has the newer answer.
       if (state.isToggling) return;
-      emit(state.copyWith(summary: today, isOnline: today.isOnline));
+      final today = await todayFuture;
+      emit(
+        state.copyWith(
+          summary: today,
+          gifts: await giftsFuture,
+          isOnline: today.isOnline,
+        ),
+      );
     } catch (_) {
       // Keep showing the last known status; the next reconnect tries again.
     }

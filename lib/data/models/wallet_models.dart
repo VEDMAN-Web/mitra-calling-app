@@ -369,12 +369,14 @@ class WithdrawalRequest extends Equatable {
 /// Real-time gift received event (`gift:received`).
 class GiftReceivedEvent extends Equatable {
   const GiftReceivedEvent({
+    this.giftId = '',
     this.giftName = 'Gift',
     this.emoji = '🎁',
     this.from = '',
     this.valueDiamonds = 0,
     this.bonusInr = 0,
     this.callId,
+    this.createdAt,
   });
 
   static GiftReceivedEvent? tryParse(Object? data) {
@@ -387,15 +389,14 @@ class GiftReceivedEvent extends Equatable {
         Json.number(json['bonusInr']) ??
         (bonusPaise != null ? bonusPaise / 100 : 0);
     return GiftReceivedEvent(
+      giftId: Json.id(json['giftId'] ?? gift['id'] ?? gift['_id']),
       giftName:
           Json.string(
             Json.pick(json, const ['label', 'giftName', 'name']) ??
                 Json.pick(gift, const ['label', 'name']),
           ) ??
           'Gift',
-      emoji:
-          Json.string(json['emoji'] ?? gift['emoji']) ??
-          '🎁',
+      emoji: Json.string(json['emoji'] ?? gift['emoji']) ?? '🎁',
       from:
           Json.string(
             fromMap['name'] ??
@@ -406,26 +407,31 @@ class GiftReceivedEvent extends Equatable {
           Json.integer(json['valueDiamonds'] ?? gift['valueDiamonds']) ?? 0,
       bonusInr: bonusInr,
       callId: Json.string(json['callId']),
+      createdAt: Json.date(json['createdAt']),
     );
   }
 
+  final String giftId;
   final String giftName;
   final String emoji;
   final String from;
   final int valueDiamonds;
   final num bonusInr;
   final String? callId;
+  final DateTime? createdAt;
 
   int get bonusPaise => (bonusInr * 100).round();
 
   @override
   List<Object?> get props => [
+    giftId,
     giftName,
     emoji,
     from,
     valueDiamonds,
     bonusInr,
     callId,
+    createdAt,
   ];
 }
 
@@ -438,6 +444,7 @@ class PartnerNotificationEvent extends Equatable {
     this.reason,
   });
 
+  static const String giftReceived = 'gift_received';
   static const String payoutAccountRejected = 'payout_account_rejected';
   static const String withdrawalPaid = 'withdrawal_paid';
   static const String withdrawalRejected = 'withdrawal_rejected';

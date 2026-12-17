@@ -110,7 +110,8 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            AppStrings.giftPopupTitle(
+                            AppStrings.giftSentTitle(
+                              gift.from,
                               gift.emoji,
                               gift.giftName,
                             ),
@@ -120,21 +121,19 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
                               color: AppColors.white,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            [
-                              if (gift.bonusInr > 0)
-                                AppStrings.giftPopupBonus(
-                                  Formatters.inr(gift.bonusInr),
-                                ),
-                              if (gift.from.isNotEmpty) 'from ${gift.from}',
-                            ].join(' • '),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white.withValues(alpha: 0.92),
+                          if (gift.bonusInr > 0) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              AppStrings.giftBonusAmount(
+                                Formatters.inr(gift.bonusInr),
+                              ),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white.withValues(alpha: 0.95),
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),

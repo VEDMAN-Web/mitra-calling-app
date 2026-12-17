@@ -13,7 +13,6 @@ import '../../../core/widgets/partner_app_bar.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/stat_tile.dart';
 import '../../../core/widgets/state_views.dart';
-import '../../../core/widgets/tip_card.dart';
 import '../../../data/models/earnings_models.dart';
 import '../../../data/models/gift_record.dart';
 import '../../../data/models/paginated_list.dart';
@@ -102,13 +101,6 @@ class _Content extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: StatTile(
-                label: AppStrings.yourShare,
-                value: '${summary.sharePercent}%',
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: StatTile(
                 label: AppStrings.totalGifts,
                 value: '${summary.giftsCount}',
               ),
@@ -146,7 +138,7 @@ class _Content extends StatelessWidget {
                         '${Formatters.diamonds(gift.valueDiamonds)}',
                   ].join(' • '),
                   trailing: Text(
-                    '+${Formatters.rupees(gift.bonus)}',
+                    '+${Formatters.inr(gift.bonus)}',
                     style: const TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
@@ -156,13 +148,7 @@ class _Content extends StatelessWidget {
                 ),
             ],
           ),
-        // if (gifts.isLoadingMore) const LoadMoreIndicator(),
-        // const SizedBox(height: 15),
-        // const TipCard(
-        //   title: AppStrings.howThisWorks,
-        //   text: AppStrings.howThisWorksDesc,
-        //   padding: EdgeInsets.fromLTRB(16, 20, 16, 18),
-        // ),
+        if (gifts.isLoadingMore) const LoadMoreIndicator(),
       ],
     );
   }
@@ -201,7 +187,7 @@ class _BonusCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  Formatters.rupees(summary.bonusInr),
+                  Formatters.inr(summary.bonusInr),
                   style: AppTypography.amount.copyWith(fontSize: 30),
                 ),
                 const SizedBox(height: 14),

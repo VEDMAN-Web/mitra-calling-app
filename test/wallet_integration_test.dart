@@ -112,44 +112,124 @@ void main() {
       },
     );
 
-    testWidgets('gift:received shows gift popup and refreshes dashboard', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(412, 915);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+    testWidgets(
+      'gift:received shows popup once, deduplicates notification:new gift_received, and refreshes dashboard & gift screen using API bonusInr',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
 
-      final api = FakeApi();
-      final socket = FakeSocketTransport();
-      final deps = await fakeDependencies(api, socket: socket);
+        num bonusTotalInr = 400;
+        int giftsCount = 9;
+        int giftDiamondsTotal = 800;
+        List<Map<String, dynamic>> giftTxs = [
+          {
+            'id': 'g1',
+            'giftId': 'rose',
+            'label': 'Rose Gift',
+            'emoji': '🌹',
+            'valueDiamonds': 100,
+            'bonusInr': 35,
+            'from': {'id': 'u1', 'name': 'Rahul'},
+            'createdAt': '2026-12-17T08:00:00Z',
+          },
+        ];
 
-      await tester.pumpWidget(
-        MitraPartnerApp(dependencies: deps, splashDuration: Duration.zero),
-      );
-      await tester.pumpAndSettle();
+        final api = FakeApi();
+        api.routes['GET /partners/gifts/summary'] = (_) => FakeReply({
+          'date': '2026-12-17',
+          'giftsCount': giftsCount,
+          'giftDiamondsTotal': giftDiamondsTotal,
+          'bonusTotalInr': bonusTotalInr,
+        });
+        api.routes['GET /partners/gifts'] = (_) => FakeReply({
+          'page': 1,
+          'limit': 20,
+          'transactions': giftTxs,
+        });
 
-      final dashboardCallsBefore =
-          api.paths('GET').where((p) => p == '/partners/dashboard').length;
+        final socket = FakeSocketTransport();
+        final deps = await fakeDependencies(api, socket: socket);
 
-      socket.serverEmit(SocketEvents.giftReceived, {
-        'label': 'Rose Gift',
-        'emoji': '🌹',
-        'valueDiamonds': 100,
-        'bonusInr': 50,
-        'from': {'id': 'u1', 'name': 'Rahul'},
-      });
-      await _settle(tester);
+        await tester.pumpWidget(
+          MitraPartnerApp(dependencies: deps, splashDuration: Duration.zero),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('gift-received-popup')), findsOneWidget);
-      expect(find.textContaining('Rose Gift'), findsOneWidget);
-      expect(find.textContaining('₹50'), findsOneWidget);
+        // Dashboard shows Today's gift bonus card with API bonusTotalInr (no 50%).
+        expect(find.text(AppStrings.todaysGiftBonus), findsOneWidget);
+        expect(find.text('₹400'), findsOneWidget);
+        expect(find.textContaining('50%'), findsNothing);
 
-      final dashboardCallsAfter =
-          api.paths('GET').where((p) => p == '/partners/dashboard').length;
-      expect(dashboardCallsAfter, greaterThan(dashboardCallsBefore));
+        final dashboardCallsBefore =
+            api.paths('GET').where((p) => p == '/partners/dashboard').length;
+        final giftSummaryCallsBefore =
+            api.paths('GET').where((p) => p == '/partners/gifts/summary').length;
 
-      await _teardown(tester);
-    });
+        // Live gift:received event updates popup + refreshes dashboard & gift screen.
+        bonusTotalInr = 405;
+        giftsCount = 10;
+        giftDiamondsTotal = 810;
+        giftTxs = [
+          {
+            'id': 'g2',
+            'giftId': 'rose',
+            'label': 'Rose Gift',
+            'emoji': '🌹',
+            'valueDiamonds': 10,
+            'bonusInr': 5,
+            'from': {'id': 'u1', 'name': 'Rahul'},
+            'createdAt': '2026-12-17T10:00:00Z',
+          },
+          ...giftTxs,
+        ];
+
+        socket.serverEmit(SocketEvents.giftReceived, {
+          'giftId': 'rose',
+          'label': 'Rose Gift',
+          'emoji': '🌹',
+          'valueDiamonds': 10,
+          'bonusInr': 5,
+          'from': {'id': 'u1', 'name': 'Rahul'},
+          'createdAt': '2026-12-17T10:00:00Z',
+        });
+        await _settle(tester);
+
+        expect(find.byKey(const Key('gift-received-popup')), findsOneWidget);
+        expect(find.text('Rahul sent 🌹 Rose Gift'), findsOneWidget);
+        expect(find.text('+₹5'), findsOneWidget);
+        expect(find.text('₹405'), findsOneWidget);
+
+        // notification:new with type=gift_received must NOT show a duplicate popup/snackbar.
+        socket.serverEmit(SocketEvents.notificationNew, {
+          'type': 'gift_received',
+          'title': '🌹 Rose Gift received',
+          'body': '+₹5 from Rahul',
+          'data': {'giftId': 'rose', 'bonusInr': 5, 'userId': 'u1'},
+        });
+        await _settle(tester);
+        expect(find.text('+₹5 from Rahul'), findsNothing);
+        expect(find.byKey(const Key('gift-received-popup')), findsOneWidget);
+
+        expect(
+          api.paths('GET').where((p) => p == '/partners/dashboard').length,
+          greaterThan(dashboardCallsBefore),
+        );
+        expect(
+          api.paths('GET').where((p) => p == '/partners/gifts/summary').length,
+          greaterThan(giftSummaryCallsBefore),
+        );
+
+        // Switch to Rewards tab: shows API bonusInr (+₹35, +₹5) without 50%.
+        await tester.tap(find.text(AppStrings.navRewards));
+        await _settle(tester);
+        expect(find.text('+₹35'), findsOneWidget);
+        expect(find.text('+₹5'), findsWidgets);
+        expect(find.textContaining('50%'), findsNothing);
+
+        await _teardown(tester);
+      },
+    );
   });
 
   group('2 & 3. Wallet, transactions, and instant payout account states', () {
