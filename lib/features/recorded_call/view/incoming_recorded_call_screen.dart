@@ -81,13 +81,6 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
   Widget build(BuildContext context) {
     final profile = widget.profile;
     final photoUrl = profile.selfieUrl ?? profile.imageUrl;
-    // The real price from the API, or none at all: never a made-up one.
-    final price = profile.hasCallPricing
-        ? AppStrings.recordedCallPrice(
-            profile.callDiamonds!,
-            profile.callMinutes!,
-          )
-        : AppStrings.recordedCallPriceUnavailable;
 
     return PopScope(
       canPop: false,
@@ -244,20 +237,6 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
                                         const CoinIcon(size: 16),
                                         const SizedBox(width: 6),
                                       ],
-                                      Flexible(
-                                        child: Text(
-                                          price,
-                                          key: const ValueKey(
-                                            'recorded-call-price',
-                                          ),
-                                          textAlign: TextAlign.center,
-                                          style: AppTypography.bodyBold
-                                              .copyWith(
-                                                color: Colors.white,
-                                                fontSize: 13,
-                                              ),
-                                        ),
-                                      ),
                                     ],
                                   ),
                                 ),
