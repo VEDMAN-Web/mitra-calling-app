@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../core/analytics/analytics_service.dart';
+import '../../../core/facebook/facebook_events.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
@@ -59,6 +60,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
     AnalyticsService.instance.logEvent(AnalyticsEvents.reelViewed, {
       'reel_index': i,
     });
+    FacebookEvents.instance.reelViewed(i);
     if (state.reels.length - i <= _loadMoreThreshold) {
       context.read<ReelsBloc>().add(const ReelsLoadMore());
     }
@@ -66,6 +68,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
 
   Future<void> _openChat(ReelModel reel) async {
     AnalyticsService.instance.buttonTap('reel_chat');
+    FacebookEvents.instance.reelChatClicked();
     if (_openingChat || reel.partnerId.isEmpty) return;
     _openingChat = true;
     try {

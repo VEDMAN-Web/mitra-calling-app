@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/facebook/facebook_events.dart';
+
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
@@ -143,6 +145,11 @@ class _SendGiftSheetState extends State<_SendGiftSheet> {
       );
       widget.syncBalance(result.diamondBalance);
       if (!mounted) return;
+      FacebookEvents.instance.giftSent(
+        giftId: gift.id,
+        diamonds: gift.diamonds,
+        partnerId: widget.partnerId,
+      );
       Navigator.of(context).pop();
       widget.onSuccess(result.gift ?? gift);
     } on ApiException catch (e) {
@@ -156,6 +163,7 @@ class _SendGiftSheetState extends State<_SendGiftSheet> {
         await widget.onNeedsRecharge();
         return;
       }
+      FacebookEvents.instance.giftFailed();
       setState(() {
         _sending = false;
         _errorMessage = e.message;

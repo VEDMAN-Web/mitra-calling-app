@@ -4,6 +4,7 @@ import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/foundation.dart';
 
 import '../crash/crash_reporter.dart';
+import '../facebook/facebook_events.dart';
 
 /// Event names (snake_case, <= 40 chars, per Firebase limits).
 class AnalyticsEvents {
@@ -126,6 +127,7 @@ class AnalyticsService {
   /// A screen became visible.
   void logScreenView(String screenName) {
     currentScreen = screenName;
+    FacebookEvents.instance.screenView(screenName);
     CrashReporter.setKey('screen_name', screenName);
     CrashReporter.log('screen: $screenName');
     final a = _analytics;

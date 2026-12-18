@@ -1,0 +1,20 @@
+{
+  "conditions": [],
+  "parameters": {
+    "facebook_app_id": {
+      "defaultValue": {
+        "value": "417874523940322"
+      },
+      "description": "Facebook App ID used by the Facebook SDK.",
+      "valueType": "STRING"
+    },
+    "facebook_client_token": {
+      "defaultValue": {
+        "value": "YOUR_ACTUAL_FACEBOOK_CLIENT_TOKEN"
+      },
+      "description": "Facebook Client Token used by the Facebook SDK.",
+      "valueType": "STRING"
+    }
+  },
+  "parameterGroups": {}
+}

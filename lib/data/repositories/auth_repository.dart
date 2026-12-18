@@ -1,3 +1,4 @@
+import '../../core/facebook/facebook_events.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
@@ -63,6 +64,10 @@ class AuthRepository {
       userId: login.user.id,
       isGuest: login.user.isGuest,
     );
+    // The backend creates the account on the first OTP login.
+    if (login.isNewUser) {
+      FacebookEvents.instance.registrationCompleted('email');
+    }
     return login;
   }
 

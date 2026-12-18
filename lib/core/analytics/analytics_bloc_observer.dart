@@ -17,6 +17,7 @@ import '../../features/real_call/bloc/real_call_bloc.dart';
 import '../../features/reels/bloc/reels_bloc.dart';
 import '../../features/wallet/bloc/diamond_bloc.dart';
 import '../crash/crash_reporter.dart';
+import '../facebook/facebook_bloc_tracker.dart';
 import 'analytics_service.dart';
 
 /// Central, read-only tap on every Bloc: turns user intents (events) and
@@ -28,6 +29,7 @@ class AnalyticsBlocObserver extends BlocObserver {
     : _a = service ?? AnalyticsService.instance;
 
   final AnalyticsService _a;
+  final FacebookBlocTracker _fb = FacebookBlocTracker();
 
   static const tabNames = [
     'discover',
@@ -56,6 +58,9 @@ class AnalyticsBlocObserver extends BlocObserver {
     super.onEvent(bloc, event);
     try {
       _onEvent(event);
+    } catch (_) {}
+    try {
+      _fb.onEvent(event);
     } catch (_) {}
   }
 
@@ -126,6 +131,16 @@ class AnalyticsBlocObserver extends BlocObserver {
     super.onChange(bloc, change);
     try {
       _onChange(change.currentState, change.nextState);
+    } catch (_) {}
+    try {
+      _fb.onChange(change.currentState, change.nextState);
+      // Discover / Reels favorites (Profile Details is handled by the tracker).
+      final from = change.currentState, to = change.nextState;
+      if (from is DiscoverState && to is DiscoverState) {
+        _fb.favorite(from.toast, to.toast, 'discover');
+      } else if (from is ReelsState && to is ReelsState) {
+        _fb.favorite(from.toast, to.toast, 'reels');
+      }
     } catch (_) {}
   }
 

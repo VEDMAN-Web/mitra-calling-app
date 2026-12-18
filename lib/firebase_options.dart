@@ -50,19 +50,18 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyCsaLDklOiniQ-o5DezoWTAsJC5kRegp2k',
-    appId: '1:130351445114:android:70c6462480e8db5e1b77c3',
-    messagingSenderId: '130351445114',
-    projectId: 'crush-call-real-video',
-    storageBucket: 'crush-call-real-video.firebasestorage.app',
+    apiKey: 'AIzaSyDZpKQ7th0oTt_N8GdNJt3Nfp5s5r-X8Eo',
+    appId: '1:70333247677:android:ac9af35fd4978bf66fc7d4',
+    messagingSenderId: '70333247677',
+    projectId: 'crush-call-real-video-calls',
+    storageBucket: 'crush-call-real-video-calls.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyCq9AiHb2WAHXgzEBtSvqVCC7pxeFFQ1E0',
-    appId: '1:130351445114:ios:6d00e28a5c4b12e91b77c3',
-    messagingSenderId: '130351445114',
-    projectId: 'crush-call-real-video',
-    storageBucket: 'crush-call-real-video.firebasestorage.app',
+    apiKey: 'AIzaSyBTedpP-BjLzrLJLRdeVipnvtBqCC7r3Jg',
+    appId: '1:70333247677:ios:b858a3f2535fc3f56fc7d4',
+    messagingSenderId: '70333247677',
+    projectId: 'crush-call-real-video-calls',
+    storageBucket: 'crush-call-real-video-calls.firebasestorage.app',
     iosBundleId: 'com.example.mitraUserApp',
   );
 }

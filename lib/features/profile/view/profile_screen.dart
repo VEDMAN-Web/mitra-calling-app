@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/analytics/analytics_service.dart';
+import '../../../core/facebook/facebook_events.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/constants/app_dimensions.dart';
@@ -112,6 +113,9 @@ class ProfileScreen extends StatelessWidget {
                           item: item,
                           onTap: () {
                             AnalyticsService.instance.menuSelected(
+                              item.type.name,
+                            );
+                            FacebookEvents.instance.profileMenuOpened(
                               item.type.name,
                             );
                             if (item.type == ProfileMenuType.coinsPayments) {

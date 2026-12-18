@@ -9,6 +9,7 @@ import 'app.dart';
 import 'core/analytics/analytics_bloc_observer.dart';
 import 'core/analytics/analytics_service.dart';
 import 'core/crash/crash_reporter.dart';
+import 'core/facebook/facebook_sdk_service.dart';
 import 'firebase_options.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -31,6 +32,7 @@ Future<void> _bootstrap() async {
     AnalyticsService.instance.enable();
     // Firebase is up: Crashlytics and its global error handlers.
     await CrashReporter.init();
+    await FacebookSdkService.init();
   } catch (e) {
     debugPrint('Firebase init failed: $e');
   }
