@@ -27,7 +27,8 @@ const DEFAULT_CHUNK_SECONDS = 60;
 const rtcJoins = new Map<string, Set<CallSide>>();
 // Billing chunk length (seconds) chosen for a call - whichever side's call:joined names one first.
 const billingChunkSeconds = new Map<string, number>();
-// One repeating billing timer per ongoing call.
+// One repeating billing timer per ongoing call, plus a synchronous lock while the first chunk awaits DB writes.
+const billingStarted = new Set<string>();
 const billingTimers = new Map<string, NodeJS.Timeout>();
 // Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at 60s).
 const cloudBilledSeconds = new Map<string, number>();
@@ -46,6 +47,7 @@ function clearBillingTimer(callId: string): void {
     clearTimeout(capTimer);
     maxDurationTimers.delete(callId);
   }
+  billingStarted.delete(callId);
   cloudBilledSeconds.delete(callId);
   rtcJoins.delete(callId);
   billingChunkSeconds.delete(callId);
@@ -160,11 +162,21 @@ export async function registerCallJoin(
   joined.add(side);
   rtcJoins.set(callId, joined);
 
-  if (billingTimers.has(callId) || !joined.has("user") || !joined.has("partner")) return;
+  if (billingStarted.has(callId) || billingTimers.has(callId) || !joined.has("user") || !joined.has("partner")) return;
+  billingStarted.add(callId);
 
   const chunkSeconds = billingChunkSeconds.get(callId) ?? DEFAULT_CHUNK_SECONDS;
-  const stillOngoing = await billCallChunk(io, callId, chunkSeconds);
-  if (!stillOngoing) return;
+  let stillOngoing = false;
+  try {
+    stillOngoing = await billCallChunk(io, callId, chunkSeconds);
+  } catch (err) {
+    billingStarted.delete(callId);
+    throw err;
+  }
+  if (!stillOngoing) {
+    billingStarted.delete(callId);
+    return;
+  }
 
   const timer = setInterval(() => {
     billCallChunk(io, callId, chunkSeconds).catch((err) => logError(`Calls: billing tick failed for ${callId}`, err));

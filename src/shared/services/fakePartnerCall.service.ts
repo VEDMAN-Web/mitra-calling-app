@@ -10,7 +10,8 @@ import { isBlocked, isBlockedByUser } from "./block.service";
 import { getRatePerMinute } from "./callRate.service";
 import { MAX_CLOUD_VIDEO_DURATION_MS } from "../../config/presence";
 import { registerCallJoin, scheduleCloudVideoCap } from "./call.service";
-import { startPublisher, stopPublisher, stopAllPublishers } from "./agoraPublisher.service";
+import { stopPublisher, stopAllPublishers } from "./agoraPublisher.service";
+import { toAbsoluteMediaUrl } from "../../common/utils/cloudinary";
 
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 
@@ -21,6 +22,8 @@ export interface CloudVideoCallResult {
   token: string;
   uid: number;
   publisherUid: number;
+  videoUrl: string;
+  isDirectVideo: boolean;
   allVideosWatched: boolean;
   remainingVideos: number;
 }
@@ -72,9 +75,10 @@ export async function prepareCloudVideoCall(callerId: string, partnerId: string)
 }
 
 /**
- * Starts an Agora Cloud Player video call (used for non-real partners and fallback calls
+ * Starts a direct-video fallback call (used for non-real partners and fallback calls
  * when a real partner is unavailable). Validates eligibility, selects the next unwatched
- * video, starts the cloud player before billing is armed, and marks the video as watched.
+ * video, creates an Agora channel/token for the user (without invoking Agora Media Pull),
+ * returns the videoUrl for client-side overlay playback, and marks the video as watched.
  */
 export async function startCloudVideoCall(
   io: Server | undefined,
@@ -87,6 +91,8 @@ export async function startCloudVideoCall(
     partnerId
   );
 
+  const resolvedVideoUrl = toAbsoluteMediaUrl(videoUrl) ?? videoUrl;
+
   const call = await CallLog.create({
     callerId: caller._id,
     partnerId: partner._id,
@@ -94,17 +100,12 @@ export async function startCloudVideoCall(
     status: "ongoing",
     initiatedBy,
     isCloudVideo: true,
-    videoUrl,
+    videoUrl: resolvedVideoUrl,
     requestedAt: new Date(),
     acceptedAt: new Date(),
   });
 
   const channel = String(call._id);
-  const session = await startPublisher(channel, channel, videoUrl);
-  if (!session) {
-    await CallLog.deleteOne({ _id: call._id });
-    throw new HttpError(502, "Failed to start video stream");
-  }
 
   // Record this video as watched immediately so the next call advances instead of repeating.
   await PartnerVideoView.updateOne(
@@ -127,6 +128,10 @@ export async function startCloudVideoCall(
   const uid = uidFromId(String(caller._id));
   const token = generateAgoraToken(channel, uid);
 
+  console.log(
+    `FakePartnerCall: started direct-video callId=${channel} user=${caller._id} partner=${partner._id} remaining=${remainingVideos}`
+  );
+
   return {
     call,
     callId: channel,
@@ -134,6 +139,8 @@ export async function startCloudVideoCall(
     token,
     uid,
     publisherUid: PUBLISHER_UID,
+    videoUrl: resolvedVideoUrl,
+    isDirectVideo: true,
     allVideosWatched,
     remainingVideos,
   };

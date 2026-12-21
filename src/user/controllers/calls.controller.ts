@@ -44,6 +44,8 @@ export async function getAgoraToken(req: Request, res: Response) {
     token: result.token,
     uid: result.uid,
     publisherUid: result.publisherUid,
+    videoUrl: result.videoUrl,
+    isDirectVideo: result.isDirectVideo,
     callId: result.callId,
     allVideosWatched: result.allVideosWatched,
     remainingVideos: result.remainingVideos,

@@ -92,8 +92,8 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  * @openapi
  * /calls/agora-token:
  *   post:
- *     summary: Start an Agora Cloud Player fallback/video call and get an RTC token
- *     description: Starts an Agora Cloud Player stream for the partner's next unwatched video (used as fallback when a real partner is offline, busy, or doesn't answer), marks that video watched, creates an ongoing CallLog, and returns the Agora channel/token details. Emit call:joined over Socket.io with callId once the Flutter Agora join succeeds to begin diamond billing.
+ *     summary: Start a direct-video fallback call and get an Agora RTC token + videoUrl
+ *     description: Creates an ongoing CallLog for the partner's next unwatched video (used for non-real partners or fallback when a real partner is offline, busy, or doesn't answer), marks that video watched, and returns the Agora channel/token details along with videoUrl for client-side playback (without Agora Media Pull). Join the Agora channel in Flutter and emit call:joined over Socket.io with callId to begin diamond billing.
  *     tags: [Calls]
  *     requestBody:
  *       required: true
@@ -107,7 +107,7 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *               initiatedBy: { type: string, enum: [user, partner], default: user, description: "Who initiated the call (pass 'partner' when the user accepted a partner-side/incoming call)." }
  *     responses:
  *       200:
- *         description: Agora token, channel, and call details
+ *         description: Agora token, channel, videoUrl, and call details
  *         content:
  *           application/json:
  *             schema:
@@ -117,7 +117,9 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *                 channel: { type: string, description: "Generated Agora channel name (equals callId)." }
  *                 token: { type: string, description: "Agora RTC token valid for 1 hour." }
  *                 uid: { type: integer, description: "Numeric UID derived from the authenticated user's ID." }
- *                 publisherUid: { type: integer, description: "Remote UID of the Agora Cloud Player video stream." }
+ *                 publisherUid: { type: integer, description: "Legacy UID retained for backwards compatibility (unused when isDirectVideo is true)." }
+ *                 videoUrl: { type: string, description: "Absolute URL of the partner's next unwatched video for direct playback in the app." }
+ *                 isDirectVideo: { type: boolean, description: "True when the app should join Agora in the background and play videoUrl locally instead of waiting for a remote Agora stream." }
  *                 allVideosWatched: { type: boolean, description: "True when this video was the partner's last unwatched video; move/archive profile after this call ends." }
  *                 remainingVideos: { type: integer, description: "Number of unwatched videos left for this partner after this call." }
  *       400:
@@ -130,8 +132,6 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *         description: Partner not found or has no videos
  *       409:
  *         description: You are already in a call
- *       502:
- *         description: Failed to start video stream
  */
 router.post("/agora-token", requireUserAuth, asyncHandler(getAgoraToken));
 
