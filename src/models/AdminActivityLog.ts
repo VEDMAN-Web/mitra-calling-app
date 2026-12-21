@@ -9,12 +9,13 @@ export type AdminActivityAction =
   | "payout_account_reject"
   | "payout_account_reveal"
   | "payout_settings_update"
-  | "balance_adjustment";
+  | "balance_adjustment"
+  | "app_links_update";
 
 export interface IAdminActivityLog extends Document {
   adminId: string;
   action: AdminActivityAction;
-  targetType: "withdrawal" | "payout_account" | "partner" | "payout_settings";
+  targetType: "withdrawal" | "payout_account" | "partner" | "payout_settings" | "app_links";
   targetId: string;
   amountPaise?: number;
   meta?: Record<string, unknown>;
@@ -35,10 +36,15 @@ const adminActivityLogSchema = new Schema<IAdminActivityLog>(
         "payout_account_reveal",
         "payout_settings_update",
         "balance_adjustment",
+        "app_links_update",
       ],
       required: true,
     },
-    targetType: { type: String, enum: ["withdrawal", "payout_account", "partner", "payout_settings"], required: true },
+    targetType: {
+      type: String,
+      enum: ["withdrawal", "payout_account", "partner", "payout_settings", "app_links"],
+      required: true,
+    },
     targetId: { type: String, required: true },
     amountPaise: { type: Number },
     meta: { type: Schema.Types.Mixed },

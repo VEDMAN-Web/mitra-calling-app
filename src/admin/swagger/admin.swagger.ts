@@ -28,6 +28,7 @@ const spec = swaggerJsdoc({
     `${routesDir}/chats.routes.{ts,js}`,
     `${routesDir}/calls.routes.{ts,js}`,
     `${routesDir}/reports.routes.{ts,js}`,
+    `${routesDir}/appLinks.routes.{ts,js}`,
   ],
 }) as any;
 
@@ -42,4 +43,5 @@ export default keepTag(spec, [
   "Admin Chats",
   "Admin Calls",
   "Admin Reports",
+  "Admin App Links",
 ]);

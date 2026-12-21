@@ -67,6 +67,7 @@ All routes are prefixed with `/api`.
 - **Discover** — `GET /discover` (approved partners), `POST /discover/:partnerId/favorite`, `POST /discover/:partnerId/say-hello`, `POST /discover/:partnerId/gift`
 - **Chats** — `GET /chats`, `GET/POST /chats/:conversationId/messages` (also pushed in real time over Socket.io)
 - **Diamonds** — `GET /diamonds/balance`, `GET /diamonds/packages`, `POST /diamonds/purchase`, `GET /diamonds/transactions`
+- **App links** — `GET /app-links` (public; Terms / Privacy / Help URLs of the user app)
 - **Calls** — `POST /calls/check-eligibility`, `POST /calls/agora-token`, `POST /calls/agora-publisher/stop`, `GET /calls/history` (real-time call signaling via Socket.io `call:start`, `call:respond`, `call:joined`, `call:end`)
 
 **Partner-facing** (`/api/partners/*`)
@@ -75,6 +76,7 @@ All routes are prefixed with `/api`.
 - **Earnings** — `GET /partners/dashboard` (today's numbers), `GET /partners/payout?date=YYYY-MM-DD`, `GET /partners/gifts`
 - **Wallet & withdrawals** — `GET /partners/wallet`, `GET /partners/wallet/transactions`, `GET/PUT /partners/payout-account`, `POST/GET /partners/withdrawals`
 - **Chats** — `GET /partners/chats`, `GET/POST /partners/chats/:conversationId/messages` (same conversations as the user side, mirrored for the partner's auth)
+- **App links** — `GET /partners/app-links` (public; Terms / Privacy / Help URLs of the partner app)
 - **Calls** — `POST /partners/calls/:callId/respond` (accept/decline), `POST /partners/calls/:callId/end`, `GET /partners/calls/history`
 
 **Admin** (`/api/admin/*`, admin JWT via `POST /auth/admin/login`)
@@ -82,6 +84,7 @@ All routes are prefixed with `/api`.
 - `GET /admin/partners/pending`, `POST /admin/partners/:id/approve`, `POST /admin/partners/:id/reject`
 - **Withdrawals** — `GET /admin/withdrawals?status=`, `POST /admin/withdrawals/:id/mark-paid`, `POST /admin/withdrawals/:id/reject`
 - **Payout accounts** — `GET /admin/partners/:id/payout-account`, `POST /admin/partners/:id/payout-account/reveal|approve|reject`, `POST /admin/partners/:id/adjustment`
+- **App links** — `GET/PUT /admin/app-links` (Terms / Privacy / Help URLs of the user and partner app)
 
 ## New endpoints — request & response reference
 
@@ -154,6 +157,14 @@ My past withdrawal requests.
 - `PUT /admin/payout-settings` — `{ autoPayoutEnabled: true | false }`; the setting is stored but not used: every request waits for an admin. RazorpayX payouts are finalized via `/api/webhooks/razorpay` (`payout.processed` / `payout.failed` / `payout.reversed`).
 - `POST /admin/withdrawals/{id}/reveal` — full UPI / bank details saved with the request (the ones to pay).
 - `POST /admin/withdrawals/{id}/pay-razorpay` — manually trigger RazorpayX payout for a waiting `requested` withdrawal.
+
+### App links — Terms & Conditions / Privacy Policy / Help & Support
+Both apps open these three pages; admin can change the URLs, so the apps must fetch them instead of hardcoding.
+- `GET /app-links` — **user app**, public (no token), so it also works before login. Returns `{ links: { termsUrl, privacyUrl, helpUrl } }` with only the user app's links.
+- `GET /partners/app-links` — **partner app**, public (no token). Same shape, only the partner app's links.
+- Both always return all 3 links (built-in defaults until admin changes one).
+- `GET /admin/app-links` — admin; both apps' links: `{ links: { user: {...}, partner: {...} }, updatedAt }`.
+- `PUT /admin/app-links` — admin; send only what changes, e.g. `{ "partner": { "termsUrl": "https://..." } }`. Every link must be `https://`. Unknown keys or an empty body → `400`. Changes are written to the admin activity log (`app_links_update`).
 
 ### Partner auth
 

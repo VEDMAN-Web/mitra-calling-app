@@ -8,6 +8,7 @@ import diamondPackagesRoutes from "./diamondPackages.routes";
 import callRatesRoutes from "./callRates.routes";
 import chatsRoutes from "./chats.routes";
 import callsRoutes from "./calls.routes";
+import appLinksRoutes from "./appLinks.routes";
 
 const router = Router();
 
@@ -20,5 +21,6 @@ router.use("/", diamondPackagesRoutes);
 router.use("/", callRatesRoutes);
 router.use("/", chatsRoutes);
 router.use("/", callsRoutes);
+router.use("/", appLinksRoutes);
 
 export default router;

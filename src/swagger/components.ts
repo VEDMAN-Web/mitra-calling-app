@@ -7,6 +7,21 @@ export const securitySchemes = {
 };
 
 export const schemas = {
+  AppLinkSet: {
+    type: "object",
+    properties: {
+      termsUrl: { type: "string", format: "uri", example: "https://example.com/terms.html" },
+      privacyUrl: { type: "string", format: "uri", example: "https://example.com/privacy.html" },
+      helpUrl: { type: "string", format: "uri", example: "https://example.com/help.html" },
+    },
+  },
+  AppLinks: {
+    type: "object",
+    properties: {
+      user: { $ref: "#/components/schemas/AppLinkSet" },
+      partner: { $ref: "#/components/schemas/AppLinkSet" },
+    },
+  },
   User: {
     type: "object",
     properties: {
