@@ -151,6 +151,16 @@ class DiscoverVideoCallBloc
     final profile = state.videoCall;
     if (profile == null) return;
     ChatLog.fakeCall('stream FAILED', partnerId: profile.id);
+    if (event.insufficientDiamonds) {
+      emit(
+        state._copy(
+          clearVideoCall: true,
+          accessNotice: ++_accessNoticeId,
+          hasEnoughDiamonds: false,
+        ),
+      );
+      return;
+    }
     if (event.noUnwatchedVideos) {
       emit(
         state._copy(
@@ -163,10 +173,13 @@ class DiscoverVideoCallBloc
       );
       return;
     }
+    final msg = event.errorMessage?.trim();
     emit(
       state._copy(
         clearVideoCall: true,
         connectionErrorNotice: ++_connectionErrorNoticeId,
+        connectionErrorMessage: (msg != null && msg.isNotEmpty) ? msg : null,
+        clearConnectionErrorMessage: msg == null || msg.isEmpty,
       ),
     );
   }
@@ -267,6 +280,12 @@ class DiscoverVideoCallBloc
       // flight: stop the started publisher and abort opening the video call.
       if (state.realCall?.id != profile.id) {
         if (token.callId != null) {
+          ChatLog.fakeCall(
+            'calling stopPublisher from DiscoverVideoCallBloc._onFallbackRequested '
+            '(realCall=${state.realCall?.id} != ${profile.id})',
+            partnerId: profile.id,
+            channel: token.channel,
+          );
           unawaited(
             _repository.stopPublisher(token.callId!).catchError((_) {}),
           );
@@ -293,29 +312,63 @@ class DiscoverVideoCallBloc
         return;
       }
       _suppressNextRealCallFinished = true;
-      final isNoVideos =
-          e is ApiException &&
-          (e.statusCode == 404 ||
-              e.message.toLowerCase().contains('no unwatched videos'));
-      if (isNoVideos) {
+      if (e is ApiException && e.statusCode == 402) {
         emit(
           state._copy(
             clearChecking: true,
             clearRealCall: true,
-            busyPrompt: profile,
-            busyNotice: ++_busyNoticeId,
-            archiveProfile: profile,
-            archiveNotice: ++_archiveNoticeId,
+            accessNotice: ++_accessNoticeId,
+            hasEnoughDiamonds: false,
           ),
         );
       } else {
-        emit(
-          state._copy(
-            clearChecking: true,
-            clearRealCall: true,
-            connectionErrorNotice: ++_connectionErrorNoticeId,
-          ),
-        );
+        final lower = e is ApiException ? e.message.toLowerCase() : '';
+        final isNoVideos =
+            e is ApiException &&
+            (lower.contains('no unwatched videos') ||
+                (e.statusCode == 404 && !lower.contains('not found')));
+        final isNotFound =
+            e is ApiException &&
+            e.statusCode == 404 &&
+            lower.contains('not found');
+        if (isNoVideos) {
+          emit(
+            state._copy(
+              clearChecking: true,
+              clearRealCall: true,
+              busyPrompt: profile,
+              busyNotice: ++_busyNoticeId,
+              archiveProfile: profile,
+              archiveNotice: ++_archiveNoticeId,
+            ),
+          );
+        } else if (isNotFound) {
+          final msg = e.message.trim();
+          emit(
+            state._copy(
+              clearChecking: true,
+              clearRealCall: true,
+              connectionErrorNotice: ++_connectionErrorNoticeId,
+              connectionErrorMessage: msg.isNotEmpty ? msg : null,
+              clearConnectionErrorMessage: msg.isEmpty,
+              archiveProfile: profile,
+              archiveNotice: ++_archiveNoticeId,
+            ),
+          );
+        } else {
+          final msg = e is ApiException ? e.message.trim() : null;
+          emit(
+            state._copy(
+              clearChecking: true,
+              clearRealCall: true,
+              connectionErrorNotice: ++_connectionErrorNoticeId,
+              connectionErrorMessage: (msg != null && msg.isNotEmpty)
+                  ? msg
+                  : null,
+              clearConnectionErrorMessage: msg == null || msg.isEmpty,
+            ),
+          );
+        }
       }
       emit(state._copy(cancelRealCallNotice: ++_cancelRealCallNoticeId));
     }

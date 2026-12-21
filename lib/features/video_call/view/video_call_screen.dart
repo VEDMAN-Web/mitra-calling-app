@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/constants/app_colors.dart';
@@ -25,12 +26,94 @@ import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
 
-/// A video call whose partner video is a live Agora stream: the backend's
-/// publisher plays the partner's recorded video into the call channel and this
-/// screen joins it as a viewer. Nothing is played locally. Your front camera
-/// is in a small window, with a running timer and Speaker / Flip / Mute / End.
-/// It closes when the publisher leaves (the video finished) or End is pressed
-/// (Home removes the route, which leaves the channel).
+/// Plays a partner's direct `videoUrl` full-screen on [VideoCallScreen],
+/// replacing the legacy Agora Cloud Player stream. Behind an interface so
+/// widget tests can exercise direct-video playback without a platform codec.
+abstract class DirectVideoPlayer {
+  Future<void> initialize();
+  Future<void> play();
+  Future<void> pause();
+  Future<void> setLooping(bool looping);
+  Future<void> setVolume(double volume);
+  void addListener(VoidCallback listener);
+  void removeListener(VoidCallback listener);
+  bool get hasError;
+  String? get errorDescription;
+  Widget buildView();
+  Future<void> dispose();
+}
+
+typedef DirectVideoPlayerFactory = DirectVideoPlayer Function(String url);
+
+class _NetworkDirectVideoPlayer implements DirectVideoPlayer {
+  _NetworkDirectVideoPlayer(String url)
+    : _controller = VideoPlayerController.networkUrl(
+        Uri.parse(url),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+
+  final VideoPlayerController _controller;
+
+  @override
+  Future<void> initialize() => _controller.initialize();
+
+  @override
+  Future<void> play() => _controller.play();
+
+  @override
+  Future<void> pause() => _controller.pause();
+
+  @override
+  Future<void> setLooping(bool looping) => _controller.setLooping(looping);
+
+  @override
+  Future<void> setVolume(double volume) => _controller.setVolume(volume);
+
+  @override
+  void addListener(VoidCallback listener) => _controller.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) =>
+      _controller.removeListener(listener);
+
+  @override
+  bool get hasError => _controller.value.hasError;
+
+  @override
+  String? get errorDescription => _controller.value.errorDescription;
+
+  @override
+  Widget buildView() {
+    final size = _controller.value.size;
+    if (size.width > 0 && size.height > 0) {
+      return FittedBox(
+        fit: BoxFit.cover,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+          width: size.width,
+          height: size.height,
+          child: VideoPlayer(_controller),
+        ),
+      );
+    }
+    return AspectRatio(
+      aspectRatio: _controller.value.aspectRatio > 0
+          ? _controller.value.aspectRatio
+          : 9 / 16,
+      child: VideoPlayer(_controller),
+    );
+  }
+
+  @override
+  Future<void> dispose() => _controller.dispose();
+}
+
+/// A video call whose partner video plays from `videoUrl` via `video_player`
+/// (`isDirectVideo: true`) while keeping an Agora RTC session active in the
+/// background (or legacy Agora Cloud Player when no `videoUrl` is supplied).
+/// Your front camera is in a small window, with a running timer and Speaker /
+/// Flip / Mute / End. It closes when `call:ended` arrives, End is pressed, or
+/// [maxCallDuration] expires.
 class VideoCallScreen extends StatefulWidget {
   const VideoCallScreen({
     super.key,
@@ -44,8 +127,11 @@ class VideoCallScreen extends StatefulWidget {
     this.onDiamondBalanceUpdated,
     this.onAllVideosWatched,
     this.onNoUnwatchedVideos,
+    this.onInsufficientDiamonds,
+    this.onPlaybackError,
     this.microphone,
     this.agoraEngine,
+    this.directVideoPlayerFactory,
     this.publisherTimeout = const Duration(seconds: 20),
     this.maxCallDuration,
   });
@@ -76,19 +162,30 @@ class VideoCallScreen extends StatefulWidget {
   /// `"No unwatched videos remaining"`.
   final VoidCallback? onNoUnwatchedVideos;
 
-  /// The publisher is in the channel (called once).
+  /// Called when `POST /api/calls/agora-token` returns 402 (insufficient
+  /// diamonds).
+  final VoidCallback? onInsufficientDiamonds;
+
+  /// Called instead of [onPlaybackFailed] when the server supplied a specific
+  /// error message (e.g. HTTP 403/404/409).
+  final ValueChanged<String>? onPlaybackError;
+
+  /// The partner video started (called once).
   final VoidCallback onPlaybackStarted;
 
-  /// The stream never started (no token, no join or no publisher).
+  /// The stream never started (no token, no join, no publisher, or video error).
   final VoidCallback onPlaybackFailed;
 
   /// The microphone used while unmuted (tests pass a fake).
   final MicrophoneService? microphone;
-  
+
   /// The Agora engine (tests pass a fake).
   final RealCallEngine? agoraEngine;
 
-  /// How long to wait for the publisher before giving up.
+  /// Optional factory for [DirectVideoPlayer] (tests pass a fake).
+  final DirectVideoPlayerFactory? directVideoPlayerFactory;
+
+  /// How long to wait for the legacy publisher before giving up.
   final Duration publisherTimeout;
 
   /// Optional strict active call duration limit (59 s for automatic incoming
@@ -124,6 +221,10 @@ class _VideoCallViewState extends State<VideoCallScreen>
   bool _endSent = false;
   bool _publisherStopped = false;
   bool _ended = false;
+  bool _isDirectVideo = false;
+  bool _joinedChannel = false;
+  DirectVideoPlayer? _directVideoPlayer;
+  bool _directVideoDisposed = false;
 
   /// The publisher's video; null until it joins.
   Widget? _partnerView;
@@ -190,16 +291,61 @@ class _VideoCallViewState extends State<VideoCallScreen>
             partnerId,
             initiatedBy: widget.initiatedBy,
           );
-      // The screen closed while waiting: the publisher that request started
-      // is still stopped.
-      if (_closed) return _stopPublisher(token.callId);
+      // The screen closed while waiting: end the started call cleanly.
+      if (_closed) {
+        return _stopPublisher(token.callId, reason: 'connectToAgora _closed');
+      }
       _callId = token.callId;
       _publisherUid = token.publisherUid;
       _intervalSeconds = token.intervalSeconds;
+      ChatLog.fakeCall(
+        'agora-token parsed callId=${token.callId} channel=${token.channel} '
+        'uid=${token.uid} isDirectVideo=${token.isDirectVideo} '
+        'usesDirectVideo=${token.usesDirectVideo} '
+        'videoUrl=${token.videoUrl ?? '(null)'} '
+        'allVideosWatched=${token.allVideosWatched}',
+        partnerId: partnerId,
+        channel: token.channel,
+      );
       if (token.allVideosWatched) {
         widget.onAllVideosWatched?.call();
       }
       if (_videoDone) return;
+
+      final agoraUid = token.uid ?? agoraUidFromId(userId);
+      if (token.usesDirectVideo) {
+        _isDirectVideo = true;
+        // Never wait for Agora remote UID 999999 in Direct Video mode.
+        _publisherTimer?.cancel();
+        _publisherTimer = null;
+        final videoUrl = token.videoUrl;
+        if (videoUrl == null || videoUrl.isEmpty) {
+          _onStreamError('missing videoUrl');
+          return;
+        }
+        ChatLog.fakeCall(
+          'direct video mode: playing videoUrl and joining Agora in background',
+          partnerId: partnerId,
+          channel: token.channel,
+        );
+        unawaited(_startDirectVideo(videoUrl));
+        if (_agoraEngine is DirectVideoCallEngine) {
+          await (_agoraEngine as DirectVideoCallEngine).joinDirectVideo(
+            channel: token.channel,
+            token: token.token,
+            uid: agoraUid,
+          );
+        } else {
+          await _agoraEngine.joinAsViewer(
+            channel: token.channel,
+            token: token.token,
+            uid: agoraUid,
+          );
+          await _agoraEngine.setRemoteAudioMuted(true);
+        }
+        return;
+      }
+
       ChatLog.fakeCall(
         'joining as viewer',
         partnerId: partnerId,
@@ -208,14 +354,24 @@ class _VideoCallViewState extends State<VideoCallScreen>
       await _agoraEngine.joinAsViewer(
         channel: token.channel,
         token: token.token,
-        uid: token.uid ?? agoraUidFromId(userId),
+        uid: agoraUid,
       );
     } catch (e, stack) {
       ChatLog.failure('video call stream failed', e, stack);
+      if (e is ApiException && e.statusCode == 402) {
+        if (_closed || _videoDone || _ended) return;
+        _ended = true;
+        _videoDone = true;
+        _publisherTimer?.cancel();
+        _maxDurationTimer?.cancel();
+        (widget.onInsufficientDiamonds ?? widget.onPlaybackFailed)();
+        return;
+      }
+      final lower = e is ApiException ? e.message.toLowerCase() : '';
       final isNoVideos =
           e is ApiException &&
-          (e.statusCode == 404 ||
-              e.message.toLowerCase().contains('no unwatched videos'));
+          (lower.contains('no unwatched videos') ||
+              (e.statusCode == 404 && !lower.contains('not found')));
       if (isNoVideos && widget.onNoUnwatchedVideos != null) {
         if (_closed || _videoDone) return;
         _videoDone = true;
@@ -223,8 +379,112 @@ class _VideoCallViewState extends State<VideoCallScreen>
         widget.onNoUnwatchedVideos!();
         return;
       }
+      if (e is ApiException &&
+          e.statusCode == 404 &&
+          lower.contains('not found')) {
+        widget.onAllVideosWatched?.call();
+      }
+      final userMessage =
+          e is ApiException &&
+              (e.statusCode == 403 ||
+                  e.statusCode == 404 ||
+                  e.statusCode == 409) &&
+              e.message.trim().isNotEmpty
+          ? e.message.trim()
+          : null;
+      _onStreamError('$e', userMessage: userMessage);
+    }
+  }
+
+  Future<void> _startDirectVideo(String url) async {
+    ChatLog.fakeCall(
+      'video_player initializing url=$url',
+      partnerId: widget.profile.id,
+    );
+    final player =
+        widget.directVideoPlayerFactory?.call(url) ??
+        _NetworkDirectVideoPlayer(url);
+    _directVideoPlayer = player;
+    _directVideoDisposed = false;
+    try {
+      await player.initialize();
+      ChatLog.fakeCall(
+        'video_player initialized hasError=${player.hasError} '
+        'errorDescription=${player.errorDescription}',
+        partnerId: widget.profile.id,
+      );
+      if (_closed || _videoDone || _ended || !mounted) {
+        await _disposeDirectVideoPlayer(player);
+        return;
+      }
+      if (player.hasError) {
+        _onStreamError(player.errorDescription ?? 'direct video error');
+        return;
+      }
+      await player.setLooping(true);
+      await player.setVolume(_speakerOn ? 1.0 : 0.0);
+      if (_closed || _videoDone || _ended || !mounted) {
+        await _disposeDirectVideoPlayer(player);
+        return;
+      }
+      player.addListener(_onDirectVideoTick);
+      await player.play();
+      if (_closed || _videoDone || _ended || !mounted) {
+        await _disposeDirectVideoPlayer(player);
+        return;
+      }
+      if (_playbackStarted) return;
+      _playbackStarted = true;
+      ChatLog.fakeCall(
+        'direct video started',
+        partnerId: widget.profile.id,
+      );
+      _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (mounted) setState(() => _elapsed = t.tick);
+      });
+      setState(
+        () => _partnerView = KeyedSubtree(
+          key: const ValueKey('video-call-partner-direct-view'),
+          child: player.buildView(),
+        ),
+      );
+      widget.onPlaybackStarted();
+    } catch (e, stack) {
+      ChatLog.fakeCall(
+        'video_player init/play ERROR: $e errorDescription=${player.errorDescription}',
+        partnerId: widget.profile.id,
+      );
+      ChatLog.failure('direct video playback failed', e, stack);
+      await _disposeDirectVideoPlayer(player);
       _onStreamError('$e');
     }
+  }
+
+  void _onDirectVideoTick() {
+    final player = _directVideoPlayer;
+    if (player == null || _closed || _videoDone || _ended) return;
+    if (player.hasError) {
+      _onStreamError(player.errorDescription ?? 'direct video playback error');
+    }
+  }
+
+  Future<void> _disposeDirectVideoPlayer([DirectVideoPlayer? target]) async {
+    final player = target ?? _directVideoPlayer;
+    if (player == null) return;
+    if (_directVideoPlayer == player) {
+      _directVideoPlayer = null;
+      if (_directVideoDisposed) return;
+      _directVideoDisposed = true;
+    } else if (_directVideoDisposed) {
+      return;
+    }
+    player.removeListener(_onDirectVideoTick);
+    try {
+      await player.pause();
+    } catch (_) {}
+    try {
+      await player.dispose();
+    } catch (_) {}
   }
 
   void _onCallSocketEvent(CallSocketEvent event) {
@@ -247,6 +507,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
         _maxDurationTimer = null;
         _publisherTimer?.cancel();
         _ticker?.cancel();
+        unawaited(_disposeDirectVideoPlayer());
         if (_partnerView != null && mounted) {
           setState(() => _partnerView = null);
         }
@@ -266,13 +527,18 @@ class _VideoCallViewState extends State<VideoCallScreen>
 
   /// Tells the backend the call is over. Nothing waits for it and its failure
   /// changes nothing here.
-  void _stopPublisher(String? callId) {
+  void _stopPublisher(String? callId, {String reason = 'unspecified'}) {
     if (_publisherStopped) return;
     if (callId == null) {
       ChatLog.fakeCall('no callId in the token response: publisher not stopped');
       return;
     }
     _publisherStopped = true;
+    ChatLog.fakeCall(
+      'calling stopPublisher callId=$callId reason=$reason',
+      partnerId: widget.profile.id,
+      channel: _callId,
+    );
     unawaited(
       _repository.stopPublisher(callId).catchError((Object e) {
         ChatLog.fakeCall('publisher stop failed: $e');
@@ -287,8 +553,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
     if (_closed || _videoDone) return;
     switch (event) {
       case RealCallJoined():
-        // The speaker may have been switched off while connecting.
-        if (!_speakerOn) _agoraEngine.setRemoteAudioMuted(true);
+        _joinedChannel = true;
+        // Never unmute remote Agora audio in direct-video mode; otherwise keep
+        // speaker preference synced while connecting.
+        if (_isDirectVideo || !_speakerOn) {
+          _agoraEngine.setRemoteAudioMuted(true);
+        }
         // The server starts billing on this.
         final callId = _callId;
         if (callId != null) {
@@ -297,10 +567,10 @@ class _VideoCallViewState extends State<VideoCallScreen>
           );
         }
       case RealCallRemoteJoined(:final uid):
-        if (_isPublisher(uid)) _onPublisherJoined(uid);
+        if (!_isDirectVideo && _isPublisher(uid)) _onPublisherJoined(uid);
       case RealCallRemoteLeft(:final uid):
-        // The publisher leaves when the video is over.
-        if (_playbackStarted && _isPublisher(uid)) {
+        // The publisher leaves when the video is over (legacy mode only).
+        if (!_isDirectVideo && _playbackStarted && _isPublisher(uid)) {
           _endCallOnce(sendCallEnd: false, leaveNow: false);
         }
       case RealCallEngineFailed(:final message):
@@ -317,13 +587,18 @@ class _VideoCallViewState extends State<VideoCallScreen>
       if (mounted) setState(() => _elapsed = t.tick);
     });
     // Built once: a new view on every timer tick would reset the video.
-    setState(() => _partnerView = _agoraEngine.remoteView(uid));
+    setState(
+      () => _partnerView = KeyedSubtree(
+        key: const ValueKey('video-call-partner-agora-view'),
+        child: _agoraEngine.remoteView(uid),
+      ),
+    );
     widget.onPlaybackStarted();
   }
 
   /// Before the stream started: there is no video to show. Later: the call
   /// drops.
-  void _onStreamError(String reason) {
+  void _onStreamError(String reason, {String? userMessage}) {
     if (_closed || _videoDone || _ended) return;
     _ended = true;
     _videoDone = true;
@@ -331,9 +606,21 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _maxDurationTimer = null;
     _publisherTimer?.cancel();
     _ticker?.cancel();
+    unawaited(_disposeDirectVideoPlayer());
+    unawaited(_agoraEngine.leaveViewer());
+    final callId = _callId;
+    if (callId != null &&
+        !_endedByServer &&
+        !_endSent &&
+        (_joinedChannel || _isDirectVideo)) {
+      _endSent = true;
+      unawaited(_calls.endCall(callId).catchError((_) => null));
+    }
     ChatLog.fakeCall('stream failed: $reason', partnerId: widget.profile.id);
     if (_playbackStarted) {
       widget.onEnd();
+    } else if (userMessage != null && widget.onPlaybackError != null) {
+      widget.onPlaybackError!(userMessage);
     } else {
       widget.onPlaybackFailed();
     }
@@ -360,6 +647,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _publisherTimer?.cancel();
     _ticker?.cancel();
     _endGuardTimer?.cancel();
+    unawaited(_disposeDirectVideoPlayer());
     if (leaveNow) {
       if (_partnerView != null && mounted) {
         setState(() => _partnerView = null);
@@ -372,7 +660,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
       unawaited(_calls.endCall(callId).catchError((_) => null));
     }
     if (leaveNow && callId != null && !_endedByServer) {
-      _stopPublisher(callId);
+      _stopPublisher(callId, reason: 'endCallOnce(leaveNow)');
     }
     widget.onEnd();
   }
@@ -474,7 +762,11 @@ class _VideoCallViewState extends State<VideoCallScreen>
   /// Speaker on: the partner is heard. Speaker off: the stream is silent.
   void _toggleSpeaker() {
     setState(() => _speakerOn = !_speakerOn);
-    _agoraEngine.setRemoteAudioMuted(!_speakerOn);
+    if (_isDirectVideo) {
+      unawaited(_directVideoPlayer?.setVolume(_speakerOn ? 1.0 : 0.0));
+    } else {
+      _agoraEngine.setRemoteAudioMuted(!_speakerOn);
+    }
   }
 
   bool _micBusy = false;
@@ -486,6 +778,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     try {
       if (muted) {
         await _mic.stop();
+        unawaited(_agoraEngine.setMuted(true));
         if (mounted) setState(() => _muted = true);
         return;
       }
@@ -496,6 +789,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
         _micAllowed = result == PermissionResult.granted;
       }
       final opened = _micAllowed && !_closed && await _mic.start();
+      unawaited(_agoraEngine.setMuted(!opened));
       if (!mounted) return;
       setState(() => _muted = !opened);
       if (!opened) {
@@ -535,8 +829,15 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _publisherTimer?.cancel();
     _agoraEvents?.cancel();
     _callSocketEvents?.cancel();
+    unawaited(_disposeDirectVideoPlayer());
     _agoraEngine.leaveViewer();
-    if (_callId != null && !_endedByServer) _stopPublisher(_callId);
+    if (_callId != null && !_endedByServer) {
+      _stopPublisher(
+        _callId,
+        reason:
+            'dispose(ended=$_ended videoDone=$_videoDone playbackStarted=$_playbackStarted)',
+      );
+    }
     final camera = _camera;
     _camera = null;
     camera?.dispose();
@@ -630,12 +931,7 @@ class _PartnerVideo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final video = view;
-    if (video != null) {
-      return KeyedSubtree(
-        key: const ValueKey('video-call-partner-agora-view'),
-        child: video,
-      );
-    }
+    if (video != null) return video;
     return Stack(
       fit: StackFit.expand,
       children: [

@@ -1,9 +1,11 @@
 import '../../core/constants/app_strings.dart';
+import '../../core/network/api_config.dart';
 import '../../core/network/chat_log.dart';
 import '../../core/network/api_exception.dart';
 
 /// Body of `POST /api/calls/agora-token`:
-/// `{callId, channel, token, uid?, publisherUid?, allVideosWatched?, intervalSeconds?}`
+/// `{callId, channel, token, uid?, publisherUid?, videoUrl?, isDirectVideo?,
+/// allVideosWatched?, remainingVideos?, intervalSeconds?}`
 /// (`channelName` / `rtcToken` also read).
 /// Without a `uid`, the server's `uidFromId(userId)` is used.
 class CallToken {
@@ -13,7 +15,10 @@ class CallToken {
     this.uid,
     this.publisherUid,
     this.callId,
+    this.videoUrl,
+    this.isDirectVideo = false,
     this.allVideosWatched = false,
+    this.remainingVideos,
     this.intervalSeconds,
   });
 
@@ -21,19 +26,35 @@ class CallToken {
   final String token;
   final int? uid;
 
-  /// The uid the backend's video publisher joins [channel] with.
+  /// Legacy uid the backend's video publisher joined [channel] with.
   final int? publisherUid;
 
   /// The server's record of this call, for `call:joined` (starts billing) and
-  /// for stopping the publisher.
+  /// for ending the call.
   final String? callId;
+
+  /// Direct HTTPS URL of the partner's next unwatched video returned by
+  /// `POST /api/calls/agora-token`.
+  final String? videoUrl;
+
+  /// When true (or when [videoUrl] is non-empty), Flutter plays [videoUrl]
+  /// directly via `video_player` while holding Agora RTC in the background,
+  /// rather than waiting for an Agora remote publisher (`publisherUid`).
+  final bool isDirectVideo;
 
   /// Whether all of the partner's videos have now been watched; when true,
   /// the partner profile is archived and Discover refreshed once the call ends.
   final bool allVideosWatched;
 
+  /// Count of unwatched videos left for this partner after this call.
+  final int? remainingVideos;
+
   /// Billing/tick interval returned by the server for `call:joined`.
   final int? intervalSeconds;
+
+  /// True when this token should use Direct Video playback + background Agora.
+  bool get usesDirectVideo =>
+      isDirectVideo || (videoUrl != null && videoUrl!.isNotEmpty);
 
   factory CallToken.fromJson(Object? json) {
     if (json is Map) {
@@ -42,6 +63,11 @@ class CallToken {
       final uid = json['uid'];
       final publisherUid = json['publisherUid'];
       final callId = json['callId'];
+      final rawVideoUrl = json['videoUrl'];
+      final videoUrl = rawVideoUrl is String && rawVideoUrl.trim().isNotEmpty
+          ? ApiConfig.resolveUrl(rawVideoUrl)
+          : null;
+      final remainingVideos = json['remainingVideos'];
       final intervalSeconds = json['intervalSeconds'];
       if (channel is String &&
           channel.isNotEmpty &&
@@ -53,7 +79,12 @@ class CallToken {
           uid: uid is num ? uid.toInt() : null,
           publisherUid: publisherUid is num ? publisherUid.toInt() : null,
           callId: callId is String && callId.isNotEmpty ? callId : null,
+          videoUrl: videoUrl,
+          isDirectVideo: json['isDirectVideo'] == true,
           allVideosWatched: json['allVideosWatched'] == true,
+          remainingVideos: remainingVideos is num
+              ? remainingVideos.toInt()
+              : int.tryParse('$remainingVideos'),
           intervalSeconds: intervalSeconds is num
               ? intervalSeconds.toInt()
               : int.tryParse('$intervalSeconds'),

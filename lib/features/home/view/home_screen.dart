@@ -403,13 +403,16 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     return result.hasEnoughDiamonds;
   }
 
-  /// A fallback video call whose stream never started.
-  void _showConnectionError(BuildContext context) {
+  /// A fallback video call whose stream never started (or 403/404/409 error).
+  void _showConnectionError(BuildContext context, [String? message]) {
+    final text = (message != null && message.trim().isNotEmpty)
+        ? message.trim()
+        : AppStrings.videoCallConnectionFailed;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(AppStrings.videoCallConnectionFailed),
+          content: Text(text),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -597,6 +600,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         onNoUnwatchedVideos: () => send(
           const DiscoverVideoCallPlaybackFailed(noUnwatchedVideos: true),
         ),
+        onInsufficientDiamonds: () => send(
+          const DiscoverVideoCallPlaybackFailed(insufficientDiamonds: true),
+        ),
+        onPlaybackError: (msg) =>
+            send(DiscoverVideoCallPlaybackFailed(errorMessage: msg)),
         onEnd: () {
           send(DiscoverVideoCallEnded(allVideosWatched: allVideosWatched));
           if (!diamonds.isClosed) {
@@ -1032,7 +1040,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listenWhen: (a, b) =>
               b.connectionErrorNotice != 0 &&
               b.connectionErrorNotice != a.connectionErrorNotice,
-          listener: (context, _) => _showConnectionError(context),
+          listener: (context, state) =>
+              _showConnectionError(context, state.connectionErrorMessage),
         ),
         // A Discover call ended before its last video (or a real call
         // ended): offer to continue with the same partner.

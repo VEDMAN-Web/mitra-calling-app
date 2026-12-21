@@ -7,6 +7,6 @@ class AgoraConfig {
 
   static const String appId = String.fromEnvironment(
     'AGORA_APP_ID',
-    defaultValue: '4dcbe54eb3ff40718ea78f89487b63a8',
+    defaultValue: 'fa73773f29f541fca5eb60784e228236',
   );
 }

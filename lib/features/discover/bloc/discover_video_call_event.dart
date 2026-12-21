@@ -59,12 +59,22 @@ class DiscoverVideoCallPlaybackStarted extends DiscoverVideoCallEvent {
 
 /// The player could not open the partner's video.
 class DiscoverVideoCallPlaybackFailed extends DiscoverVideoCallEvent {
-  const DiscoverVideoCallPlaybackFailed({this.noUnwatchedVideos = false});
+  const DiscoverVideoCallPlaybackFailed({
+    this.noUnwatchedVideos = false,
+    this.insufficientDiamonds = false,
+    this.errorMessage,
+  });
 
   final bool noUnwatchedVideos;
+  final bool insufficientDiamonds;
+  final String? errorMessage;
 
   @override
-  List<Object?> get props => [noUnwatchedVideos];
+  List<Object?> get props => [
+    noUnwatchedVideos,
+    insufficientDiamonds,
+    errorMessage,
+  ];
 }
 
 /// The call screen's timer shows [seconds]. No longer reachable, for the

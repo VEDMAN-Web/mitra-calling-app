@@ -64,11 +64,11 @@ class DebugLogInterceptor extends Interceptor {
 
   static String _mask(Object? body) => _redact(body).toString();
 
-  /// The token-only API's body holds an Agora token under a name this class
-  /// may not know: only its field names are ever logged.
+  /// The token-only API's body holds an Agora token: redact secret keys via
+  /// [_mask] while keeping non-secret fields like `videoUrl` & `isDirectVideo`.
   static String _body(RequestOptions options, Object? data) {
     if (options.uri.path.endsWith(ApiEndpoints.callToken)) {
-      return data is Map ? 'fields: ${data.keys.join(', ')}' : '(hidden)';
+      return _mask(data);
     }
     return _mask(data);
   }

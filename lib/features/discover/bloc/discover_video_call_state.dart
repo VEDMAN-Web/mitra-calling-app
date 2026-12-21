@@ -10,6 +10,7 @@ class DiscoverVideoCallState extends Equatable {
     this.videoDuration = const Duration(seconds: 30),
     this.accessNotice = 0,
     this.connectionErrorNotice = 0,
+    this.connectionErrorMessage,
     this.callLogNotice = 0,
     this.isFreeCall = false,
     this.realCall,
@@ -76,6 +77,10 @@ class DiscoverVideoCallState extends Equatable {
   /// connect.
   final int connectionErrorNotice;
 
+  /// Optional server error message to display for [connectionErrorNotice]
+  /// (e.g. HTTP 403/409).
+  final String? connectionErrorMessage;
+
   /// New each time a real (Agora) call that went unanswered must be ended
   /// quietly (the fallback video call or Busy dialog takes its place).
   final int cancelRealCallNotice;
@@ -120,6 +125,8 @@ class DiscoverVideoCallState extends Equatable {
     Duration? videoDuration,
     int? accessNotice,
     int? connectionErrorNotice,
+    String? connectionErrorMessage,
+    bool clearConnectionErrorMessage = false,
     int? callLogNotice,
     bool? isFreeCall,
     ProfileModel? realCall,
@@ -148,6 +155,9 @@ class DiscoverVideoCallState extends Equatable {
     videoDuration: videoDuration ?? this.videoDuration,
     accessNotice: accessNotice ?? this.accessNotice,
     connectionErrorNotice: connectionErrorNotice ?? this.connectionErrorNotice,
+    connectionErrorMessage: clearConnectionErrorMessage
+        ? null
+        : connectionErrorMessage ?? this.connectionErrorMessage,
     callLogNotice: callLogNotice ?? this.callLogNotice,
     isFreeCall: isFreeCall ?? this.isFreeCall,
     realCall: clearRealCall ? null : realCall ?? this.realCall,
@@ -173,6 +183,7 @@ class DiscoverVideoCallState extends Equatable {
     videoDuration,
     accessNotice,
     connectionErrorNotice,
+    connectionErrorMessage,
     callLogNotice,
     isFreeCall,
     realCall,

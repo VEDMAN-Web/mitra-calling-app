@@ -106,6 +106,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// Whether this call reached [RealCallStatus.active].
   bool _wasActive = false;
 
+  /// Whether this bloc called [_engine.join] for the current call.
+  bool _joinedEngine = false;
+
   /// Case 5: `call:start` returned `"Partner is busy"`, waiting 10 s before
   /// calling `POST /api/calls/agora-token`.
   bool _busyWaiting = false;
@@ -127,6 +130,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _unanswered = false;
     _partnerCut = false;
     _wasActive = false;
+    _joinedEngine = false;
     _busyWaiting = false;
     _callId = null;
     _uid = null;
@@ -220,10 +224,20 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       return;
     }
 
-    // Fake-partner path: the backend already accepted the call and sent back
-    // publisherUid in the ack.  Join Agora immediately — there is no
-    // separate `call:accepted` event for these calls.
+    // If the ack marks a fake partner while also carrying a legacy
+    // publisherUid, fall through to POST /api/calls/agora-token (Direct Video)
+    // because Agora Cloud Player has been removed on the backend.
     if (ack.publisherUid != null) {
+      if (ack.isReal == false) {
+        ChatLog.log(
+          ChatLog.agora,
+          'call:start ack has isReal=false → routing to direct-video fallback',
+        );
+        _unanswered = true;
+        _partnerCut = true;
+        emit(state.copyWith(noAnswerNotice: state.noAnswerNotice + 1));
+        return;
+      }
       ChatLog.log(
         ChatLog.agora,
         'call:start ack has publisherUid=${ack.publisherUid} '
@@ -366,6 +380,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       'publisherUid=${state.publisherUid}',
     );
     try {
+      _joinedEngine = true;
       await _engine.join(channel: joinChannel, token: _token, uid: uid);
       ChatLog.log(
         ChatLog.agora,
@@ -403,6 +418,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _unanswered = false;
     _partnerCut = false;
     _wasActive = false;
+    _joinedEngine = false;
     _busyWaiting = false;
     _callId = call.callId;
     _channel = call.channel;
@@ -657,14 +673,19 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _autoEndTimer = null;
     _noAnswerTimer?.cancel();
     _noAnswerTimer = null;
+    final hadJoinedEngine = _joinedEngine;
     _unanswered = false;
     _partnerCut = false;
     _wasActive = false;
+    _joinedEngine = false;
     _busyWaiting = false;
     _callId = null;
     _uid = null;
     _intervalSeconds = null;
-    unawaited(_engine.leave());
+    // Only leave the shared engine when this bloc actually called join();
+    // otherwise cancelling a ringing call for fallback aborts
+    // VideoCallScreen's concurrent joinDirectVideo / joinAsViewer.
+    if (hadJoinedEngine) unawaited(_engine.leave());
     ChatLog.log('CALL_REAL', 'finished: ${silent ? 'fallback (no answer)' : message}');
     ChatLog.log(
       ChatLog.agora,

@@ -93,6 +93,18 @@ abstract class BackgroundCallEngine {
   Future<void> leaveBackground();
 }
 
+/// Background Agora RTC connection for Direct Video calls (`isDirectVideo: true`):
+/// joins the channel and emits [RealCallJoined] (so `call:joined` triggers
+/// server billing), while keeping loudspeaker audio active for `video_player`
+/// and remote Agora audio muted.
+abstract class DirectVideoCallEngine {
+  Future<void> joinDirectVideo({
+    required String channel,
+    required String token,
+    required int uid,
+  });
+}
+
 /// The server's `uidFromId()`: the last 8 hex digits of the Mongo id.
 int agoraUidFromId(String id) {
   final tail = id.length > 8 ? id.substring(id.length - 8) : id;
@@ -101,7 +113,8 @@ int agoraUidFromId(String id) {
 
 /// [RealCallEngine] over `agora_rtc_engine` (communication profile, both
 /// sides publish camera and microphone).
-class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
+class AgoraRealCallEngine
+    implements RealCallEngine, BackgroundCallEngine, DirectVideoCallEngine {
   final _events = StreamController<RealCallEngineEvent>.broadcast();
   RtcEngine? _engine;
   String _channel = '';
@@ -362,6 +375,154 @@ class AgoraRealCallEngine implements RealCallEngine, BackgroundCallEngine {
       ),
     );
     if (cancelled()) return discard();
+  }
+
+  @override
+  Future<void> joinDirectVideo({
+    required String channel,
+    required String token,
+    required int uid,
+  }) async {
+    if (AgoraConfig.appId.isEmpty) {
+      throw StateError('Video calling is not configured (Agora App ID).');
+    }
+    final released = leave();
+    final generation = _generation;
+    bool cancelled() => generation != _generation;
+    await released;
+    if (cancelled()) return;
+    final engine = createAgoraRtcEngine();
+    _engine = engine;
+    _viewer = true;
+    _channel = channel;
+    Future<void> discard() async {
+      if (_engine == null) await (_releasing = _release(engine));
+    }
+
+    Future<void> safeAudioStep(String name, Future<void> Function() fn) async {
+      try {
+        await fn();
+      } catch (e) {
+        ChatLog.log(ChatLog.agora, 'direct-video non-fatal $name failed: $e');
+      }
+    }
+
+    ChatLog.log(
+      ChatLog.agora,
+      'direct-video initialize channel=$channel uid=$uid',
+    );
+    await engine.initialize(
+      const RtcEngineContext(
+        appId: AgoraConfig.appId,
+        channelProfile: ChannelProfileType.channelProfileCommunication,
+      ),
+    );
+    if (cancelled()) {
+      ChatLog.log(ChatLog.agora, 'direct-video cancelled after initialize');
+      return discard();
+    }
+    engine.registerEventHandler(
+      RtcEngineEventHandler(
+        onJoinChannelSuccess: (connection, elapsed) {
+          if (cancelled()) return;
+          ChatLog.log(
+            'CALL_AGORA',
+            'direct-video onJoinChannelSuccess channel=${connection.channelId} '
+            'localUid=${connection.localUid} elapsedMs=$elapsed',
+          );
+          unawaited(
+            safeAudioStep(
+              'post-join setEnableSpeakerphone',
+              () => engine.setEnableSpeakerphone(true),
+            ),
+          );
+          unawaited(
+            safeAudioStep(
+              'post-join muteAllRemoteAudioStreams',
+              () => engine.muteAllRemoteAudioStreams(true),
+            ),
+          );
+          _events.add(const RealCallJoined());
+        },
+        onError: (err, msg) {
+          ChatLog.log(ChatLog.error, 'agora direct-video onError $err: $msg');
+          ChatLog.log(
+            ChatLog.agora,
+            'direct-video onError: code=$err message=$msg',
+          );
+        },
+        onTokenPrivilegeWillExpire: (connection, token) {
+          ChatLog.log(
+            ChatLog.agora,
+            'direct-video onTokenPrivilegeWillExpire channel=${connection.channelId}',
+          );
+        },
+        onRequestToken: (connection) {
+          ChatLog.log(
+            ChatLog.agora,
+            'direct-video onRequestToken channel=${connection.channelId}',
+          );
+        },
+        onConnectionStateChanged: (connection, state, reason) {
+          if (cancelled()) return;
+          ChatLog.log('CALL_AGORA', 'direct-video connection $state ($reason)');
+          if (state == ConnectionStateType.connectionStateFailed) {
+            _events.add(RealCallEngineFailed('Connection failed ($reason)'));
+          }
+        },
+      ),
+    );
+    // Keep speakerphone routed and Agora remote audio muted so video_player
+    // playback audio is clearly audible while the Agora session stays active.
+    // Audio routing calls are guarded because some devices/states reject them
+    // before joinChannel succeeds.
+    await safeAudioStep('enableAudio', engine.enableAudio);
+    await safeAudioStep(
+      'setDefaultAudioRouteToSpeakerphone',
+      () => engine.setDefaultAudioRouteToSpeakerphone(true),
+    );
+    await safeAudioStep(
+      'muteAllRemoteAudioStreams',
+      () => engine.muteAllRemoteAudioStreams(true),
+    );
+    await safeAudioStep('enableVideo', engine.enableVideo);
+    await safeAudioStep(
+      'enableLocalVideo(false)',
+      () => engine.enableLocalVideo(false),
+    );
+    await safeAudioStep(
+      'enableLocalAudio(false)',
+      () => engine.enableLocalAudio(false),
+    );
+    if (cancelled()) {
+      ChatLog.log(ChatLog.agora, 'direct-video cancelled before joinChannel');
+      return discard();
+    }
+    ChatLog.log(
+      ChatLog.agora,
+      'direct-video joinChannel channel=$channel uid=$uid',
+    );
+    await engine.joinChannel(
+      token: token,
+      channelId: channel,
+      uid: uid,
+      options: const ChannelMediaOptions(
+        clientRoleType: ClientRoleType.clientRoleBroadcaster,
+        channelProfile: ChannelProfileType.channelProfileCommunication,
+        publishCameraTrack: false,
+        publishMicrophoneTrack: false,
+        autoSubscribeAudio: false,
+        autoSubscribeVideo: false,
+      ),
+    );
+    if (cancelled()) {
+      ChatLog.log(ChatLog.agora, 'direct-video cancelled after joinChannel');
+      return discard();
+    }
+    await safeAudioStep(
+      'setEnableSpeakerphone',
+      () => engine.setEnableSpeakerphone(true),
+    );
   }
 
   @override

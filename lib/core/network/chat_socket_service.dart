@@ -78,11 +78,8 @@ class PartnerStatusChange {
   }
 }
 
-/// Ack of `call:start`: `{call, channel, token, uid?, publisherUid?, intervalSeconds?}`.
-///
-/// When `publisherUid` is present the partner is a fake partner backed by an
-/// Agora cloud publisher.  Flutter must join the channel immediately — there
-/// is no separate `call:accepted` event for these calls.
+/// Ack of `call:start`: `{call, channel, token, uid?, publisherUid?, isReal?,
+/// intervalSeconds?}`.
 class CallStartAck {
   const CallStartAck({
     required this.callId,
@@ -90,6 +87,7 @@ class CallStartAck {
     required this.token,
     this.uid,
     this.publisherUid,
+    this.isReal,
     this.intervalSeconds,
   });
 
@@ -101,9 +99,12 @@ class CallStartAck {
   /// `agoraUidFromId(userId)` when omitted).
   final int? uid;
 
-  /// Non-null for fake-partner calls: the UID the cloud publisher joins with
-  /// (e.g. 999999).  Null for normal real-partner calls.
+  /// Non-null for legacy cloud-publisher calls; null for normal real-partner
+  /// calls and for direct-video fake-partner ring acks.
   final int? publisherUid;
+
+  /// Optional `isReal` flag returned in `call:start` ack (`false` when fake).
+  final bool? isReal;
 
   /// Optional interval seconds for `call:joined`.
   final int? intervalSeconds;
@@ -315,7 +316,8 @@ class ChatSocketService {
         : '${res['callId'] ?? ''}';
     final channel = '${res['channel'] ?? ''}';
     final token = '${res['token'] ?? ''}';
-    if (callId.isEmpty || channel.isEmpty || token.isEmpty) {
+    final isReal = res['isReal'] is bool ? res['isReal'] as bool : null;
+    if (callId.isEmpty || (isReal != false && (channel.isEmpty || token.isEmpty))) {
       ChatLog.log(ChatLog.error, 'call:start ack without call/channel/token');
       throw ApiException(
         AppStrings.unexpectedServerResponse,
@@ -335,6 +337,7 @@ class ChatSocketService {
       token: token,
       uid: uid,
       publisherUid: publisherUid,
+      isReal: isReal,
       intervalSeconds: intervalSeconds,
     );
   }
