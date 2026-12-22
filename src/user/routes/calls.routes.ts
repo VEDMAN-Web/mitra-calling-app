@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { listCallHistory } from "../../shared/controllers/calls.controller";
-import { checkCallEligibility, deductCallDiamonds, getAgoraToken, stopAgoraPublisher } from "../controllers/calls.controller";
+import { checkCallEligibility, deductCallDiamonds, getAgoraToken, logCallOutcome, stopAgoraPublisher } from "../controllers/calls.controller";
 
 const router = Router();
 
@@ -58,7 +58,9 @@ router.get("/history", requireUserAuth, asyncHandler(listCallHistory));
  *             schema:
  *               type: object
  *               properties:
- *                 hasEnoughDiamonds: { type: boolean, description: "Whether the user's diamond balance covers at least 1 minute at the per-minute call rate." }
+ *                 hasEnoughDiamonds: { type: boolean, description: "Whether the user's diamond balance covers at least 1 minute at the per-minute call rate, or the user has a free 30s first call available." }
+ *                 freeCallAvailable: { type: boolean, description: "True if this user still has their one-time 30s free first call available." }
+ *                 freeCallSeconds: { type: integer, description: "Free seconds available on the first connected call (30 when freeCallAvailable is true, otherwise 0)." }
  *       400:
  *         description: Valid partnerId is required
  *       404:
@@ -120,6 +122,8 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *                 publisherUid: { type: integer, description: "Legacy UID retained for backwards compatibility (unused when isDirectVideo is true)." }
  *                 videoUrl: { type: string, description: "Absolute URL of the partner's next unwatched video for direct playback in the app." }
  *                 isDirectVideo: { type: boolean, description: "True when the app should join Agora in the background and play videoUrl locally instead of waiting for a remote Agora stream." }
+ *                 isFreeTrial: { type: boolean, description: "True if the user's 30s free first call applies when this call connects." }
+ *                 freeCallSeconds: { type: integer, description: "30 when isFreeTrial is true, otherwise 0." }
  *                 allVideosWatched: { type: boolean, description: "True when this video was the partner's last unwatched video; move/archive profile after this call ends." }
  *                 remainingVideos: { type: integer, description: "Number of unwatched videos left for this partner after this call." }
  *       400:
@@ -162,5 +166,36 @@ router.post("/agora-token", requireUserAuth, asyncHandler(getAgoraToken));
  *         description: Call not found
  */
 router.post("/agora-publisher/stop", requireUserAuth, asyncHandler(stopAgoraPublisher));
+
+/**
+ * @openapi
+ * /calls/outcome:
+ *   post:
+ *     summary: Record a declined or missed call in call history and chat
+ *     description: Logs a call that ended before connecting (declined or missed) - used for client-simulated incoming/fallback calls so they show up in /calls/history, Admin /calls, and chat history.
+ *     tags: [Calls]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [partnerId, status]
+ *             properties:
+ *               partnerId: { type: string, description: "MongoDB ObjectId of the partner." }
+ *               status: { type: string, enum: [declined, missed], description: "Outcome of the unaccepted call." }
+ *               initiatedBy: { type: string, enum: [user, partner], default: partner, description: "Who initiated the call." }
+ *               callId: { type: string, description: "Optional existing pending callId if the ring was started via call:start." }
+ *     responses:
+ *       201:
+ *         description: Call outcome recorded in CallLog and chat
+ *       200:
+ *         description: Outcome already finalized for this callId
+ *       400:
+ *         description: Invalid partnerId, status, initiatedBy, or callId
+ *       404:
+ *         description: Partner not found
+ */
+router.post("/outcome", requireUserAuth, asyncHandler(logCallOutcome));
 
 export default router;

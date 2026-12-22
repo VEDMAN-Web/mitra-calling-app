@@ -5,23 +5,22 @@ import { User } from "../models/User";
 import { Partner } from "../models/Partner";
 import { getRatePerMinute } from "../shared/services/callRate.service";
 import { RING_TIMEOUT_MS } from "../config/presence";
-import { endOngoingCall, postCallOutcomeMessage, registerCallJoin } from "../shared/services/call.service";
+import { endOngoingCall, FREE_FIRST_CALL_SECONDS, hasCallAccess, postCallOutcomeMessage, registerCallJoin } from "../shared/services/call.service";
 import { notifyPartner } from "../shared/services/notification.service";
 import { isBlocked, isBlockedByUser } from "../shared/services/block.service";
 import { sendPushToPartner } from "../common/utils/onesignal";
 import { HttpError } from "../common/utils/HttpError";
 import { ActorRole } from "../common/utils/jwt";
 import { generateAgoraToken, uidFromId } from "../common/utils/agora";
-import { toAbsoluteMediaUrl } from "../common/utils/cloudinary";
+import { toAbsoluteMediaUrl } from "../common/utils/storage";
 import { room } from "./rooms";
-import { prepareCloudVideoCall } from "../shared/services/fakePartnerCall.service";
+import { clearFakeRingTimer, startFakeRingCall } from "../shared/services/fakePartnerCall.service";
 
 type Actor = { id: string; role: ActorRole };
 type Ack = (response: Record<string, unknown>) => void;
 
 // NOTE: ring timers live in process memory. Assumes one backend process (PM2 single instance).
 const ringTimers = new Map<string, NodeJS.Timeout>();
-const fakeRingTimers = new Map<string, { timer: NodeJS.Timeout; callerId: string }>();
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 
 function clearRingTimer(callId: string): void {
@@ -86,7 +85,7 @@ async function assertPartnerCallable(
 }
 
 async function assertUserCallable(
-  user: { _id: Types.ObjectId; diamondBalance: number },
+  user: { _id: Types.ObjectId; diamondBalance: number; freeCallAvailable?: boolean },
   partnerId: Types.ObjectId
 ): Promise<void> {
   if (await isBlocked(String(partnerId), String(user._id))) throw new HttpError(403, "User is not available");
@@ -98,7 +97,7 @@ async function assertUserCallable(
     throw new HttpError(409, "You are already in a call");
   }
   const ratePerMinute = await getRatePerMinute();
-  if (user.diamondBalance < ratePerMinute) {
+  if (!hasCallAccess(user, ratePerMinute)) {
     throw new HttpError(402, "User does not have enough diamonds for a call");
   }
 }
@@ -115,32 +114,16 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         if (!partner) throw new HttpError(404, "Partner not found");
 
         if (!partner.isReal) {
-          await prepareCloudVideoCall(actor.id, partnerId);
-          const fakeCallId = new Types.ObjectId().toString();
-          const callerUid = uidFromId(actor.id);
-          const callerToken = generateAgoraToken(fakeCallId, callerUid);
-          const timer = setTimeout(() => {
-            fakeRingTimers.delete(fakeCallId);
-            io.to(room("user", actor.id)).emit("call:missed", { callId: fakeCallId });
-          }, RING_TIMEOUT_MS);
-          fakeRingTimers.set(fakeCallId, { timer, callerId: actor.id });
-          console.log(`Calls: fake partner ring ${fakeCallId} started (${RING_TIMEOUT_MS}ms) for user ${actor.id} → partner ${partner._id}`);
+          const fake = await startFakeRingCall(io, actor.id, partnerId);
           ack?.({
-            call: {
-              _id: fakeCallId,
-              callerId: actor.id,
-              partnerId: partner._id,
-              type: "video",
-              status: "pending",
-              initiatedBy: "user",
-              requestedAt: new Date(),
-            },
-            callId: fakeCallId,
-            channel: fakeCallId,
-            token: callerToken,
-            uid: callerUid,
+            call: fake.call,
+            callId: fake.callId,
+            channel: fake.channel,
+            token: fake.token,
+            uid: fake.uid,
             isRinging: true,
             isReal: false,
+            freeCallSeconds: fake.freeCallSeconds,
           });
           return;
         }
@@ -148,7 +131,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         const caller = await User.findById(actor.id);
         if (!caller) throw new HttpError(404, "User not found");
         const ratePerMinute = await getRatePerMinute();
-        if (caller.diamondBalance < ratePerMinute) {
+        if (!hasCallAccess(caller, ratePerMinute)) {
           throw new HttpError(402, "Insufficient diamond balance to start a call");
         }
         await assertPartnerCallable(partner, caller._id);
@@ -180,7 +163,14 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         });
         startRingTimer(io, channel, String(caller._id), String(partner._id));
 
-        ack?.({ call, callId: channel, channel, token: callerToken, uid: callerUid });
+        ack?.({
+          call,
+          callId: channel,
+          channel,
+          token: callerToken,
+          uid: callerUid,
+          freeCallSeconds: caller.freeCallAvailable ? FREE_FIRST_CALL_SECONDS : 0,
+        });
         return;
       }
 
@@ -212,11 +202,17 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
           callId: call._id,
           channel,
           caller: { id: partner._id, name: partner.name, avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl) },
+          freeCallSeconds: callee.freeCallAvailable ? FREE_FIRST_CALL_SECONDS : 0,
         });
         console.log(`Calls: partner ${partner._id} started call ${call._id} to user ${callee._id}`);
         startRingTimer(io, channel, String(callee._id), String(partner._id));
 
-        ack?.({ call, channel, token: partnerToken });
+        ack?.({
+          call,
+          channel,
+          token: partnerToken,
+          freeCallSeconds: callee.freeCallAvailable ? FREE_FIRST_CALL_SECONDS : 0,
+        });
         return;
       }
 
@@ -258,6 +254,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         ack?.({ call, channel, token: calleeToken });
       } else {
         call.status = "declined";
+        call.endedAt = new Date();
         await call.save();
         io.to(callerRoom).emit("call:declined", { callId: call._id, message: "Partner is Busy" });
         await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "declined", call.initiatedBy);
@@ -297,15 +294,6 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       const { callId } = payload || {};
       if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
 
-      const fakeRing = fakeRingTimers.get(callId);
-      if (fakeRing) {
-        if (fakeRing.callerId !== actor.id) throw new HttpError(403, "Not a participant of this call");
-        clearTimeout(fakeRing.timer);
-        fakeRingTimers.delete(callId);
-        ack?.({ ok: true, cancelled: true });
-        return;
-      }
-
       const call = await CallLog.findById(callId);
       if (!call) throw new HttpError(404, "Call not found");
 
@@ -313,6 +301,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       const isPartner = actor.role === "partner" && String(call.partnerId) === actor.id;
       if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
       clearRingTimer(String(call._id));
+      clearFakeRingTimer(String(call._id));
 
       if (call.status === "completed" || call.status === "declined" || call.status === "missed") {
         throw new HttpError(400, "Call has already ended");
@@ -322,10 +311,12 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         call.status = "declined";
         call.endedAt = new Date();
         await call.save();
-        io.to(room("partner", String(call.partnerId))).emit("call:ended", { callId: call._id });
+        if (!call.isCloudVideo) {
+          io.to(room("partner", String(call.partnerId))).emit("call:ended", { callId: call._id });
+        }
         io.to(room("user", String(call.callerId))).emit("call:ended", { callId: call._id });
         await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "missed", call.initiatedBy);
-        ack?.({ call });
+        ack?.({ ok: true, cancelled: true, call });
         return;
       }
 

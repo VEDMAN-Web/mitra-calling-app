@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAdmin } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
+import { moderateAdminUploads } from "../../common/middleware/moderateUploads";
 import {
   uploadPartnerMedia,
   uploadPartnersCsv,
@@ -136,7 +137,7 @@ router.get("/partners/:id", asyncHandler(getPartner));
  *       409:
  *         description: Phone or email already in use
  */
-router.post("/partners", partnerAvatarField, asyncHandler(createPartner));
+router.post("/partners", partnerAvatarField, moderateAdminUploads, asyncHandler(createPartner));
 
 /**
  * @openapi
@@ -146,7 +147,7 @@ router.post("/partners", partnerAvatarField, asyncHandler(createPartner));
  *     description: >
  *       Creates one partner per CSV row. Columns are matched case-insensitively; all are optional except name.
  *       Media fields (avatarUrl/imageUrl, selfieUrl, previewUrl, videos, reels) must be URLs the server can fetch;
- *       each one is downloaded and re-uploaded to this project's own Cloudinary account, and the resulting Cloudinary
+ *       each one is downloaded and re-uploaded to this project's own R2 storage, and the resulting storage
  *       URL is what gets saved - the source URL itself is never stored. videos and reels cells can hold multiple
  *       source URLs separated by "|" (pipe). Supported columns: name (required), phone, email, age, languages
  *       (pipe-separated), bio, avatarUrl (or imageUrl), selfieUrl, previewUrl, videos, reels. Rows that fail (missing
@@ -222,7 +223,7 @@ router.post("/partners/bulk", uploadPartnersCsv.single("file"), asyncHandler(bul
  *       404:
  *         description: Partner not found
  */
-router.post("/partners/:id/assets", uploadPartnerAssets.single("asset"), asyncHandler(addPartnerAsset));
+router.post("/partners/:id/assets", uploadPartnerAssets.single("asset"), moderateAdminUploads, asyncHandler(addPartnerAsset));
 
 /**
  * @openapi
@@ -256,7 +257,7 @@ router.delete("/partners/:id/assets/:index", asyncHandler(deletePartnerAsset));
  * /admin/partners/{id}/preview-video:
  *   post:
  *     summary: Add/replace the partner's preview video
- *     description: Uploads a short preview video clip to Cloudinary and saves it as previewUrl. Any previously uploaded preview video is deleted from Cloudinary.
+ *     description: Uploads a short preview video clip to cloud storage and saves it as previewUrl. Any previously uploaded preview video is deleted from cloud storage.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -281,14 +282,14 @@ router.delete("/partners/:id/assets/:index", asyncHandler(deletePartnerAsset));
  *       404:
  *         description: Partner not found
  */
-router.post("/partners/:id/preview-video", uploadPartnerPreviewVideo.single("previewVideo"), asyncHandler(addPartnerPreviewVideo));
+router.post("/partners/:id/preview-video", uploadPartnerPreviewVideo.single("previewVideo"), moderateAdminUploads, asyncHandler(addPartnerPreviewVideo));
 
 /**
  * @openapi
  * /admin/partners/{id}/videos:
  *   post:
  *     summary: Add one profile video
- *     description: Adds one video to the partner's videos list (up to 100MB), stored in Cloudinary. Partners can have any number of videos, added one at a time.
+ *     description: Adds one video to the partner's videos list (up to 100MB), stored in cloud storage. Partners can have any number of videos, added one at a time.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -313,14 +314,14 @@ router.post("/partners/:id/preview-video", uploadPartnerPreviewVideo.single("pre
  *       404:
  *         description: Partner not found
  */
-router.post("/partners/:id/videos", uploadPartnerVideos.single("video"), asyncHandler(addPartnerVideo));
+router.post("/partners/:id/videos", uploadPartnerVideos.single("video"), moderateAdminUploads, asyncHandler(addPartnerVideo));
 
 /**
  * @openapi
  * /admin/partners/{id}/reels:
  *   post:
  *     summary: Add one reel
- *     description: Uploads one short reel video to Cloudinary (up to 50MB) and adds it to the partner's reels list. Partners can have any number of reels, added one at a time.
+ *     description: Uploads one short reel video to cloud storage (up to 50MB) and adds it to the partner's reels list. Partners can have any number of reels, added one at a time.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -345,14 +346,14 @@ router.post("/partners/:id/videos", uploadPartnerVideos.single("video"), asyncHa
  *       404:
  *         description: Partner not found
  */
-router.post("/partners/:id/reels", uploadPartnerReel.single("reel"), asyncHandler(addPartnerReel));
+router.post("/partners/:id/reels", uploadPartnerReel.single("reel"), moderateAdminUploads, asyncHandler(addPartnerReel));
 
 /**
  * @openapi
  * /admin/partners/{id}/reels/{index}:
  *   delete:
  *     summary: Delete one reel
- *     description: Removes the reel at the given position (0-based, in upload order) and deletes it from Cloudinary.
+ *     description: Removes the reel at the given position (0-based, in upload order) and deletes it from cloud storage.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -413,7 +414,7 @@ router.delete("/partners/:id/reels/:index", asyncHandler(deletePartnerReel));
  *       409:
  *         description: Phone or email already in use
  */
-router.patch("/partners/:id", partnerAvatarField, asyncHandler(updatePartner));
+router.patch("/partners/:id", partnerAvatarField, moderateAdminUploads, asyncHandler(updatePartner));
 
 /**
  * @openapi

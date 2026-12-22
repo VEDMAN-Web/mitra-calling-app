@@ -26,6 +26,7 @@ export async function createGuest(_req: Request, res: Response) {
     isGuest: true,
     name: `Guest explorer ${guestNumber}`,
     diamondBalance: SIGNUP_BONUS_DIAMONDS,
+    freeCallAvailable: true,
   });
   await grantSignupBonus(String(user._id));
 
@@ -60,6 +61,7 @@ export async function verifyOtp(req: Request, res: Response) {
       phone,
       name: `User ${phone.slice(-4)}`,
       diamondBalance: SIGNUP_BONUS_DIAMONDS,
+      freeCallAvailable: true,
     });
     isNewUser = true;
   }
@@ -110,6 +112,7 @@ export async function verifyEmailOtp(req: Request, res: Response) {
       email: normalizedEmail,
       name: `User ${normalizedEmail.split("@")[0]}`,
       diamondBalance: SIGNUP_BONUS_DIAMONDS,
+      freeCallAvailable: true,
     });
     isNewUser = true;
   }

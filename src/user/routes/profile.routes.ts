@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireAuth, requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadUserImage } from "../../config/upload";
+import { moderateAppUploads } from "../../common/middleware/moderateUploads";
 import { getMe, updateMe, deleteMe, getUserById } from "../controllers/profile.controller";
 
 const router = Router();
@@ -62,7 +63,7 @@ router.get("/me", requireUserAuth, asyncHandler(getMe));
  *               properties:
  *                 user: { $ref: '#/components/schemas/User' }
  */
-router.patch("/me", requireUserAuth, uploadUserImage.single("image"), asyncHandler(updateMe));
+router.patch("/me", requireUserAuth, uploadUserImage.single("image"), moderateAppUploads, asyncHandler(updateMe));
 
 /**
  * @openapi

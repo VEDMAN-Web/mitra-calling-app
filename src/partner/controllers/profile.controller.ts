@@ -4,7 +4,7 @@ import { Partner, IPartner, IdDocumentType } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile, toAbsoluteMediaUrl } from "../../config/upload";
 import { onlineSecondsToday } from "../../shared/services/presence.service";
-import { uploadVideoToCloudinary, deleteVideoFromCloudinary, extractCloudinaryVideoId } from "../../common/utils/cloudinary";
+import { uploadVideoToStorage, deleteFromStorage } from "../../common/utils/storage";
 import { getTokenExpiry } from "../../common/utils/jwt";
 import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 
@@ -90,19 +90,17 @@ export async function uploadPreviewVideo(req: Request, res: Response) {
 
   let previewUrl: string;
   try {
-    previewUrl = await uploadVideoToCloudinary(file.path, file.filename, "partnerPreviewClips");
+    previewUrl = await uploadVideoToStorage(file.path, file.filename, "partnerPreviewClips");
   } finally {
     await fs.promises.unlink(file.path).catch(() => { });
   }
 
-  const oldVideoId = partner.previewUrl ? extractCloudinaryVideoId(partner.previewUrl) : null;
+  const oldPreviewUrl = partner.previewUrl;
 
   partner.previewUrl = previewUrl;
   await partner.save();
 
-  if (oldVideoId) {
-    await deleteVideoFromCloudinary(oldVideoId).catch(() => { });
-  }
+  await deleteFromStorage(oldPreviewUrl).catch(() => { });
 
   res.status(201).json({ partner });
 }
@@ -125,7 +123,7 @@ export async function uploadVideos(req: Request, res: Response) {
   const oldVideos = partner.videos;
   let videoUrls: string[];
   try {
-    videoUrls = await Promise.all(files.map((f) => uploadVideoToCloudinary(f.path, f.filename, "partnerPreviewClips")));
+    videoUrls = await Promise.all(files.map((f) => uploadVideoToStorage(f.path, f.filename, "partnerPreviewClips")));
   } finally {
     await cleanup();
   }
@@ -134,12 +132,7 @@ export async function uploadVideos(req: Request, res: Response) {
   await partner.save();
 
   if (oldVideos?.length) {
-    await Promise.all(
-      oldVideos.map((url) => {
-        const videoId = extractCloudinaryVideoId(url);
-        return videoId ? deleteVideoFromCloudinary(videoId).catch(() => { }) : Promise.resolve();
-      })
-    );
+    await Promise.all(oldVideos.map((url) => deleteFromStorage(url).catch(() => { })));
   }
 
   res.status(201).json({ partner });
@@ -157,7 +150,7 @@ export async function uploadReel(req: Request, res: Response) {
 
   let reelUrl: string;
   try {
-    reelUrl = await uploadVideoToCloudinary(file.path, file.filename, "partnerReels");
+    reelUrl = await uploadVideoToStorage(file.path, file.filename, "partnerReels");
   } finally {
     await fs.promises.unlink(file.path).catch(() => { });
   }
@@ -183,8 +176,7 @@ export async function deleteReel(req: Request, res: Response) {
   partner.reels = reels;
   await partner.save();
 
-  const videoId = extractCloudinaryVideoId(removedUrl);
-  if (videoId) await deleteVideoFromCloudinary(videoId).catch(() => {});
+  await deleteFromStorage(removedUrl).catch(() => {});
 
   res.json({ partner });
 }
@@ -245,12 +237,7 @@ export async function deleteMe(req: Request, res: Response) {
   const streamVideos = [partner.previewUrl, ...(partner.videos ?? []), ...(partner.reels ?? [])].filter(
     (url): url is string => !!url
   );
-  await Promise.all(
-    streamVideos.map((url) => {
-      const videoId = extractCloudinaryVideoId(url);
-      return videoId ? deleteVideoFromCloudinary(videoId).catch(() => { }) : Promise.resolve();
-    })
-  );
+  await Promise.all(streamVideos.map((url) => deleteFromStorage(url).catch(() => { })));
 
   await blacklistToken(req.token!, getTokenExpiry(req.token!));
 

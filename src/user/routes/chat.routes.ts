@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadChatImage } from "../../config/upload";
+import { moderateAppUploads } from "../../common/middleware/moderateUploads";
 import { listConversations, getMessages, logCall, sendChatMessage, sendChatImage } from "../../shared/controllers/chat.controller";
 
 const router = Router();
@@ -97,7 +98,7 @@ router.get("/:conversationId/messages", asyncHandler(getMessages));
  *       403:
  *         description: Not a participant of this conversation
  */
-router.post("/:conversationId/messages/image", uploadChatImage.single("image"), asyncHandler(sendChatImage));
+router.post("/:conversationId/messages/image", uploadChatImage.single("image"), moderateAppUploads, asyncHandler(sendChatImage));
 
 /**
  * @openapi

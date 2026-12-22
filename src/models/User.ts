@@ -11,6 +11,7 @@ export interface IUser extends Document {
   avatarUrl?: string;
   imageUrl?: string;
   diamondBalance: number;
+  freeCallAvailable: boolean;
   favorites: Types.ObjectId[];
   createdAt: Date;
 }
@@ -26,6 +27,7 @@ const userSchema = new Schema<IUser>(
     avatarUrl: { type: String },
     imageUrl: { type: String },
     diamondBalance: { type: Number, required: true, default: 100 },
+    freeCallAvailable: { type: Boolean, required: true, default: false },
     favorites: [{ type: Schema.Types.ObjectId, ref: "Partner", default: [] }],
   },
   { timestamps: { createdAt: true, updatedAt: false } }

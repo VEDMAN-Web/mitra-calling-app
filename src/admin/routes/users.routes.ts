@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAdmin } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
+import { moderateAdminUploads } from "../../common/middleware/moderateUploads";
 import { uploadUserImage } from "../../config/upload";
 import { listUsers, getUser, createUser, updateUser, deleteUser } from "../controllers/users.controller";
 
@@ -84,7 +85,7 @@ router.get("/users/:id", asyncHandler(getUser));
  *       409:
  *         description: Phone or email already in use
  */
-router.post("/users", uploadUserImage.single("image"), asyncHandler(createUser));
+router.post("/users", uploadUserImage.single("image"), moderateAdminUploads, asyncHandler(createUser));
 
 /**
  * @openapi
@@ -120,7 +121,7 @@ router.post("/users", uploadUserImage.single("image"), asyncHandler(createUser))
  *       409:
  *         description: Phone or email already in use
  */
-router.patch("/users/:id", uploadUserImage.single("image"), asyncHandler(updateUser));
+router.patch("/users/:id", uploadUserImage.single("image"), moderateAdminUploads, asyncHandler(updateUser));
 
 /**
  * @openapi

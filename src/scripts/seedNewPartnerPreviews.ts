@@ -2,7 +2,7 @@ import "dotenv/config";
 import path from "path";
 import mongoose from "mongoose";
 import { Partner } from "../models/Partner";
-import { uploadVideoToCloudinary } from "../common/utils/cloudinary";
+import { uploadVideoToStorage } from "../common/utils/storage";
 
 const VIDEOS_DIR = "C:\\Users\\ASD\\Downloads\\15 videos - Compressed";
 
@@ -45,7 +45,7 @@ async function main() {
     }
 
     console.log(`Uploading ${videoFile} -> ${partner.name} (${partnerId}) ...`);
-    const previewUrl = await uploadVideoToCloudinary(videoPath, videoFile, "partnerPreviewClips");
+    const previewUrl = await uploadVideoToStorage(videoPath, videoFile, "partnerPreviewClips");
     partner.previewUrl = previewUrl;
     await partner.save();
     console.log(`  done: ${previewUrl}`);

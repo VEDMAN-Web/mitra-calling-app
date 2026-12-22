@@ -251,7 +251,7 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 
 ### Changed responses on existing endpoints (not new routes, but worth knowing)
 
-- **Agora Cloud Player video calls (replaces `GET /discover/{partnerId}/videos` and `GET /discover/{partnerId}/videos/fallback`)** — Both endpoints were removed. Non-real partners (`isReal: false`) are called directly via Socket.io `call:start` (or `POST /calls/agora-token` for fallback when a real partner is offline, busy, missed, or declined). The backend streams the partner's next unwatched Cloudinary video via Agora Cloud Player (`publisherUid`), automatically marks it as watched in `PartnerVideoView`, creates a `CallLog`, and bills diamonds once the app emits `call:joined`. `POST /discover/{partnerId}/videos/watched` remains only for `GET /discover/reels`.
+- **Agora Cloud Player video calls (replaces `GET /discover/{partnerId}/videos` and `GET /discover/{partnerId}/videos/fallback`)** — Both endpoints were removed. Non-real partners (`isReal: false`) are called directly via Socket.io `call:start` (or `POST /calls/agora-token` for fallback when a real partner is offline, busy, missed, or declined). The backend streams the partner's next unwatched video via Agora Cloud Player (`publisherUid`), automatically marks it as watched in `PartnerVideoView`, creates a `CallLog`, and bills diamonds once the app emits `call:joined`. `POST /discover/{partnerId}/videos/watched` remains only for `GET /discover/reels`.
 - **`GET /partners/payout`** — now also returns `availablePaise` and `pendingPaise` (current wallet balance) alongside the existing daily `fixedPay` / `giftBonus` / `totalPayout` figures.
 
 ## How the pieces fit together
@@ -312,7 +312,7 @@ src/
     controllers/    # Handlers shared by user + partner routes (e.g. calls, chat)
   common/         # Cross-cutting, no business logic of its own
     middleware/     # requireAuth/requireUserAuth/requirePartnerAuth/requireAdmin, errorHandler
-    utils/          # HttpError, asyncHandler, jwt, encryption, cloudinary, agora, razorpay, onesignal...
+    utils/          # HttpError, asyncHandler, jwt, encryption, storage (R2), agora, razorpay, onesignal...
     types/          # Express Request augmentation (req.actor, req.userId, req.token)
   models/         # Mongoose schemas (flat, shared by every app)
   config/         # DB connection, diamond packages, gifts catalog, wallet/presence constants, multer upload config
@@ -328,9 +328,23 @@ Each of `user/`, `partner/` and `admin/` is a self-contained slice: `routes/` (E
 
 Set these in `.env`. Only the first block is required; the rest are optional and turn their feature off quietly when missing.
 
-- Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Cloudinary variables (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)
+- Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Cloudflare R2 media storage variables (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`)
 - Optional push: `ONESIGNAL_APP_ID`, `ONESIGNAL_REST_API_KEY` (without them, push is disabled and the server logs this once at startup)
 - Optional Google login: `GOOGLE_PARTNER_CLIENT_IDS` (comma-separated OAuth client IDs; without it, `POST /partners/auth/google` returns 503)
+
+## Upload moderation (18+ images and videos)
+
+Every image/video upload from the user app, the partner app (chat image, profile/avatar, assets, preview video, videos, reels) and optionally the admin panel is checked **inside this server**, before it is sent to storage or saved. Explicit uploads are deleted and the request ends with `422` (`message` explains why). No external service, API key or quota is used.
+
+- How: the open-source model `Freepik/nsfw_image_detector` (MIT, EVA-02, int8 ONNX in `assets/nsfw/`, see `assets/nsfw/NOTICE.md`) runs through `onnxruntime-node`; `sharp` prepares images; for videos `ffmpeg-static` pulls up to 8 frames (each one fast-seeked) and every frame is checked. Code: `src/common/moderation/`, middleware `src/common/middleware/moderateUploads.ts`.
+- The model rates an image as `neutral < low < medium < high` (low = swimwear-type, medium = very revealing, high = explicit). **Risk = chance of medium + high.** An upload is rejected when risk >= `MODERATION_THRESHOLD` (default `0.8`); a video is rejected when at least `MODERATION_VIDEO_MIN_FRAMES` (default 2) checked frames reach it, or one frame is 97%+ sure (so a single odd frame cannot reject a normal video).
+- Not scanned: partner verification documents (`idImage`, `selfieImage`) and CSV imports. Admin-panel uploads are scanned only when `MODERATION_SCAN_ADMIN=true`.
+- Safe by default: if the model or ffmpeg breaks, uploads are allowed and the error is logged (`MODERATION_FAIL_OPEN=false` rejects with 503 instead). The startup log prints `Upload moderation ready ...` or the load error. One check runs at a time (`MODERATION_CONCURRENCY`), others wait.
+- **Admin panel control:** `GET` / `PUT /admin/moderation-settings` lets an admin switch the check on/off and set the image limit (`threshold`), the video limit (`videoThreshold`, follows the image limit if not set) and `scanAdmin`, as numbers like `0.8`. Values saved there beat `.env`; `null` clears one back to the `.env`/default value. They apply immediately on the server that saved them and within 30 s on other instances, no restart. Every change is written to the admin activity log (`moderation_settings_update`).
+- Tuning from `.env` (all optional, see `.env.example`): `MODERATION_ENABLED`, `MODERATION_THRESHOLD`, `MODERATION_VIDEO_THRESHOLD`, `MODERATION_CONCURRENCY`, `MODERATION_THREADS`, `MODERATION_MAX_FRAMES`.
+- Try a threshold on real files: `npm run moderation:score -- <image-video-or-folder>` (prints the four level percentages, the risk and allow/REJECT).
+- Cost: roughly 2-3 s per image/frame on one CPU thread, so a video upload adds ~15-20 s of checking. Needs about 1 GB of free RAM. Raise `MODERATION_THREADS` on a bigger server.
+- Limits: AI is not perfect (a tight-t-shirt selfie can be rated medium); animated GIF/WebP only has its first frame checked; the int8 model file is ~99 MB in git. Keep a Report button for what slips through.
 
 ## Partner app: Socket.io events to handle
 

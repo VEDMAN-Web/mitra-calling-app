@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadChatImage } from "../../config/upload";
+import { moderateAppUploads } from "../../common/middleware/moderateUploads";
 import { listConversations, getMessages, sendChatImage } from "../../shared/controllers/chat.controller";
 
 const router = Router();
@@ -103,7 +104,7 @@ router.get("/chats/:conversationId/messages", asyncHandler(getMessages));
  *       404:
  *         description: Conversation not found
  */
-router.post("/chats/:conversationId/messages/image", uploadChatImage.single("image"), asyncHandler(sendChatImage));
+router.post("/chats/:conversationId/messages/image", uploadChatImage.single("image"), moderateAppUploads, asyncHandler(sendChatImage));
 
 // Sending a text message is socket-only: emit "message:send" { conversationId, text } over Socket.io.
 // Responding to and ending a call are socket-only too: emit "call:respond" { callId, accept } and

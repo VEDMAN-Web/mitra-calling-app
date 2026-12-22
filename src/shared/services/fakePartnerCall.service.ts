@@ -8,12 +8,29 @@ import { HttpError } from "../../common/utils/HttpError";
 import { generateAgoraToken, uidFromId, PUBLISHER_UID } from "../../common/utils/agora";
 import { isBlocked, isBlockedByUser } from "./block.service";
 import { getRatePerMinute } from "./callRate.service";
-import { MAX_CLOUD_VIDEO_DURATION_MS } from "../../config/presence";
-import { registerCallJoin, scheduleCloudVideoCap } from "./call.service";
+import { MAX_CLOUD_VIDEO_DURATION_MS, RING_TIMEOUT_MS } from "../../config/presence";
+import {
+  FREE_FIRST_CALL_SECONDS,
+  hasCallAccess,
+  postCallOutcomeMessage,
+  registerCallJoin,
+  scheduleCloudVideoCap,
+} from "./call.service";
 import { stopPublisher, stopAllPublishers } from "./agoraPublisher.service";
-import { toAbsoluteMediaUrl } from "../../common/utils/cloudinary";
+import { toAbsoluteMediaUrl } from "../../common/utils/storage";
+import { room } from "../../sockets/rooms";
 
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
+// Tracks active 10s ring timeouts for non-real partner calls so connect/cancel can stop them cleanly.
+const fakeRingTimers = new Map<string, NodeJS.Timeout>();
+
+export function clearFakeRingTimer(callId: string): void {
+  const timer = fakeRingTimers.get(callId);
+  if (timer) {
+    clearTimeout(timer);
+    fakeRingTimers.delete(callId);
+  }
+}
 
 export interface CloudVideoCallResult {
   call: ICallLog;
@@ -24,6 +41,8 @@ export interface CloudVideoCallResult {
   publisherUid: number;
   videoUrl: string;
   isDirectVideo: boolean;
+  isFreeTrial: boolean;
+  freeCallSeconds: number;
   allVideosWatched: boolean;
   remainingVideos: number;
 }
@@ -32,7 +51,11 @@ export interface CloudVideoCallResult {
  * Validates whether a user can start a cloud-video call with this partner and returns the next
  * unwatched video URL along with how many unwatched videos will remain afterward.
  */
-export async function prepareCloudVideoCall(callerId: string, partnerId: string) {
+export async function prepareCloudVideoCall(
+  callerId: string,
+  partnerId: string,
+  options?: { ignoreCallId?: Types.ObjectId }
+) {
   if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
 
   const partner = await Partner.findById(partnerId).select("_id verificationStatus videos");
@@ -42,15 +65,19 @@ export async function prepareCloudVideoCall(callerId: string, partnerId: string)
   if (await isBlocked(String(partner._id), callerId)) throw new HttpError(403, "Partner is not available");
   if (await isBlockedByUser(String(partner._id), callerId)) throw new HttpError(403, "Partner is not available");
 
-  const caller = await User.findById(callerId).select("_id diamondBalance");
+  const caller = await User.findById(callerId).select("_id diamondBalance freeCallAvailable");
   if (!caller) throw new HttpError(404, "User not found");
 
   const ratePerMinute = await getRatePerMinute();
-  if (caller.diamondBalance < ratePerMinute) {
+  if (!hasCallAccess(caller, ratePerMinute)) {
     throw new HttpError(402, "Insufficient diamond balance to start a call");
   }
 
-  if (await CallLog.exists({ callerId: caller._id, status: { $in: ACTIVE_CALL_STATUSES } })) {
+  const activeFilter: Record<string, unknown> = { callerId: caller._id, status: { $in: ACTIVE_CALL_STATUSES } };
+  if (options?.ignoreCallId) {
+    activeFilter._id = { $ne: options.ignoreCallId };
+  }
+  if (await CallLog.exists(activeFilter)) {
     throw new HttpError(409, "You are already in a call");
   }
 
@@ -75,10 +102,62 @@ export async function prepareCloudVideoCall(callerId: string, partnerId: string)
 }
 
 /**
+ * Starts a pending fake-partner ring with a persisted CallLog so cancellations and missed
+ * ring timeouts appear in call history and chat, and upgrades seamlessly if connected.
+ */
+export async function startFakeRingCall(io: Server, callerId: string, partnerId: string) {
+  const prep = await prepareCloudVideoCall(callerId, partnerId);
+  const resolvedVideoUrl = toAbsoluteMediaUrl(prep.videoUrl) ?? prep.videoUrl;
+
+  const call = await CallLog.create({
+    callerId: prep.caller._id,
+    partnerId: prep.partner._id,
+    type: "video",
+    status: "pending",
+    initiatedBy: "user",
+    isCloudVideo: true,
+    videoUrl: resolvedVideoUrl,
+    requestedAt: new Date(),
+  });
+
+  const callId = String(call._id);
+  const callerUid = uidFromId(callerId);
+  const callerToken = generateAgoraToken(callId, callerUid);
+
+  const timer = setTimeout(async () => {
+    fakeRingTimers.delete(callId);
+    try {
+      const missed = await CallLog.findOneAndUpdate(
+        { _id: callId, status: "pending" },
+        { $set: { status: "missed", endedAt: new Date() } },
+        { new: true }
+      );
+      if (!missed) return;
+      io.to(room("user", callerId)).emit("call:missed", { callId });
+      await postCallOutcomeMessage(io, callerId, String(prep.partner._id), "missed", "user");
+    } catch (err) {
+      console.error(`FakePartnerCall: failed to mark ring ${callId} as missed`, err);
+    }
+  }, RING_TIMEOUT_MS);
+  fakeRingTimers.set(callId, timer);
+
+  console.log(`Calls: fake partner ring ${callId} started (${RING_TIMEOUT_MS}ms) for user ${callerId} → partner ${prep.partner._id}`);
+
+  return {
+    call,
+    callId,
+    channel: callId,
+    token: callerToken,
+    uid: callerUid,
+    freeCallSeconds: prep.caller.freeCallAvailable ? FREE_FIRST_CALL_SECONDS : 0,
+  };
+}
+
+/**
  * Starts a direct-video fallback call (used for non-real partners and fallback calls
- * when a real partner is unavailable). Validates eligibility, selects the next unwatched
- * video, creates an Agora channel/token for the user (without invoking Agora Media Pull),
- * returns the videoUrl for client-side overlay playback, and marks the video as watched.
+ * when a real partner is unavailable). Upgrades an existing pending fake-ring CallLog if
+ * present, otherwise creates a new ongoing CallLog, selects the next unwatched video,
+ * creates an Agora channel/token for the user (without Agora Media Pull), and marks watched.
  */
 export async function startCloudVideoCall(
   io: Server | undefined,
@@ -86,24 +165,56 @@ export async function startCloudVideoCall(
   partnerId: string,
   initiatedBy: CallInitiator = "user"
 ): Promise<CloudVideoCallResult> {
+  if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
+
+  const pendingRing = await CallLog.findOne({
+    callerId,
+    partnerId,
+    status: "pending",
+    isCloudVideo: true,
+  }).sort({ requestedAt: -1 });
+
+  if (pendingRing) {
+    clearFakeRingTimer(String(pendingRing._id));
+  }
+
   const { partner, caller, videoUrl, remainingVideos, allVideosWatched } = await prepareCloudVideoCall(
     callerId,
-    partnerId
+    partnerId,
+    pendingRing ? { ignoreCallId: pendingRing._id } : undefined
   );
 
   const resolvedVideoUrl = toAbsoluteMediaUrl(videoUrl) ?? videoUrl;
+  const now = new Date();
 
-  const call = await CallLog.create({
-    callerId: caller._id,
-    partnerId: partner._id,
-    type: "video",
-    status: "ongoing",
-    initiatedBy,
-    isCloudVideo: true,
-    videoUrl: resolvedVideoUrl,
-    requestedAt: new Date(),
-    acceptedAt: new Date(),
-  });
+  let call = pendingRing
+    ? await CallLog.findOneAndUpdate(
+        { _id: pendingRing._id, status: "pending" },
+        {
+          $set: {
+            status: "ongoing",
+            initiatedBy,
+            videoUrl: resolvedVideoUrl,
+            acceptedAt: now,
+          },
+        },
+        { new: true }
+      )
+    : null;
+
+  if (!call) {
+    call = await CallLog.create({
+      callerId: caller._id,
+      partnerId: partner._id,
+      type: "video",
+      status: "ongoing",
+      initiatedBy,
+      isCloudVideo: true,
+      videoUrl: resolvedVideoUrl,
+      requestedAt: now,
+      acceptedAt: now,
+    });
+  }
 
   const channel = String(call._id);
 
@@ -127,9 +238,11 @@ export async function startCloudVideoCall(
 
   const uid = uidFromId(String(caller._id));
   const token = generateAgoraToken(channel, uid);
+  const isFreeTrial = Boolean(caller.freeCallAvailable);
+  const freeCallSeconds = isFreeTrial ? FREE_FIRST_CALL_SECONDS : 0;
 
   console.log(
-    `FakePartnerCall: started direct-video callId=${channel} user=${caller._id} partner=${partner._id} remaining=${remainingVideos}`
+    `FakePartnerCall: started direct-video callId=${channel} user=${caller._id} partner=${partner._id} remaining=${remainingVideos} freeTrial=${isFreeTrial}`
   );
 
   return {
@@ -141,9 +254,65 @@ export async function startCloudVideoCall(
     publisherUid: PUBLISHER_UID,
     videoUrl: resolvedVideoUrl,
     isDirectVideo: true,
+    isFreeTrial,
+    freeCallSeconds,
     allVideosWatched,
     remainingVideos,
   };
+}
+
+/**
+ * Records a declined or missed call outcome (used when a client-simulated incoming/fake call
+ * ends without being accepted/connected) so CallLog history, Admin calls, and chat stay in sync.
+ */
+export async function recordCallOutcome(
+  io: Server | undefined,
+  callerId: string,
+  partnerId: string,
+  status: "declined" | "missed",
+  initiatedBy: CallInitiator = "partner",
+  callId?: string
+): Promise<{ call: ICallLog; duplicate: boolean }> {
+  if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
+  const partner = await Partner.findById(partnerId).select("_id");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  if (callId !== undefined) {
+    if (!Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
+    clearFakeRingTimer(callId);
+
+    const existing = await CallLog.findOne({ _id: callId, callerId, partnerId });
+    if (existing) {
+      if (existing.status !== "pending") {
+        return { call: existing, duplicate: true };
+      }
+      existing.status = status;
+      existing.endedAt = new Date();
+      await existing.save();
+      if (io) {
+        await postCallOutcomeMessage(io, callerId, partnerId, status, existing.initiatedBy);
+      }
+      return { call: existing, duplicate: false };
+    }
+  }
+
+  const now = new Date();
+  const call = await CallLog.create({
+    callerId: new Types.ObjectId(callerId),
+    partnerId: partner._id,
+    type: "video",
+    status,
+    initiatedBy,
+    isCloudVideo: true,
+    requestedAt: now,
+    endedAt: now,
+  });
+
+  if (io) {
+    await postCallOutcomeMessage(io, callerId, partnerId, status, initiatedBy);
+  }
+
+  return { call, duplicate: false };
 }
 
 /**
