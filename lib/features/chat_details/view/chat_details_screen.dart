@@ -6,7 +6,6 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/services/media_picker.dart';
 import '../../../core/widgets/avatars.dart';
-import '../../../core/widgets/brand_loading_indicator.dart';
 import '../../../core/widgets/image_source_sheet.dart';
 import '../../../core/widgets/icon_tile.dart';
 import '../../../core/widgets/outline_pill_button.dart';
@@ -53,7 +52,6 @@ class ChatDetailsScreen extends StatelessWidget {
                                 _MessageList(state: state),
                           ),
                         ),
-                        if (uploadingImage) const _ImageCheckingBanner(),
                         const _Composer(),
                       ],
                     ),
@@ -484,20 +482,6 @@ class _CallRequestCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _ImageCheckingBanner extends StatelessWidget {
-  const _ImageCheckingBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      color: AppColors.iconTint,
-      child: const Center(child: BrandLoadingIndicator(size: 28)),
     );
   }
 }

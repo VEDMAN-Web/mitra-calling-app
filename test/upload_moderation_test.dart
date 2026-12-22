@@ -316,7 +316,7 @@ void main() {
     );
 
     testWidgets(
-      'CreateProfileScreen shows loader text and locks screen while saving avatar',
+      'CreateProfileScreen shows only upload button loader and locks screen while saving avatar',
       (tester) async {
         tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1;
@@ -342,8 +342,9 @@ void main() {
           await tester.tap(find.text(AppStrings.save));
           await tester.pump(const Duration(milliseconds: 50));
 
-          // Themed animated loader visible with no "Checking..." status text.
-          expect(find.byType(BrandLoadingIndicator), findsOneWidget);
+          // Only the button's loader appears (no duplicate second loader or checking text).
+          expect(find.byType(BrandLoadingIndicator), findsNothing);
+          expect(find.byType(CircularProgressIndicator), findsOneWidget);
           expect(find.textContaining('Checking'), findsNothing);
           final popScope = tester.widget<PopScope>(find.byType(PopScope));
           expect(popScope.canPop, isFalse);
@@ -356,7 +357,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text(_photo422Message), findsOneWidget);
-        expect(find.byType(BrandLoadingIndicator), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
         final popScopeAfter = tester.widget<PopScope>(find.byType(PopScope));
         expect(popScopeAfter.canPop, isTrue);
       },
@@ -459,7 +460,7 @@ void main() {
 
   group('ChatDetailsScreen image upload check UX', () {
     testWidgets(
-      'shows only themed animated loader, blocks back navigation while running, and shows 422 cleanly',
+      'shows only the upload button loader, blocks back navigation while running, and shows 422 cleanly',
       (tester) async {
         tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1;
@@ -500,7 +501,15 @@ void main() {
           await tester.tap(find.text('Choose from gallery'));
           await tester.pump(const Duration(milliseconds: 50));
 
-          expect(find.byType(BrandLoadingIndicator), findsOneWidget);
+          // Only the + attach button's loader appears (no duplicate banner loader).
+          expect(find.byType(BrandLoadingIndicator), findsNothing);
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('attach-image')),
+              matching: find.byType(CircularProgressIndicator),
+            ),
+            findsOneWidget,
+          );
           expect(find.textContaining('Checking'), findsNothing);
           final popScope = tester.widget<PopScope>(find.byType(PopScope).last);
           expect(popScope.canPop, isFalse);
@@ -513,7 +522,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text(_photo422Message), findsOneWidget);
-        expect(find.byType(BrandLoadingIndicator), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
         final popScopeAfter = tester.widget<PopScope>(find.byType(PopScope).last);
         expect(popScopeAfter.canPop, isTrue);
 

@@ -11,7 +11,6 @@ import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/media_picker.dart';
 import '../../../core/widgets/avatars.dart';
-import '../../../core/widgets/brand_loading_indicator.dart';
 import '../../../core/widgets/dashed_border_box.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/state_views.dart';
@@ -308,20 +307,6 @@ class _FormState extends State<_Form> {
                         bloc.add(const CreateProfileSubmitted());
                       },
               ),
-            ),
-            BlocBuilder<CreateProfileBloc, CreateProfileState>(
-              buildWhen: (p, c) =>
-                  p.submitStepLabel != c.submitStepLabel ||
-                  p.submitProgress != c.submitProgress,
-              builder: (context, state) {
-                if (state.submitStepLabel == null) {
-                  return const SizedBox.shrink();
-                }
-                return const Padding(
-                  padding: EdgeInsets.only(top: 14),
-                  child: Center(child: BrandLoadingIndicator(size: 36)),
-                );
-              },
             ),
             const SizedBox(height: AppDimensions.xxl),
           ],
