@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../core/network/api_config.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/network/api_exception.dart';
@@ -72,7 +73,11 @@ class ChatRepository {
     final response = await _api.post(
       ApiEndpoints.chatImageMessage(conversationId),
       data: form,
-      options: Options(contentType: Headers.multipartFormDataContentType),
+      options: Options(
+        contentType: Headers.multipartFormDataContentType,
+        sendTimeout: ApiConfig.uploadTimeout,
+        receiveTimeout: ApiConfig.uploadTimeout,
+      ),
     );
     final data = response.data;
     final saved = data is Map ? data['message'] : null;

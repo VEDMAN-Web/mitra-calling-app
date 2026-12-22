@@ -257,6 +257,13 @@ class ErrorInterceptor extends Interceptor {
         statusCode: status,
       );
     }
+    if (status == 422) {
+      return ApiException(
+        serverMessage ?? AppStrings.imageNotAllowed,
+        type: ApiErrorType.client,
+        statusCode: status,
+      );
+    }
     if (status != null && status >= 500) {
       return ApiException(
         AppStrings.serverError,

@@ -64,12 +64,17 @@ class EditProfileBloc extends Bloc<EditProfileEvent, EditProfileState> {
         ),
       );
     } catch (e) {
+      final isRejectedPhoto = e is ApiException && e.statusCode == 422;
+      final message = isRejectedPhoto
+          ? (e.message.trim().isNotEmpty
+                ? e.message
+                : AppStrings.imageNotAllowed)
+          : (e is ApiException ? e.message : AppStrings.somethingWentWrong);
       emit(
         state.copyWith(
           status: EditProfileStatus.failure,
-          errorMessage: e is ApiException
-              ? e.message
-              : AppStrings.somethingWentWrong,
+          clearPickedImage: isRejectedPhoto,
+          errorMessage: message,
           errorId: state.errorId + 1,
         ),
       );

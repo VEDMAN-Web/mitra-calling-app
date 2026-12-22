@@ -336,6 +336,10 @@ class AppStrings {
       _t('Video unavailable', 'वीडियो उपलब्ध नहीं है');
   static String get chatImageUnavailable =>
       _t('Image unavailable', 'इमेज उपलब्ध नहीं है');
+  static String get imageNotAllowed => _t(
+    'This photo is not allowed. Please choose another photo.',
+    'यह फ़ोटो अस्वीकार्य है। कृपया कोई दूसरी फ़ोटो चुनें।',
+  );
   static String get loadMoreFailed => _t(
     "Couldn't load more. Tap to retry",
     'और लोड नहीं हो सका। पुनः प्रयास करने के लिए टैप करें',

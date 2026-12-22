@@ -2,6 +2,7 @@ import '../../core/constants/app_strings.dart';
 
 import 'package:dio/dio.dart';
 
+import '../../core/network/api_config.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_service.dart';
 import '../models/my_profile_response.dart';
@@ -69,7 +70,11 @@ class ProfileRepository {
     final response = await _api.patch(
       ApiEndpoints.myProfile,
       data: form,
-      options: Options(contentType: Headers.multipartFormDataContentType),
+      options: Options(
+        contentType: Headers.multipartFormDataContentType,
+        sendTimeout: ApiConfig.uploadTimeout,
+        receiveTimeout: ApiConfig.uploadTimeout,
+      ),
     );
     return UpdateProfileResponse.fromJson(response.data);
   }

@@ -9,6 +9,10 @@ class ApiConfig {
   static const Duration sendTimeout = Duration(seconds: 20);
   static const Duration receiveTimeout = Duration(seconds: 30);
 
+  /// Image uploads run the backend 18+ moderation check before replying, so
+  /// allow at least 60 seconds for send + server processing.
+  static const Duration uploadTimeout = Duration(seconds: 60);
+
   static const Map<String, String> defaultHeaders = {'accept': '*/*'};
 
   /// Turns a server path like `/uploads/a.jpg` into a full URL.

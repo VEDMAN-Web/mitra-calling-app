@@ -26,12 +26,15 @@ class EditProfileState extends Equatable {
   EditProfileState copyWith({
     EditProfileStatus? status,
     String? pickedImagePath,
+    bool clearPickedImage = false,
     String? errorMessage,
     int? errorId,
     GuestUserModel? updatedUser,
   }) => EditProfileState(
     status: status ?? this.status,
-    pickedImagePath: pickedImagePath ?? this.pickedImagePath,
+    pickedImagePath: clearPickedImage
+        ? null
+        : (pickedImagePath ?? this.pickedImagePath),
     errorMessage: errorMessage,
     errorId: errorId ?? this.errorId,
     updatedUser: updatedUser ?? this.updatedUser,
