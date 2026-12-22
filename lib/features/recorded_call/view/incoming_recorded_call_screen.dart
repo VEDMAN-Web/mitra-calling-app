@@ -23,6 +23,7 @@ class IncomingRecordedCallScreen extends StatefulWidget {
     required this.profile,
     required this.onAccept,
     required this.onDecline,
+    this.onTimeout,
   });
 
   static const Duration ringTimeout = Duration(seconds: 10);
@@ -30,6 +31,7 @@ class IncomingRecordedCallScreen extends StatefulWidget {
   final ProfileModel profile;
   final VoidCallback onAccept;
   final VoidCallback onDecline;
+  final VoidCallback? onTimeout;
 
   @override
   State<IncomingRecordedCallScreen> createState() =>
@@ -45,7 +47,7 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
 
   late final Timer _timeout = Timer(
     IncomingRecordedCallScreen.ringTimeout,
-    _handleDecline,
+    _handleTimeout,
   );
 
   bool _handled = false;
@@ -62,6 +64,13 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
     _handled = true;
     _timeout.cancel();
     widget.onDecline();
+  }
+
+  void _handleTimeout() {
+    if (_handled) return;
+    _handled = true;
+    _timeout.cancel();
+    (widget.onTimeout ?? widget.onDecline)();
   }
 
   @override

@@ -1,5 +1,10 @@
 package com.crushcall.realvideo.com
 
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import com.facebook.FacebookSdk
@@ -13,9 +18,25 @@ import java.util.Currency
 
 class MainActivity : FlutterActivity() {
     private var logger: AppEventsLogger? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUDIO_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "prepareMediaPlayback" -> {
+                        val speakerOn = call.argument<Boolean>("speakerOn") ?: true
+                        result.success(prepareMediaPlayback(speakerOn))
+                    }
+                    "releaseMediaPlayback" -> {
+                        releaseMediaPlayback()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -114,7 +135,67 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun prepareMediaPlayback(speakerOn: Boolean): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return false
+            // Reset any prior VoIP communication routing left by Agora so
+            // media playback (ExoPlayer / video_player) plays on loudspeaker.
+            if (am.isBluetoothScoOn) {
+                @Suppress("DEPRECATION")
+                am.stopBluetoothSco()
+                @Suppress("DEPRECATION")
+                am.isBluetoothScoOn = false
+            }
+            am.mode = AudioManager.MODE_NORMAL
+            // In MODE_NORMAL, USAGE_MEDIA routes natively to loudspeaker (or
+            // connected headset/A2DP); clear any stale VoIP speakerphone flag.
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(audioFocusChangeListener)
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    audioFocusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN,
+                )
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(AUDIO_TAG, "prepareMediaPlayback failed", e)
+            false
+        }
+    }
+
+    private fun releaseMediaPlayback() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusChangeListener)
+            }
+        } catch (e: Exception) {
+            Log.e(AUDIO_TAG, "releaseMediaPlayback failed", e)
+        }
+    }
+
     companion object {
+        private const val AUDIO_CHANNEL = "com.crushcall.realvideo/audio"
+        private const val AUDIO_TAG = "FakeCallAudio"
         private const val CHANNEL = "com.crushcall.realvideo/facebook"
         private const val TAG = "FacebookInit"
         private val lock = Any()

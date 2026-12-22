@@ -54,7 +54,9 @@ class _NetworkDirectVideoPlayer implements DirectVideoPlayer {
   _NetworkDirectVideoPlayer(String url)
     : _controller = VideoPlayerController.networkUrl(
         Uri.parse(url),
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+        // Allow ExoPlayer to acquire Android AUDIOFOCUS_GAIN on USAGE_MEDIA
+        // instead of sharing/skipping audio focus during Fake Video Calls.
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
       );
 
   final VideoPlayerController _controller;
@@ -425,6 +427,26 @@ class _VideoCallViewState extends State<VideoCallScreen>
     }
   }
 
+  static const MethodChannel _audioChannel = MethodChannel(
+    'com.crushcall.realvideo/audio',
+  );
+
+  Future<void> _prepareDirectAudioFocus() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _audioChannel.invokeMethod<bool>('prepareMediaPlayback', {
+        'speakerOn': _speakerOn,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _releaseDirectAudioFocus() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _audioChannel.invokeMethod<void>('releaseMediaPlayback');
+    } catch (_) {}
+  }
+
   Future<void> _startDirectVideo(String url) async {
     ChatLog.fakeCall(
       'video_player initializing url=$url',
@@ -436,6 +458,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _directVideoPlayer = player;
     _directVideoDisposed = false;
     try {
+      unawaited(_prepareDirectAudioFocus());
       await player.initialize();
       ChatLog.fakeCall(
         'video_player initialized hasError=${player.hasError} '
@@ -450,14 +473,19 @@ class _VideoCallViewState extends State<VideoCallScreen>
         _onStreamError(player.errorDescription ?? 'direct video error');
         return;
       }
+      final targetVolume = _speakerOn ? 1.0 : 0.0;
       await player.setLooping(true);
-      await player.setVolume(_speakerOn ? 1.0 : 0.0);
+      await player.setVolume(targetVolume);
       if (_closed || _videoDone || _ended || !mounted) {
         await _disposeDirectVideoPlayer(player);
         return;
       }
       player.addListener(_onDirectVideoTick);
       await player.play();
+      // Re-apply volume if platform reset gain on play() start.
+      if (player.volume != targetVolume) {
+        await player.setVolume(targetVolume);
+      }
       if (_closed || _videoDone || _ended || !mounted) {
         await _disposeDirectVideoPlayer(player);
         return;
@@ -509,11 +537,15 @@ class _VideoCallViewState extends State<VideoCallScreen>
     }
     player.removeListener(_onDirectVideoTick);
     try {
+      await player.setVolume(0.0);
+    } catch (_) {}
+    try {
       await player.pause();
     } catch (_) {}
     try {
       await player.dispose();
     } catch (_) {}
+    unawaited(_releaseDirectAudioFocus());
   }
 
   void _onCallSocketEvent(CallSocketEvent event) {
@@ -598,10 +630,13 @@ class _VideoCallViewState extends State<VideoCallScreen>
       case RealCallJoined():
         _joinedChannel = true;
         if (_isDirectVideo) {
-          // Ensure direct-video playback volume stays active after Agora joins
-          // and keep Agora remote audio muted (no remote speaker).
+          // Ensure direct-video playback volume and Android media audio focus
+          // remain active after Agora finishes joining.
+          unawaited(_prepareDirectAudioFocus());
           unawaited(_directVideoPlayer?.setVolume(_speakerOn ? 1.0 : 0.0));
-          unawaited(_agoraEngine.setRemoteAudioMuted(true));
+          if (_agoraEngine is! DirectVideoCallEngine) {
+            unawaited(_agoraEngine.setRemoteAudioMuted(true));
+          }
           ChatLog.fakeCall(
             'Agora joined in direct-video mode (video_player vol=${_directVideoPlayer?.volume}, speakerOn=$_speakerOn)',
             partnerId: widget.profile.id,
@@ -924,6 +959,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
       channel: _callId,
     );
     if (_isDirectVideo) {
+      if (_speakerOn) {
+        unawaited(_prepareDirectAudioFocus());
+      }
       unawaited(_directVideoPlayer?.setVolume(_speakerOn ? 1.0 : 0.0));
     } else {
       unawaited(_agoraEngine.setRemoteAudioMuted(!_speakerOn));

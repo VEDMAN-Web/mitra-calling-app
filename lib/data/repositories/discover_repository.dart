@@ -14,6 +14,9 @@ import '../models/reel_model.dart';
 /// Outcome sent to the call-log API (`status`).
 enum CallLogStatus { answer, reject }
 
+/// Outcome sent to `POST /api/calls/outcome` for unaccepted calls.
+enum CallOutcomeStatus { declined, missed }
+
 /// Who started the call, sent to the call-log API (`callerRole`): [user]
 /// tapped the Call icon, [partner] called the user (incoming call).
 enum CallerRole { user, partner }
@@ -151,6 +154,26 @@ class DiscoverRepository {
       data: {'partnerId': partnerId},
     );
     return CallEligibilityResponse.fromJson(response.data);
+  }
+
+  /// `POST /api/calls/outcome`: records a declined or missed unaccepted call
+  /// in backend `CallLog` (`GET /api/calls/history`, Admin `/calls`) and chat.
+  /// Do NOT also call `POST /api/chats/{partnerId}/call-log` for the same call.
+  Future<void> recordCallOutcome({
+    required String partnerId,
+    required CallOutcomeStatus status,
+    CallerRole initiatedBy = CallerRole.partner,
+    String? callId,
+  }) async {
+    await _api.post(
+      ApiEndpoints.callOutcome,
+      data: {
+        'partnerId': partnerId,
+        'status': status.name,
+        'initiatedBy': initiatedBy.name,
+        if (callId != null && callId.isNotEmpty) 'callId': callId,
+      },
+    );
   }
 
   /// `POST /api/calls/agora-token` with `{partnerId, initiatedBy}`: the channel

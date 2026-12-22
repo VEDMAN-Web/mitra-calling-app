@@ -177,7 +177,7 @@ class AgoraRealCallEngine
     await engine.initialize(
       const RtcEngineContext(
         appId: AgoraConfig.appId,
-        channelProfile: ChannelProfileType.channelProfileCommunication,
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
       ),
     );
     ChatLog.log(ChatLog.agora, 'engine initialized (createAgoraRtcEngine + initialize done)');
@@ -486,7 +486,7 @@ class AgoraRealCallEngine
     await engine.initialize(
       const RtcEngineContext(
         appId: AgoraConfig.appId,
-        channelProfile: ChannelProfileType.channelProfileCommunication,
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
       ),
     );
     if (cancelled()) {
@@ -547,15 +547,16 @@ class AgoraRealCallEngine
     }
     ChatLog.log(
       ChatLog.agora,
-      'direct-video joinChannel channel=$channel uid=$uid (audio disabled)',
+      'direct-video joinChannel channel=$channel uid=$uid '
+      '(audience, audio disabled so media player owns speaker output)',
     );
     await engine.joinChannel(
       token: token,
       channelId: channel,
       uid: uid,
       options: const ChannelMediaOptions(
-        clientRoleType: ClientRoleType.clientRoleBroadcaster,
-        channelProfile: ChannelProfileType.channelProfileCommunication,
+        clientRoleType: ClientRoleType.clientRoleAudience,
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
         publishCameraTrack: false,
         publishMicrophoneTrack: false,
         autoSubscribeAudio: false,
@@ -615,7 +616,7 @@ class AgoraRealCallEngine
     await engine.initialize(
       const RtcEngineContext(
         appId: AgoraConfig.appId,
-        channelProfile: ChannelProfileType.channelProfileCommunication,
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
       ),
     );
     if (cancelled()) return discard();

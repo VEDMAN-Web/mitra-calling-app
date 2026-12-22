@@ -21,13 +21,16 @@ class MicrophoneService {
     try {
       final recorder = _recorder ??= AudioRecorder();
       if (!await recorder.hasPermission(request: false)) return false;
+      // Use standard MIC capture without VOICE_COMMUNICATION echoCancel /
+      // noiseSuppress so Android's VoIP audio path does not suppress or duck
+      // fake-call VideoPlayer media playback.
       final stream = await recorder.startStream(
         const RecordConfig(
           encoder: AudioEncoder.pcm16bits,
           sampleRate: 16000,
           numChannels: 1,
-          echoCancel: true,
-          noiseSuppress: true,
+          echoCancel: false,
+          noiseSuppress: false,
         ),
       );
       _subscription = stream.listen(_onAudio);

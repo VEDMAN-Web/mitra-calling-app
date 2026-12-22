@@ -11,6 +11,7 @@ import '../../../core/analytics/analytics_service.dart';
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
 import '../../../core/constants/app_strings.dart';
+import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/network/token_manager.dart';
 import '../../../core/notifications/message_notification_service.dart';
@@ -282,7 +283,20 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       pageBuilder: (_, _, _) => IncomingRecordedCallScreen(
         profile: partner,
         onAccept: () => _acceptRecordedCall(route, partner),
-        onDecline: () => _dismissRecordedCall(route),
+        onDecline: () {
+          if (_dismissRecordedCall(route)) {
+            unawaited(
+              _recordIncomingOutcome(partner, CallOutcomeStatus.declined),
+            );
+          }
+        },
+        onTimeout: () {
+          if (_dismissRecordedCall(route)) {
+            unawaited(
+              _recordIncomingOutcome(partner, CallOutcomeStatus.missed),
+            );
+          }
+        },
       ),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: animation, child: child),
@@ -296,6 +310,24 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       }
     });
     return true;
+  }
+
+  Future<void> _recordIncomingOutcome(
+    ProfileModel partner,
+    CallOutcomeStatus status,
+  ) async {
+    try {
+      await context.read<DiscoverRepository>().recordCallOutcome(
+        partnerId: partner.id,
+        status: status,
+        initiatedBy: CallerRole.partner,
+      );
+      if (!mounted) return;
+      final chats = context.read<ChatsBloc>();
+      if (!chats.isClosed) chats.add(const ChatsRefreshed());
+    } catch (e, stack) {
+      ChatLog.failure('record call outcome failed', e, stack);
+    }
   }
 
   /// Removes the ringing screen ([only] it, when given). False when it is
@@ -334,9 +366,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final hasFreeCall =
         !freeCall.isFreeCallUsed &&
         (freeCall.hasAvailableFreeCall ||
-            (profileUser != null &&
-                !profileUser.isGuest &&
-                profileUser.freeCallAvailable));
+            (profileUser != null && profileUser.freeCallAvailable));
     try {
       if (hasFreeCall) {
         if (!mounted || !_noCallGoingOn) return;
@@ -1035,9 +1065,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, state) {
             final user = state.user!;
             final freeCall = context.read<FreeCallRepository>();
-            if (user.freeCallAvailable &&
-                !user.isGuest &&
-                !freeCall.isFreeCallUsed) {
+            if (user.freeCallAvailable && !freeCall.isFreeCallUsed) {
               unawaited(
                 freeCall.syncWithServer(
                   freeCallAvailable: true,
@@ -1066,8 +1094,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             return changed;
           },
           listener: (context, state) {
-            if (state.lastEndReason == 'out_of_diamonds' &&
-                state.lastEndWasFreeTrial) {
+            final freeTrialOutOfDiamonds =
+                state.lastEndReason == 'out_of_diamonds' &&
+                state.lastEndWasFreeTrial;
+            if (freeTrialOutOfDiamonds) {
               _consumeLocalFreeTrial(context.read<ProfileBloc>());
             }
             _showCallEndedSnackBar(
@@ -1076,6 +1106,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
               _lastCallPartner,
             );
             context.read<DiamondBloc>().add(const DiamondBalanceRequested());
+            if (freeTrialOutOfDiamonds &&
+                context.read<DiscoverVideoCallBloc>().state.realCall == null &&
+                !_ranOutDialogOpen) {
+              _ranOutDialogOpen = true;
+              showDiamondPurchaseDialog(context).whenComplete(() {
+                _ranOutDialogOpen = false;
+              });
+            }
           },
         ),
         // Case 1: Partner Offline (`ack.error == "Partner is offline"`).

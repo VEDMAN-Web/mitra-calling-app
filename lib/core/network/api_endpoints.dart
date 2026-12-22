@@ -78,6 +78,10 @@ class ApiEndpoints {
   /// and token for the connection behind a partner's video.
   static const String callToken = '/api/calls/agora-token';
 
+  /// POST `{partnerId, status: 'declined'|'missed', initiatedBy?, callId?}`:
+  /// logs an unaccepted client-simulated incoming call in `CallLog` & chat.
+  static const String callOutcome = '/api/calls/outcome';
+
   /// POST `{callId}`: stops the video publisher of a [callToken] call.
   static const String stopPublisher = '/api/calls/agora-publisher/stop';
 

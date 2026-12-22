@@ -652,4 +652,117 @@ void main() {
       expect(engine.log.where((e) => e == 'muted=true').length, 2);
     });
   });
+
+  group('Fake video call original audio routing & multi-URL playback', () {
+    testWidgets(
+      'multiple video URLs play with audio enabled (vol=1.0), skip remote Agora mute on DirectVideoCallEngine, and stop/mute audio on end',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final tokens = TokenManager(prefs);
+        await tokens.saveSession(
+          token: 'jwt',
+          userId: 'a1b2c3d4',
+          isGuest: true,
+        );
+
+        for (final url in [
+          'https://cdn.example.com/fake_video_1.mp4',
+          'https://cdn.example.com/fake_video_2.mp4',
+        ]) {
+          final api = _FakeApi()
+            ..tokenResponse = {
+              'callId': 'call_audio_1',
+              'channel': 'chan_audio_1',
+              'token': 'rtc_tok_1',
+              'uid': 12345,
+              'publisherUid': 999999,
+              'videoUrl': url,
+              'isDirectVideo': true,
+            };
+          final transport = _FakeTransport();
+          final engine = _FakeDirectEngine();
+          final socket = ChatSocketService(
+            tokenManager: tokens,
+            transportFactory: (_, _) => transport,
+          );
+          socket.connect();
+          transport.server('connect');
+          late _FakeDirectVideoPlayer player;
+          final events = <String>[];
+
+          await tester.pumpWidget(
+            MultiRepositoryProvider(
+              providers: [
+                RepositoryProvider.value(
+                  value: PermissionRepository(
+                    service: _DeniedPermissions(),
+                    prefs: prefs,
+                  ),
+                ),
+                RepositoryProvider.value(value: tokens),
+                RepositoryProvider.value(
+                  value: DiscoverRepository(apiService: api),
+                ),
+                RepositoryProvider.value(
+                  value: RealCallRepository(
+                    socket: socket,
+                    tokenManager: tokens,
+                  ),
+                ),
+                RepositoryProvider<RealCallEngine>.value(value: engine),
+              ],
+              child: MaterialApp(
+                home: VideoCallScreen(
+                  profile: _partner,
+                  microphone: _FakeMic(),
+                  directVideoPlayerFactory: (videoUrl) {
+                    player = _FakeDirectVideoPlayer(videoUrl);
+                    return player;
+                  },
+                  onEnd: () => events.add('end'),
+                  onPlaybackStarted: () => events.add('started'),
+                  onPlaybackFailed: () => events.add('failed'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          expect(player.url, url);
+          expect(player.isPlaying, isTrue);
+          expect(player.volume, 1.0);
+
+          engine.push(const RealCallJoined());
+          await tester.pump();
+          transport.acks.last(<String, dynamic>{});
+
+          // Must never invoke Agora remote audio mute on DirectVideoCallEngine.
+          expect(
+            engine.log.any((e) => e.startsWith('remoteAudioMuted')),
+            isFalse,
+          );
+          expect(player.volume, 1.0);
+
+          // Advance past the 800ms end guard, tap End Call, and verify stop/mute.
+          await tester.pump(const Duration(seconds: 1));
+          await tester.tap(find.byKey(const ValueKey('call-end')));
+          await tester.pump();
+          transport.acks.last(<String, dynamic>{});
+
+          expect(events, ['started', 'end']);
+          expect(
+            player.log.sublist(player.log.length - 3),
+            ['vol=0.0', 'pause', 'dispose'],
+          );
+          expect(player.isPlaying, isFalse);
+
+          await tester.pumpWidget(const SizedBox());
+          socket.dispose();
+          await engine.dispose();
+        }
+      },
+    );
+  });
 }
