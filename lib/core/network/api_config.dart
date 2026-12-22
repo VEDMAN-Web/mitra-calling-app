@@ -7,25 +7,25 @@ class ApiConfig {
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-     defaultValue: 'https://143-244-141-17.sslip.io/api',
+   //  defaultValue: 'https://143-244-141-17.sslip.io/api',
    // defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/api',
-   // defaultValue: 'https://f0mttnpf-5000.inc1.devtunnels.ms/api',
+    defaultValue: 'https://f0mttnpf-5000.inc1.devtunnels.ms/api',
   );
 
   /// Socket.IO server (same host as the API, without `/api`). Override with
   /// `--dart-define=SOCKET_URL=https://example.com`.
   static const String socketUrl = String.fromEnvironment(
     'SOCKET_URL',
-     defaultValue: 'https://143-244-141-17.sslip.io/'
+    // defaultValue: 'https://143-244-141-17.sslip.io/'
    // defaultValue: 'https://rm8gcwsk-5000.inc1.devtunnels.ms/',
-    //defaultValue: 'https://f0mttnpf-5000.inc1.devtunnels.ms/',
+    defaultValue: 'https://f0mttnpf-5000.inc1.devtunnels.ms/',
   );
 
   /// Agora project App ID. Not secret, and the backend doesn't serve it, so
   /// it ships with the build. Override with `--dart-define=AGORA_APP_ID=…`.
   static const String agoraAppId = String.fromEnvironment(
     'AGORA_APP_ID',
-    defaultValue: '4dcbe54eb3ff40718ea78f89487b63a8',
+    defaultValue: 'fa73773f29f541fca5eb60784e228236',
   );
 
   /// How long to wait for the server to acknowledge an emitted event.

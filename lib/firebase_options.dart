@@ -50,20 +50,19 @@
     // }
   // }
 
-  // static const FirebaseOptions android = FirebaseOptions(
-    // apiKey: 'AIzaSyAxt7-VMh1vUiuzSuzYh1jRxMucVKcXFUc',
-    // appId: '1:330962520390:android:1cc1477a85e34acc7cbd47',
-    // messagingSenderId: '330962520390',
-    // projectId: 'crush-call-real-video-partner',
-    // storageBucket: 'crush-call-real-video-partner.firebasestorage.app',
-  // );
-
-  // static const FirebaseOptions ios = FirebaseOptions(
-    // apiKey: 'AIzaSyDnK7WFodVdbsvhbTVXpbZrkKJh1xyv-Cs',
-    // appId: '1:330962520390:ios:759e832aec12897b7cbd47',
-    // messagingSenderId: '330962520390',
-    // projectId: 'crush-call-real-video-partner',
-    // storageBucket: 'crush-call-real-video-partner.firebasestorage.app',
-    // iosBundleId: 'com.example.mitraPartnerApp',
-  // );
+  static const FirebaseOptions android = FirebaseOptions(
+    apiKey: 'AIzaSyDV8pDUFVIqqFixqWEYhXAd_e7Im7RzL5c',
+    appId: '1:1002320153846:android:0ff033a8a86687688a70d7',
+    messagingSenderId: '1002320153846',
+    projectId: 'crush-call--partner-app',
+    storageBucket: 'crush-call--partner-app.firebasestorage.app',
+  );
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: 'AIzaSyB0OT7CvsIoyhiJ491vZ3lYnJ2MDUkHSaQ',
+    appId: '1:1002320153846:ios:7afa868c1cf295b68a70d7',
+    messagingSenderId: '1002320153846',
+    projectId: 'crush-call--partner-app',
+    storageBucket: 'crush-call--partner-app.firebasestorage.app',
+    iosBundleId: 'com.crushcall.partner.com',
+  );
 // }

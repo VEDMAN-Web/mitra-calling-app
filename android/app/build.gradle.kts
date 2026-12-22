@@ -72,6 +72,10 @@ kotlin {
     }
 }
 
+dependencies {
+    implementation("com.facebook.android:facebook-android-sdk:19.0.1")
+}
+
 flutter {
     source = "../.."
 }
