@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { CallLog, CallStatus } from "../../models/CallLog";
 import { HttpError } from "../../common/utils/HttpError";
-import { toAbsoluteMediaUrl } from "../../common/utils/cloudinary";
+import { toAbsoluteMediaUrl } from "../../common/utils/storage";
 
 type PopulatedParty = { _id: Types.ObjectId; name?: string; phone?: string; avatarUrl?: string } | null;
 

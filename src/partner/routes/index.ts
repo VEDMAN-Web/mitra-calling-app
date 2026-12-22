@@ -9,10 +9,13 @@ import chatRoutes from "./chat.routes";
 import notificationsRoutes from "./notifications.routes";
 import safetyRoutes from "./safety.routes";
 import usersRoutes from "./users.routes";
+import appLinksRoutes from "./appLinks.routes";
 
 const router = Router();
 
 router.use("/auth", authRoutes);
+// Public, so it must come before the routers below that call router.use(requirePartnerAuth).
+router.use("/app-links", appLinksRoutes);
 router.use("/", profileRoutes);
 router.use("/", usersRoutes);
 router.use("/", attendanceRoutes);

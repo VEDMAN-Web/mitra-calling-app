@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets, uploadPartnerReel } from "../../config/upload";
+import { moderateAppUploads } from "../../common/middleware/moderateUploads";
 import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideos, uploadAsset, deleteAsset, uploadReel, deleteReel, submitVerification } from "../controllers/profile.controller";
 
 const router = Router();
@@ -57,7 +58,7 @@ router.get("/me", asyncHandler(getMe));
  *       409:
  *         description: Phone or email already in use
  */
-router.patch("/me", uploadPartnerDocs.single("avatar"), asyncHandler(updateMe));
+router.patch("/me", uploadPartnerDocs.single("avatar"), moderateAppUploads, asyncHandler(updateMe));
 
 /**
  * @openapi
@@ -85,7 +86,7 @@ router.delete("/me", asyncHandler(deleteMe));
  * /partners/me/preview-video:
  *   post:
  *     summary: Upload my preview video
- *     description: Uploads a short preview video clip to Cloudinary and saves the resulting playback link as previewUrl. Any previously uploaded preview video is deleted from Cloudinary.
+ *     description: Uploads a short preview video clip to cloud storage and saves the resulting playback link as previewUrl. Any previously uploaded preview video is deleted from cloud storage.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -102,14 +103,14 @@ router.delete("/me", asyncHandler(deleteMe));
  *       400:
  *         description: previewVideo file is required
  */
-router.post("/me/preview-video", uploadPartnerPreviewVideo.single("previewVideo"), asyncHandler(uploadPreviewVideo));
+router.post("/me/preview-video", uploadPartnerPreviewVideo.single("previewVideo"), moderateAppUploads, asyncHandler(uploadPreviewVideo));
 
 /**
  * @openapi
  * /partners/me/videos:
  *   post:
  *     summary: Upload my profile videos (exactly 3)
- *     description: Replaces the partner's videos list with the uploaded clips, stored in Cloudinary. Requires exactly 3 videos, each up to 100MB. Any previously uploaded videos are deleted from Cloudinary.
+ *     description: Replaces the partner's videos list with the uploaded clips, stored in cloud storage. Requires exactly 3 videos, each up to 100MB. Any previously uploaded videos are deleted from cloud storage.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -130,7 +131,7 @@ router.post("/me/preview-video", uploadPartnerPreviewVideo.single("previewVideo"
  *       400:
  *         description: Exactly 3 videos are required, or a file is not a video, or exceeds 100MB
  */
-router.post("/me/videos", uploadPartnerVideos.array("videos", 3), asyncHandler(uploadVideos));
+router.post("/me/videos", uploadPartnerVideos.array("videos", 3), moderateAppUploads, asyncHandler(uploadVideos));
 
 /**
  * @openapi
@@ -154,7 +155,7 @@ router.post("/me/videos", uploadPartnerVideos.array("videos", 3), asyncHandler(u
  *       400:
  *         description: asset file is required, already has 5 gallery images, is not an image, or exceeds 2MB
  */
-router.post("/me/assets", uploadPartnerAssets.single("asset"), asyncHandler(uploadAsset));
+router.post("/me/assets", uploadPartnerAssets.single("asset"), moderateAppUploads, asyncHandler(uploadAsset));
 
 /**
  * @openapi
@@ -183,7 +184,7 @@ router.delete("/me/assets/:index", asyncHandler(deleteAsset));
  * /partners/me/reels:
  *   post:
  *     summary: Upload a reel
- *     description: Uploads one short reel video to Cloudinary (up to 50MB) and adds it to the partner's reels list. The local temp file is removed once the upload to Cloudinary completes. Partners can upload any number of reels, one at a time.
+ *     description: Uploads one short reel video to cloud storage (up to 50MB) and adds it to the partner's reels list. The local temp file is removed once the upload to cloud storage completes. Partners can upload any number of reels, one at a time.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -200,14 +201,14 @@ router.delete("/me/assets/:index", asyncHandler(deleteAsset));
  *       400:
  *         description: reel file is required, is not a video, or exceeds 50MB
  */
-router.post("/me/reels", uploadPartnerReel.single("reel"), asyncHandler(uploadReel));
+router.post("/me/reels", uploadPartnerReel.single("reel"), moderateAppUploads, asyncHandler(uploadReel));
 
 /**
  * @openapi
  * /partners/me/reels/{index}:
  *   delete:
  *     summary: Delete one reel
- *     description: Removes the reel at the given position (0-based, in upload order) and deletes it from Cloudinary.
+ *     description: Removes the reel at the given position (0-based, in upload order) and deletes it from cloud storage.
  *     tags: [Partner Profile]
  *     parameters:
  *       - in: path

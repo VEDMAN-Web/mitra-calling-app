@@ -17,6 +17,15 @@ import { stopPublisher } from "./agoraPublisher.service";
 
 export type CallEndReason = "hangup" | "connection_lost" | "out_of_diamonds" | "server_restart" | "max_duration";
 
+export const FREE_FIRST_CALL_SECONDS = 30;
+
+export function hasCallAccess(
+  user: { diamondBalance: number; freeCallAvailable?: boolean },
+  ratePerMinute: number
+): boolean {
+  return Boolean(user.freeCallAvailable) || user.diamondBalance >= ratePerMinute;
+}
+
 type CallSide = "user" | "partner";
 
 // The app picks the billing chunk length when it sends call:joined; anything else falls back to 60s.
@@ -27,8 +36,10 @@ const DEFAULT_CHUNK_SECONDS = 60;
 const rtcJoins = new Map<string, Set<CallSide>>();
 // Billing chunk length (seconds) chosen for a call - whichever side's call:joined names one first.
 const billingChunkSeconds = new Map<string, number>();
-// One repeating billing timer per ongoing call.
+// One repeating billing timer per ongoing call, plus a synchronous lock while the first chunk awaits DB writes.
+const billingStarted = new Set<string>();
 const billingTimers = new Map<string, NodeJS.Timeout>();
+const freeTrialTimers = new Map<string, NodeJS.Timeout>();
 // Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at 60s).
 const cloudBilledSeconds = new Map<string, number>();
 const maxDurationTimers = new Map<string, NodeJS.Timeout>();
@@ -41,11 +52,17 @@ function clearBillingTimer(callId: string): void {
     clearInterval(timer);
     billingTimers.delete(callId);
   }
+  const freeTimer = freeTrialTimers.get(callId);
+  if (freeTimer) {
+    clearTimeout(freeTimer);
+    freeTrialTimers.delete(callId);
+  }
   const capTimer = maxDurationTimers.get(callId);
   if (capTimer) {
     clearTimeout(capTimer);
     maxDurationTimers.delete(callId);
   }
+  billingStarted.delete(callId);
   cloudBilledSeconds.delete(callId);
   rtcJoins.delete(callId);
   billingChunkSeconds.delete(callId);
@@ -160,19 +177,65 @@ export async function registerCallJoin(
   joined.add(side);
   rtcJoins.set(callId, joined);
 
-  if (billingTimers.has(callId) || !joined.has("user") || !joined.has("partner")) return;
+  if (billingStarted.has(callId) || billingTimers.has(callId) || !joined.has("user") || !joined.has("partner")) return;
+  billingStarted.add(callId);
 
   const chunkSeconds = billingChunkSeconds.get(callId) ?? DEFAULT_CHUNK_SECONDS;
-  const stillOngoing = await billCallChunk(io, callId, chunkSeconds);
-  if (!stillOngoing) return;
 
-  const timer = setInterval(() => {
-    billCallChunk(io, callId, chunkSeconds).catch((err) => logError(`Calls: billing tick failed for ${callId}`, err));
-  }, chunkSeconds * 1000);
-  billingTimers.set(callId, timer);
+  const startPaidBilling = async (): Promise<void> => {
+    const stillOngoing = await billCallChunk(io, callId, chunkSeconds);
+    if (!stillOngoing) {
+      billingStarted.delete(callId);
+      return;
+    }
 
-  if (cloudBilledSeconds.has(callId)) {
-    scheduleCloudVideoCap(io, callId, MAX_CLOUD_VIDEO_DURATION_MS);
+    const timer = setInterval(() => {
+      billCallChunk(io, callId, chunkSeconds).catch((err) => logError(`Calls: billing tick failed for ${callId}`, err));
+    }, chunkSeconds * 1000);
+    billingTimers.set(callId, timer);
+
+    if (cloudBilledSeconds.has(callId)) {
+      scheduleCloudVideoCap(io, callId, MAX_CLOUD_VIDEO_DURATION_MS);
+    }
+  };
+
+  try {
+    const ongoingCall = await CallLog.findOne({ _id: callId, status: "ongoing" }).select("callerId partnerId isCloudVideo");
+    if (!ongoingCall) {
+      clearBillingTimer(callId);
+      return;
+    }
+
+    // Atomically consume the new user's one-time 30s free first call only once the call actually connects.
+    const claimedFreeUser = await User.findOneAndUpdate(
+      { _id: ongoingCall.callerId, freeCallAvailable: true },
+      { $set: { freeCallAvailable: false } }
+    ).select("_id");
+
+    if (claimedFreeUser) {
+      await CallLog.updateOne(
+        { _id: callId },
+        { $set: { isFreeTrial: true, freeTrialSeconds: FREE_FIRST_CALL_SECONDS } }
+      );
+
+      const freePayload = { callId, freeCallSeconds: FREE_FIRST_CALL_SECONDS };
+      io.to(room("user", String(ongoingCall.callerId))).emit("call:free_trial_started", freePayload);
+      if (!ongoingCall.isCloudVideo) {
+        io.to(room("partner", String(ongoingCall.partnerId))).emit("call:free_trial_started", freePayload);
+      }
+
+      const freeTimer = setTimeout(() => {
+        freeTrialTimers.delete(callId);
+        void startPaidBilling().catch((err) => logError(`Calls: post-free-trial billing failed for ${callId}`, err));
+      }, FREE_FIRST_CALL_SECONDS * 1000);
+      freeTrialTimers.set(callId, freeTimer);
+      return;
+    }
+
+    await startPaidBilling();
+  } catch (err) {
+    billingStarted.delete(callId);
+    throw err;
   }
 }
 

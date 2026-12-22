@@ -5,7 +5,7 @@ import { Message } from "../../models/Message";
 import { User } from "../../models/User";
 import { Partner } from "../../models/Partner";
 import { HttpError } from "../../common/utils/HttpError";
-import { toAbsoluteMediaUrl } from "../../common/utils/cloudinary";
+import { toAbsoluteMediaUrl } from "../../common/utils/storage";
 
 type PopulatedParty = { _id: Types.ObjectId; name?: string; phone?: string; avatarUrl?: string } | null;
 

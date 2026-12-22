@@ -2,9 +2,9 @@ import fs from "fs";
 import path from "path";
 import multer from "multer";
 import { HttpError } from "../common/utils/HttpError";
-import { uploadToCloudinary, isCloudinaryUrl, deleteFromCloudinary } from "../common/utils/cloudinary";
+import { uploadToStorage, isStorageUrl, deleteFromStorage } from "../common/utils/storage";
 
-export { toAbsoluteMediaUrl } from "../common/utils/cloudinary";
+export { toAbsoluteMediaUrl } from "../common/utils/storage";
 
 export const UPLOADS_ROOT = path.join(process.cwd(), "uploads");
 const PARTNER_DOCS_DIR = path.join(UPLOADS_ROOT, "partners");
@@ -135,7 +135,7 @@ export const uploadChatImage = multer({
 
 async function uploadAndCleanup(file: Express.Multer.File, remotePath: string): Promise<string> {
   try {
-    return await uploadToCloudinary(file.path, remotePath);
+    return await uploadToStorage(file.path, remotePath);
   } finally {
     await fs.promises.unlink(file.path).catch(() => {});
   }
@@ -158,7 +158,7 @@ export function uploadedChatImageUrl(file: Express.Multer.File): Promise<string>
 }
 
 export async function deleteUserImage(imageUrl: string): Promise<void> {
-  if (isCloudinaryUrl(imageUrl)) return deleteFromCloudinary(imageUrl);
+  if (isStorageUrl(imageUrl)) return deleteFromStorage(imageUrl);
   if (!imageUrl.startsWith("/uploads/users/")) return;
   const filePath = path.join(USER_IMAGES_DIR, path.basename(imageUrl));
   try {
@@ -169,7 +169,7 @@ export async function deleteUserImage(imageUrl: string): Promise<void> {
 }
 
 export async function deletePartnerFile(fileUrl: string): Promise<void> {
-  if (isCloudinaryUrl(fileUrl)) return deleteFromCloudinary(fileUrl);
+  if (isStorageUrl(fileUrl)) return deleteFromStorage(fileUrl);
   if (!fileUrl.startsWith("/uploads/partners/")) return;
   const filePath = path.join(PARTNER_DOCS_DIR, path.basename(fileUrl));
   try {
@@ -180,5 +180,5 @@ export async function deletePartnerFile(fileUrl: string): Promise<void> {
 }
 
 export async function deleteChatImage(imageUrl: string): Promise<void> {
-  await deleteFromCloudinary(imageUrl);
+  await deleteFromStorage(imageUrl);
 }

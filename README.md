@@ -67,6 +67,7 @@ All routes are prefixed with `/api`.
 - **Discover** — `GET /discover` (approved partners), `POST /discover/:partnerId/favorite`, `POST /discover/:partnerId/say-hello`, `POST /discover/:partnerId/gift`
 - **Chats** — `GET /chats`, `GET/POST /chats/:conversationId/messages` (also pushed in real time over Socket.io)
 - **Diamonds** — `GET /diamonds/balance`, `GET /diamonds/packages`, `POST /diamonds/purchase`, `GET /diamonds/transactions`
+- **App links** — `GET /app-links` (public; Terms / Privacy / Help URLs of the user app)
 - **Calls** — `POST /calls/check-eligibility`, `POST /calls/agora-token`, `POST /calls/agora-publisher/stop`, `GET /calls/history` (real-time call signaling via Socket.io `call:start`, `call:respond`, `call:joined`, `call:end`)
 
 **Partner-facing** (`/api/partners/*`)
@@ -75,6 +76,7 @@ All routes are prefixed with `/api`.
 - **Earnings** — `GET /partners/dashboard` (today's numbers), `GET /partners/payout?date=YYYY-MM-DD`, `GET /partners/gifts`
 - **Wallet & withdrawals** — `GET /partners/wallet`, `GET /partners/wallet/transactions`, `GET/PUT /partners/payout-account`, `POST/GET /partners/withdrawals`
 - **Chats** — `GET /partners/chats`, `GET/POST /partners/chats/:conversationId/messages` (same conversations as the user side, mirrored for the partner's auth)
+- **App links** — `GET /partners/app-links` (public; Terms / Privacy / Help URLs of the partner app)
 - **Calls** — `POST /partners/calls/:callId/respond` (accept/decline), `POST /partners/calls/:callId/end`, `GET /partners/calls/history`
 
 **Admin** (`/api/admin/*`, admin JWT via `POST /auth/admin/login`)
@@ -82,6 +84,7 @@ All routes are prefixed with `/api`.
 - `GET /admin/partners/pending`, `POST /admin/partners/:id/approve`, `POST /admin/partners/:id/reject`
 - **Withdrawals** — `GET /admin/withdrawals?status=`, `POST /admin/withdrawals/:id/mark-paid`, `POST /admin/withdrawals/:id/reject`
 - **Payout accounts** — `GET /admin/partners/:id/payout-account`, `POST /admin/partners/:id/payout-account/reveal|approve|reject`, `POST /admin/partners/:id/adjustment`
+- **App links** — `GET/PUT /admin/app-links` (Terms / Privacy / Help URLs of the user and partner app)
 
 ## New endpoints — request & response reference
 
@@ -154,6 +157,14 @@ My past withdrawal requests.
 - `PUT /admin/payout-settings` — `{ autoPayoutEnabled: true | false }`; the setting is stored but not used: every request waits for an admin. RazorpayX payouts are finalized via `/api/webhooks/razorpay` (`payout.processed` / `payout.failed` / `payout.reversed`).
 - `POST /admin/withdrawals/{id}/reveal` — full UPI / bank details saved with the request (the ones to pay).
 - `POST /admin/withdrawals/{id}/pay-razorpay` — manually trigger RazorpayX payout for a waiting `requested` withdrawal.
+
+### App links — Terms & Conditions / Privacy Policy / Help & Support
+Both apps open these three pages; admin can change the URLs, so the apps must fetch them instead of hardcoding.
+- `GET /app-links` — **user app**, public (no token), so it also works before login. Returns `{ links: { termsUrl, privacyUrl, helpUrl } }` with only the user app's links.
+- `GET /partners/app-links` — **partner app**, public (no token). Same shape, only the partner app's links.
+- Both always return all 3 links (built-in defaults until admin changes one).
+- `GET /admin/app-links` — admin; both apps' links: `{ links: { user: {...}, partner: {...} }, updatedAt }`.
+- `PUT /admin/app-links` — admin; send only what changes, e.g. `{ "partner": { "termsUrl": "https://..." } }`. Every link must be `https://`. Unknown keys or an empty body → `400`. Changes are written to the admin activity log (`app_links_update`).
 
 ### Partner auth
 
@@ -240,7 +251,7 @@ Correct a mistake in a partner's wallet balance by hand; writes a signed `adjust
 
 ### Changed responses on existing endpoints (not new routes, but worth knowing)
 
-- **Agora Cloud Player video calls (replaces `GET /discover/{partnerId}/videos` and `GET /discover/{partnerId}/videos/fallback`)** — Both endpoints were removed. Non-real partners (`isReal: false`) are called directly via Socket.io `call:start` (or `POST /calls/agora-token` for fallback when a real partner is offline, busy, missed, or declined). The backend streams the partner's next unwatched Cloudinary video via Agora Cloud Player (`publisherUid`), automatically marks it as watched in `PartnerVideoView`, creates a `CallLog`, and bills diamonds once the app emits `call:joined`. `POST /discover/{partnerId}/videos/watched` remains only for `GET /discover/reels`.
+- **Agora Cloud Player video calls (replaces `GET /discover/{partnerId}/videos` and `GET /discover/{partnerId}/videos/fallback`)** — Both endpoints were removed. Non-real partners (`isReal: false`) are called directly via Socket.io `call:start` (or `POST /calls/agora-token` for fallback when a real partner is offline, busy, missed, or declined). The backend streams the partner's next unwatched video via Agora Cloud Player (`publisherUid`), automatically marks it as watched in `PartnerVideoView`, creates a `CallLog`, and bills diamonds once the app emits `call:joined`. `POST /discover/{partnerId}/videos/watched` remains only for `GET /discover/reels`.
 - **`GET /partners/payout`** — now also returns `availablePaise` and `pendingPaise` (current wallet balance) alongside the existing daily `fixedPay` / `giftBonus` / `totalPayout` figures.
 
 ## How the pieces fit together
@@ -301,7 +312,7 @@ src/
     controllers/    # Handlers shared by user + partner routes (e.g. calls, chat)
   common/         # Cross-cutting, no business logic of its own
     middleware/     # requireAuth/requireUserAuth/requirePartnerAuth/requireAdmin, errorHandler
-    utils/          # HttpError, asyncHandler, jwt, encryption, cloudinary, agora, razorpay, onesignal...
+    utils/          # HttpError, asyncHandler, jwt, encryption, storage (R2), agora, razorpay, onesignal...
     types/          # Express Request augmentation (req.actor, req.userId, req.token)
   models/         # Mongoose schemas (flat, shared by every app)
   config/         # DB connection, diamond packages, gifts catalog, wallet/presence constants, multer upload config
@@ -317,9 +328,23 @@ Each of `user/`, `partner/` and `admin/` is a self-contained slice: `routes/` (E
 
 Set these in `.env`. Only the first block is required; the rest are optional and turn their feature off quietly when missing.
 
-- Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Cloudinary variables (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)
+- Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Cloudflare R2 media storage variables (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`)
 - Optional push: `ONESIGNAL_APP_ID`, `ONESIGNAL_REST_API_KEY` (without them, push is disabled and the server logs this once at startup)
 - Optional Google login: `GOOGLE_PARTNER_CLIENT_IDS` (comma-separated OAuth client IDs; without it, `POST /partners/auth/google` returns 503)
+
+## Upload moderation (18+ images and videos)
+
+Every image/video upload from the user app, the partner app (chat image, profile/avatar, assets, preview video, videos, reels) and optionally the admin panel is checked **inside this server**, before it is sent to storage or saved. Explicit uploads are deleted and the request ends with `422` (`message` explains why). No external service, API key or quota is used.
+
+- How: the open-source model `Freepik/nsfw_image_detector` (MIT, EVA-02, int8 ONNX in `assets/nsfw/`, see `assets/nsfw/NOTICE.md`) runs through `onnxruntime-node`; `sharp` prepares images; for videos `ffmpeg-static` pulls up to 8 frames (each one fast-seeked) and every frame is checked. Code: `src/common/moderation/`, middleware `src/common/middleware/moderateUploads.ts`.
+- The model rates an image as `neutral < low < medium < high` (low = swimwear-type, medium = very revealing, high = explicit). **Risk = chance of medium + high.** An upload is rejected when risk >= `MODERATION_THRESHOLD` (default `0.8`); a video is rejected when at least `MODERATION_VIDEO_MIN_FRAMES` (default 2) checked frames reach it, or one frame is 97%+ sure (so a single odd frame cannot reject a normal video).
+- Not scanned: partner verification documents (`idImage`, `selfieImage`) and CSV imports. Admin-panel uploads are scanned only when `MODERATION_SCAN_ADMIN=true`.
+- Safe by default: if the model or ffmpeg breaks, uploads are allowed and the error is logged (`MODERATION_FAIL_OPEN=false` rejects with 503 instead). The startup log prints `Upload moderation ready ...` or the load error. One check runs at a time (`MODERATION_CONCURRENCY`), others wait.
+- **Admin panel control:** `GET` / `PUT /admin/moderation-settings` lets an admin switch the check on/off and set the image limit (`threshold`), the video limit (`videoThreshold`, follows the image limit if not set) and `scanAdmin`, as numbers like `0.8`. Values saved there beat `.env`; `null` clears one back to the `.env`/default value. They apply immediately on the server that saved them and within 30 s on other instances, no restart. Every change is written to the admin activity log (`moderation_settings_update`).
+- Tuning from `.env` (all optional, see `.env.example`): `MODERATION_ENABLED`, `MODERATION_THRESHOLD`, `MODERATION_VIDEO_THRESHOLD`, `MODERATION_CONCURRENCY`, `MODERATION_THREADS`, `MODERATION_MAX_FRAMES`.
+- Try a threshold on real files: `npm run moderation:score -- <image-video-or-folder>` (prints the four level percentages, the risk and allow/REJECT).
+- Cost: roughly 2-3 s per image/frame on one CPU thread, so a video upload adds ~15-20 s of checking. Needs about 1 GB of free RAM. Raise `MODERATION_THREADS` on a bigger server.
+- Limits: AI is not perfect (a tight-t-shirt selfie can be rated medium); animated GIF/WebP only has its first frame checked; the int8 model file is ~99 MB in git. Keep a Report button for what slips through.
 
 ## Partner app: Socket.io events to handle
 

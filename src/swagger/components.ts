@@ -7,6 +7,30 @@ export const securitySchemes = {
 };
 
 export const schemas = {
+  ModerationSettings: {
+    type: "object",
+    properties: {
+      enabled: { type: "boolean", example: true },
+      threshold: { type: "number", example: 0.8, description: "Images: rejected when the risk (chance of medium + high) is at or above this" },
+      videoThreshold: { type: "number", example: 0.8, description: "Videos: rejected when at least 2 checked frames (or one frame 97%+) are at or above this" },
+      scanAdmin: { type: "boolean", example: false, description: "Also check uploads made from the admin panel" },
+    },
+  },
+  AppLinkSet: {
+    type: "object",
+    properties: {
+      termsUrl: { type: "string", format: "uri", example: "https://example.com/terms.html" },
+      privacyUrl: { type: "string", format: "uri", example: "https://example.com/privacy.html" },
+      helpUrl: { type: "string", format: "uri", example: "https://example.com/help.html" },
+    },
+  },
+  AppLinks: {
+    type: "object",
+    properties: {
+      user: { $ref: "#/components/schemas/AppLinkSet" },
+      partner: { $ref: "#/components/schemas/AppLinkSet" },
+    },
+  },
   User: {
     type: "object",
     properties: {
@@ -19,6 +43,7 @@ export const schemas = {
       avatarUrl: { type: "string" },
       imageUrl: { type: "string" },
       diamondBalance: { type: "number" },
+      freeCallAvailable: { type: "boolean" },
     },
   },
   Message: {

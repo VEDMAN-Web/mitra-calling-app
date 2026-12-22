@@ -52,6 +52,7 @@ Sending via \`POST /chats/{conversationId}/messages\` also triggers a \`message:
     `${routesDir}/chat.routes.{ts,js}`,
     `${routesDir}/diamonds.routes.{ts,js}`,
     `${routesDir}/calls.routes.{ts,js}`,
+    `${routesDir}/appLinks.routes.{ts,js}`,
   ],
 }) as any;
 

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { listCallHistory } from "../../shared/controllers/calls.controller";
-import { checkCallEligibility, deductCallDiamonds, getAgoraToken, stopAgoraPublisher } from "../controllers/calls.controller";
+import { checkCallEligibility, deductCallDiamonds, getAgoraToken, logCallOutcome, stopAgoraPublisher } from "../controllers/calls.controller";
 
 const router = Router();
 
@@ -58,7 +58,9 @@ router.get("/history", requireUserAuth, asyncHandler(listCallHistory));
  *             schema:
  *               type: object
  *               properties:
- *                 hasEnoughDiamonds: { type: boolean, description: "Whether the user's diamond balance covers at least 1 minute at the per-minute call rate." }
+ *                 hasEnoughDiamonds: { type: boolean, description: "Whether the user's diamond balance covers at least 1 minute at the per-minute call rate, or the user has a free 30s first call available." }
+ *                 freeCallAvailable: { type: boolean, description: "True if this user still has their one-time 30s free first call available." }
+ *                 freeCallSeconds: { type: integer, description: "Free seconds available on the first connected call (30 when freeCallAvailable is true, otherwise 0)." }
  *       400:
  *         description: Valid partnerId is required
  *       404:
@@ -92,8 +94,8 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  * @openapi
  * /calls/agora-token:
  *   post:
- *     summary: Start an Agora Cloud Player fallback/video call and get an RTC token
- *     description: Starts an Agora Cloud Player stream for the partner's next unwatched video (used as fallback when a real partner is offline, busy, or doesn't answer), marks that video watched, creates an ongoing CallLog, and returns the Agora channel/token details. Emit call:joined over Socket.io with callId once the Flutter Agora join succeeds to begin diamond billing.
+ *     summary: Start a direct-video fallback call and get an Agora RTC token + videoUrl
+ *     description: Creates an ongoing CallLog for the partner's next unwatched video (used for non-real partners or fallback when a real partner is offline, busy, or doesn't answer), marks that video watched, and returns the Agora channel/token details along with videoUrl for client-side playback (without Agora Media Pull). Join the Agora channel in Flutter and emit call:joined over Socket.io with callId to begin diamond billing.
  *     tags: [Calls]
  *     requestBody:
  *       required: true
@@ -107,7 +109,7 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *               initiatedBy: { type: string, enum: [user, partner], default: user, description: "Who initiated the call (pass 'partner' when the user accepted a partner-side/incoming call)." }
  *     responses:
  *       200:
- *         description: Agora token, channel, and call details
+ *         description: Agora token, channel, videoUrl, and call details
  *         content:
  *           application/json:
  *             schema:
@@ -117,7 +119,11 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *                 channel: { type: string, description: "Generated Agora channel name (equals callId)." }
  *                 token: { type: string, description: "Agora RTC token valid for 1 hour." }
  *                 uid: { type: integer, description: "Numeric UID derived from the authenticated user's ID." }
- *                 publisherUid: { type: integer, description: "Remote UID of the Agora Cloud Player video stream." }
+ *                 publisherUid: { type: integer, description: "Legacy UID retained for backwards compatibility (unused when isDirectVideo is true)." }
+ *                 videoUrl: { type: string, description: "Absolute URL of the partner's next unwatched video for direct playback in the app." }
+ *                 isDirectVideo: { type: boolean, description: "True when the app should join Agora in the background and play videoUrl locally instead of waiting for a remote Agora stream." }
+ *                 isFreeTrial: { type: boolean, description: "True if the user's 30s free first call applies when this call connects." }
+ *                 freeCallSeconds: { type: integer, description: "30 when isFreeTrial is true, otherwise 0." }
  *                 allVideosWatched: { type: boolean, description: "True when this video was the partner's last unwatched video; move/archive profile after this call ends." }
  *                 remainingVideos: { type: integer, description: "Number of unwatched videos left for this partner after this call." }
  *       400:
@@ -130,8 +136,6 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *         description: Partner not found or has no videos
  *       409:
  *         description: You are already in a call
- *       502:
- *         description: Failed to start video stream
  */
 router.post("/agora-token", requireUserAuth, asyncHandler(getAgoraToken));
 
@@ -162,5 +166,36 @@ router.post("/agora-token", requireUserAuth, asyncHandler(getAgoraToken));
  *         description: Call not found
  */
 router.post("/agora-publisher/stop", requireUserAuth, asyncHandler(stopAgoraPublisher));
+
+/**
+ * @openapi
+ * /calls/outcome:
+ *   post:
+ *     summary: Record a declined or missed call in call history and chat
+ *     description: Logs a call that ended before connecting (declined or missed) - used for client-simulated incoming/fallback calls so they show up in /calls/history, Admin /calls, and chat history.
+ *     tags: [Calls]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [partnerId, status]
+ *             properties:
+ *               partnerId: { type: string, description: "MongoDB ObjectId of the partner." }
+ *               status: { type: string, enum: [declined, missed], description: "Outcome of the unaccepted call." }
+ *               initiatedBy: { type: string, enum: [user, partner], default: partner, description: "Who initiated the call." }
+ *               callId: { type: string, description: "Optional existing pending callId if the ring was started via call:start." }
+ *     responses:
+ *       201:
+ *         description: Call outcome recorded in CallLog and chat
+ *       200:
+ *         description: Outcome already finalized for this callId
+ *       400:
+ *         description: Invalid partnerId, status, initiatedBy, or callId
+ *       404:
+ *         description: Partner not found
+ */
+router.post("/outcome", requireUserAuth, asyncHandler(logCallOutcome));
 
 export default router;

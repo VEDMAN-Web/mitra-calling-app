@@ -7,19 +7,13 @@ import { HttpError } from "../../common/utils/HttpError";
 import { uploadedFileUrl, deletePartnerFile } from "../../config/upload";
 import { notifyPartner } from "../../shared/services/notification.service";
 import { getWalletTotalsMap } from "../../shared/services/wallet.service";
-import {
-  uploadToCloudinary,
-  uploadVideoToCloudinary,
-  deleteVideoFromCloudinary,
-  extractCloudinaryVideoId,
-  PartnerVideoFolder,
-} from "../../common/utils/cloudinary";
+import { uploadFromUrl, uploadVideoToStorage, deleteFromStorage, PartnerVideoFolder } from "../../common/utils/storage";
 
 type MulterFiles = { [field: string]: Express.Multer.File[] };
 
 async function uploadToStreamAndCleanup(file: Express.Multer.File, folder: PartnerVideoFolder = "partnerPreviewClips"): Promise<string> {
   try {
-    return await uploadVideoToCloudinary(file.path, file.filename, folder);
+    return await uploadVideoToStorage(file.path, file.filename, folder);
   } finally {
     await fs.promises.unlink(file.path).catch(() => {});
   }
@@ -30,8 +24,7 @@ function requireValidPartnerId(id: string): void {
 }
 
 async function deleteStreamUrl(url?: string): Promise<void> {
-  const videoId = url ? extractCloudinaryVideoId(url) : null;
-  if (videoId) await deleteVideoFromCloudinary(videoId).catch(() => {});
+  await deleteFromStorage(url).catch(() => {});
 }
 
 export async function listPendingPartners(_req: Request, res: Response) {
@@ -161,7 +154,7 @@ export async function bulkImportPartners(req: Request, res: Response) {
     }
 
     try {
-      // Unique per row so re-importing the same CSV, or two rows pointing at the same source url, don't collide in Cloudinary.
+      // Unique per row so re-importing the same CSV, or two rows pointing at the same source url, don't collide in storage.
       const uid = `${Date.now()}-${rowNumber}-${Math.round(Math.random() * 1e9)}`;
 
       const avatarSourceUrl = row.avatarurl?.trim() || row.imageurl?.trim();
@@ -171,16 +164,16 @@ export async function bulkImportPartners(req: Request, res: Response) {
       const reelSourceUrls = splitCsvList(row.reels);
 
       const [avatarUrl, selfieImageUrl, previewUrl, videos, reels] = await Promise.all([
-        avatarSourceUrl ? uploadToCloudinary(avatarSourceUrl, `partners/csv-${uid}-avatar`) : undefined,
-        selfieSourceUrl ? uploadToCloudinary(selfieSourceUrl, `partners/csv-${uid}-selfie`) : undefined,
-        previewSourceUrl ? uploadVideoToCloudinary(previewSourceUrl, `csv-${uid}-preview.mp4`, "partnerPreviewClips") : undefined,
+        avatarSourceUrl ? uploadFromUrl(avatarSourceUrl, `partners/csv-${uid}-avatar`) : undefined,
+        selfieSourceUrl ? uploadFromUrl(selfieSourceUrl, `partners/csv-${uid}-selfie`) : undefined,
+        previewSourceUrl ? uploadFromUrl(previewSourceUrl, `partnerPreviewClips/csv-${uid}-preview.mp4`) : undefined,
         videoSourceUrls
           ? Promise.all(
-              videoSourceUrls.map((url, vi) => uploadVideoToCloudinary(url, `csv-${uid}-video-${vi}.mp4`, "partnerPreviewClips"))
+              videoSourceUrls.map((url, vi) => uploadFromUrl(url, `partnerPreviewClips/csv-${uid}-video-${vi}.mp4`))
             )
           : undefined,
         reelSourceUrls
-          ? Promise.all(reelSourceUrls.map((url, ri) => uploadVideoToCloudinary(url, `csv-${uid}-reel-${ri}.mp4`, "partnerReels")))
+          ? Promise.all(reelSourceUrls.map((url, ri) => uploadFromUrl(url, `partnerReels/csv-${uid}-reel-${ri}.mp4`)))
           : undefined,
       ]);
 
@@ -249,12 +242,12 @@ export async function addPartnerPreviewVideo(req: Request, res: Response) {
   }
 
   const previewUrl = await uploadToStreamAndCleanup(file);
-  const oldVideoId = partner.previewUrl ? extractCloudinaryVideoId(partner.previewUrl) : null;
+  const oldPreviewUrl = partner.previewUrl;
 
   partner.previewUrl = previewUrl;
   await partner.save();
 
-  if (oldVideoId) await deleteVideoFromCloudinary(oldVideoId).catch(() => {});
+  await deleteFromStorage(oldPreviewUrl).catch(() => {});
 
   res.status(201).json({ partner });
 }
