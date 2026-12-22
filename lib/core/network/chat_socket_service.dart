@@ -89,6 +89,7 @@ class CallStartAck {
     this.publisherUid,
     this.isReal,
     this.intervalSeconds,
+    this.freeCallSeconds = 0,
   });
 
   final String callId;
@@ -108,6 +109,9 @@ class CallStartAck {
 
   /// Optional interval seconds for `call:joined`.
   final int? intervalSeconds;
+
+  /// Non-zero (e.g. 30) when this call activates the first-call free trial.
+  final int freeCallSeconds;
 }
 
 /// Who is calling, from `call:incoming`'s `caller` object.
@@ -130,11 +134,13 @@ class IncomingCall {
     required this.callId,
     required this.channel,
     required this.caller,
+    this.freeCallSeconds = 0,
   });
 
   final String callId;
   final String channel;
   final IncomingCallCaller caller;
+  final int freeCallSeconds;
 
   /// Null when the payload is not a usable `call:incoming`.
   static IncomingCall? fromPayload(Object? data) {
@@ -145,9 +151,14 @@ class IncomingCall {
     if (callId.isEmpty || channel.isEmpty || caller is! Map) return null;
     final callerId = '${caller['id'] ?? caller['_id'] ?? ''}';
     if (callerId.isEmpty) return null;
+    final rawFreeSeconds = data['freeCallSeconds'];
+    final freeCallSeconds = rawFreeSeconds is num
+        ? rawFreeSeconds.toInt()
+        : (int.tryParse('$rawFreeSeconds') ?? 0);
     return IncomingCall(
       callId: callId,
       channel: channel,
+      freeCallSeconds: freeCallSeconds,
       caller: IncomingCallCaller(
         id: callerId,
         name: '${caller['name'] ?? ''}',
@@ -302,6 +313,7 @@ class ChatSocketService {
     'call:missed',
     'call:ended',
     'call:diamonds_deducted',
+    'call:free_trial_started',
   ];
 
   /// `call:start {partnerId}`: rings the partner. Ack
@@ -331,6 +343,10 @@ class ChatSocketService {
         rawPublisherUid is num ? rawPublisherUid.toInt() : null;
     final rawInterval = res['intervalSeconds'];
     final intervalSeconds = rawInterval is num ? rawInterval.toInt() : null;
+    final rawFreeSeconds = res['freeCallSeconds'];
+    final freeCallSeconds = rawFreeSeconds is num
+        ? rawFreeSeconds.toInt()
+        : (int.tryParse('$rawFreeSeconds') ?? 0);
     return CallStartAck(
       callId: callId,
       channel: channel,
@@ -339,6 +355,7 @@ class ChatSocketService {
       publisherUid: publisherUid,
       isReal: isReal,
       intervalSeconds: intervalSeconds,
+      freeCallSeconds: freeCallSeconds,
     );
   }
 

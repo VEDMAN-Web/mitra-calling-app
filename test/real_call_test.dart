@@ -699,6 +699,7 @@ void main() {
       // fires during join()'s own settling (only during the test's own
       // explicit wait below).
       const testDuration = Duration(milliseconds: 400);
+      const testPromptTimeout = Duration(milliseconds: 200);
       const pastDuration = Duration(milliseconds: 700);
 
       Future<void> join() async {
@@ -710,6 +711,7 @@ void main() {
           engine: engine,
           permissions: permissions,
           realCallDuration: testDuration,
+          continuePromptTimeout: testPromptTimeout,
         );
         bloc.add(const RealCallRequested(_partner));
         await _settle();
@@ -729,10 +731,18 @@ void main() {
         expect(bloc.state.status, RealCallStatus.active);
       }
 
-      test('ends itself once the duration is up: call:end, idle, one '
-          'end-notice, media left', () async {
+      test('emits continueCallNotice at realCallDuration without ending immediately, '
+          'then ends after continuePromptTimeout expires', () async {
         await join();
-        await Future<void>.delayed(pastDuration);
+        await Future<void>.delayed(const Duration(milliseconds: 460));
+        await _settle();
+        // At realCallDuration: prompt requested, Agora still active, no call:end yet.
+        expect(bloc.state.continueCallNotice, 1);
+        expect(bloc.state.status, RealCallStatus.active);
+        expect(transport.emits.where((e) => e.$1 == 'call:end'), isEmpty);
+
+        // Once continuePromptTimeout passes without response: ends cleanly.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
         await _settle();
         expect(transport.emits.where((e) => e.$1 == 'call:end'), hasLength(1));
         expect(transport.emits.last.$2, {'callId': 'call1'});

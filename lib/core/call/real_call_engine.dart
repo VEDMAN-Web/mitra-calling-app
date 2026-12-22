@@ -140,6 +140,14 @@ class AgoraRealCallEngine
   @override
   Stream<RealCallEngineEvent> get events => _events.stream;
 
+  Future<void> _safeAudioStep(String label, Future<void> Function() fn) async {
+    try {
+      await fn();
+    } catch (e) {
+      ChatLog.log(ChatLog.agora, 'non-fatal audio step "$label" failed: $e');
+    }
+  }
+
   @override
   Future<void> join({
     required String channel,
@@ -181,6 +189,26 @@ class AgoraRealCallEngine
             ChatLog.agora,
             'onJoinChannelSuccess: channel=${connection.channelId} '
             'localUid=${connection.localUid} elapsedMs=$elapsed',
+          );
+          // Configure audio routing & subscription only after joining the channel
+          // to prevent AgoraRtcException (-3/-4) before join completes.
+          unawaited(
+            _safeAudioStep(
+              'real post-join setEnableSpeakerphone(true)',
+              () => engine.setEnableSpeakerphone(true),
+            ),
+          );
+          unawaited(
+            _safeAudioStep(
+              'real post-join muteAllRemoteAudioStreams(false)',
+              () => engine.muteAllRemoteAudioStreams(false),
+            ),
+          );
+          unawaited(
+            _safeAudioStep(
+              'real post-join muteLocalAudioStream(false)',
+              () => engine.muteLocalAudioStream(false),
+            ),
           );
           _events.add(const RealCallJoined());
         },
@@ -224,6 +252,24 @@ class AgoraRealCallEngine
             'reason=$reason channel=${connection.channelId}',
           );
         },
+        onRemoteAudioStateChanged:
+            (connection, remoteUid, state, reason, elapsed) {
+              ChatLog.log(
+                ChatLog.agora,
+                'onRemoteAudioStateChanged: remoteUid=$remoteUid state=$state '
+                'reason=$reason channel=${connection.channelId}',
+              );
+            },
+        onLocalAudioStateChanged: (connection, state, reason) {
+          ChatLog.log(
+            ChatLog.agora,
+            'onLocalAudioStateChanged: state=$state reason=$reason '
+            'channel=${connection.channelId}',
+          );
+        },
+        onAudioRoutingChanged: (routing) {
+          ChatLog.log(ChatLog.agora, 'onAudioRoutingChanged: routing=$routing');
+        },
         onRtcStats: (connection, stats) {
           // Log once per 5-second interval (stats fires every 2 s).
           if (stats.duration != null && stats.duration! % 5 == 0) {
@@ -250,6 +296,11 @@ class AgoraRealCallEngine
           );
         },
       ),
+    );
+    await _safeAudioStep('real enableAudio', engine.enableAudio);
+    await _safeAudioStep(
+      'real enableLocalAudio(true)',
+      () => engine.enableLocalAudio(true),
     );
     await engine.enableVideo();
     await engine.startPreview();
@@ -323,6 +374,18 @@ class AgoraRealCallEngine
         onJoinChannelSuccess: (connection, elapsed) {
           if (cancelled()) return;
           ChatLog.log('CALL_AGORA', 'viewer joined ${connection.channelId}');
+          unawaited(
+            _safeAudioStep(
+              'viewer post-join setEnableSpeakerphone(true)',
+              () => engine.setEnableSpeakerphone(true),
+            ),
+          );
+          unawaited(
+            _safeAudioStep(
+              'viewer post-join muteAllRemoteAudioStreams(false)',
+              () => engine.muteAllRemoteAudioStreams(false),
+            ),
+          );
           _events.add(const RealCallJoined());
         },
         onUserJoined: (connection, remoteUid, elapsed) =>
@@ -334,18 +397,34 @@ class AgoraRealCallEngine
         },
         // Reported only once video is really arriving, so a publisher that
         // joins without a stream never counts.
-        onRemoteVideoStateChanged:
+            onRemoteVideoStateChanged:
+                (connection, remoteUid, state, reason, elapsed) {
+                  if (cancelled()) return;
+                  ChatLog.log(
+                    'CALL_AGORA',
+                    'publisher video uid=$remoteUid $state ($reason)',
+                  );
+                  if (state == RemoteVideoState.remoteVideoStateStarting ||
+                      state == RemoteVideoState.remoteVideoStateDecoding) {
+                    _events.add(RealCallRemoteJoined(remoteUid));
+                  }
+                },
+        onRemoteAudioStateChanged:
             (connection, remoteUid, state, reason, elapsed) {
               if (cancelled()) return;
               ChatLog.log(
-                'CALL_AGORA',
-                'publisher video uid=$remoteUid $state ($reason)',
+                ChatLog.agora,
+                'viewer onRemoteAudioStateChanged: uid=$remoteUid state=$state '
+                'reason=$reason',
               );
-              if (state == RemoteVideoState.remoteVideoStateStarting ||
-                  state == RemoteVideoState.remoteVideoStateDecoding) {
-                _events.add(RealCallRemoteJoined(remoteUid));
-              }
             },
+        onAudioRoutingChanged: (routing) {
+          if (cancelled()) return;
+          ChatLog.log(
+            ChatLog.agora,
+            'viewer onAudioRoutingChanged: routing=$routing',
+          );
+        },
         onError: (err, msg) =>
             ChatLog.log(ChatLog.error, 'agora error $err: $msg'),
         onConnectionStateChanged: (connection, state, reason) {
@@ -357,6 +436,7 @@ class AgoraRealCallEngine
         },
       ),
     );
+    await _safeAudioStep('viewer enableAudio', engine.enableAudio);
     await engine.enableVideo();
     await engine.enableLocalVideo(false);
     await engine.enableLocalAudio(false);
@@ -399,14 +479,6 @@ class AgoraRealCallEngine
       if (_engine == null) await (_releasing = _release(engine));
     }
 
-    Future<void> safeAudioStep(String name, Future<void> Function() fn) async {
-      try {
-        await fn();
-      } catch (e) {
-        ChatLog.log(ChatLog.agora, 'direct-video non-fatal $name failed: $e');
-      }
-    }
-
     ChatLog.log(
       ChatLog.agora,
       'direct-video initialize channel=$channel uid=$uid',
@@ -429,18 +501,6 @@ class AgoraRealCallEngine
             'CALL_AGORA',
             'direct-video onJoinChannelSuccess channel=${connection.channelId} '
             'localUid=${connection.localUid} elapsedMs=$elapsed',
-          );
-          unawaited(
-            safeAudioStep(
-              'post-join setEnableSpeakerphone',
-              () => engine.setEnableSpeakerphone(true),
-            ),
-          );
-          unawaited(
-            safeAudioStep(
-              'post-join muteAllRemoteAudioStreams',
-              () => engine.muteAllRemoteAudioStreams(true),
-            ),
           );
           _events.add(const RealCallJoined());
         },
@@ -472,27 +532,14 @@ class AgoraRealCallEngine
         },
       ),
     );
-    // Keep speakerphone routed and Agora remote audio muted so video_player
-    // playback audio is clearly audible while the Agora session stays active.
-    // Audio routing calls are guarded because some devices/states reject them
-    // before joinChannel succeeds.
-    await safeAudioStep('enableAudio', engine.enableAudio);
-    await safeAudioStep(
-      'setDefaultAudioRouteToSpeakerphone',
-      () => engine.setDefaultAudioRouteToSpeakerphone(true),
-    );
-    await safeAudioStep(
-      'muteAllRemoteAudioStreams',
-      () => engine.muteAllRemoteAudioStreams(true),
-    );
-    await safeAudioStep('enableVideo', engine.enableVideo);
-    await safeAudioStep(
-      'enableLocalVideo(false)',
+    // Disable Agora's audio engine in Direct Video mode so it never puts
+    // Android AudioManager into MODE_IN_COMMUNICATION or steals audio focus
+    // from video_player (which owns partner playback audio here).
+    await _safeAudioStep('direct-video disableAudio', engine.disableAudio);
+    await _safeAudioStep('direct-video enableVideo', engine.enableVideo);
+    await _safeAudioStep(
+      'direct-video enableLocalVideo(false)',
       () => engine.enableLocalVideo(false),
-    );
-    await safeAudioStep(
-      'enableLocalAudio(false)',
-      () => engine.enableLocalAudio(false),
     );
     if (cancelled()) {
       ChatLog.log(ChatLog.agora, 'direct-video cancelled before joinChannel');
@@ -500,7 +547,7 @@ class AgoraRealCallEngine
     }
     ChatLog.log(
       ChatLog.agora,
-      'direct-video joinChannel channel=$channel uid=$uid',
+      'direct-video joinChannel channel=$channel uid=$uid (audio disabled)',
     );
     await engine.joinChannel(
       token: token,
@@ -519,10 +566,6 @@ class AgoraRealCallEngine
       ChatLog.log(ChatLog.agora, 'direct-video cancelled after joinChannel');
       return discard();
     }
-    await safeAudioStep(
-      'setEnableSpeakerphone',
-      () => engine.setEnableSpeakerphone(true),
-    );
   }
 
   @override
@@ -531,8 +574,14 @@ class AgoraRealCallEngine
   }
 
   @override
-  Future<void> setRemoteAudioMuted(bool muted) async =>
-      _engine?.muteAllRemoteAudioStreams(muted);
+  Future<void> setRemoteAudioMuted(bool muted) async {
+    final engine = _engine;
+    if (engine == null) return;
+    await _safeAudioStep(
+      'muteAllRemoteAudioStreams($muted)',
+      () => engine.muteAllRemoteAudioStreams(muted),
+    );
+  }
 
   @override
   Future<void> joinBackground({
@@ -658,8 +707,14 @@ class AgoraRealCallEngine
   }
 
   @override
-  Future<void> setMuted(bool muted) async =>
-      _engine?.muteLocalAudioStream(muted);
+  Future<void> setMuted(bool muted) async {
+    final engine = _engine;
+    if (engine == null) return;
+    await _safeAudioStep(
+      'muteLocalAudioStream($muted)',
+      () => engine.muteLocalAudioStream(muted),
+    );
+  }
 
   @override
   Future<void> switchCamera() async => _engine?.switchCamera();

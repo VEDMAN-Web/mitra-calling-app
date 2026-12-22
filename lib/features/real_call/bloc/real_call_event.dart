@@ -9,12 +9,13 @@ sealed class RealCallEvent extends Equatable {
 
 /// A real call with [profile] should start (the videos API said `real`).
 class RealCallRequested extends RealCallEvent {
-  const RealCallRequested(this.profile);
+  const RealCallRequested(this.profile, {this.isFreeCall = false});
 
   final ProfileModel profile;
+  final bool isFreeCall;
 
   @override
-  List<Object?> get props => [profile];
+  List<Object?> get props => [profile, isFreeCall];
 }
 
 /// End (or cancel while ringing) was pressed.
@@ -79,4 +80,31 @@ class _RealCallTick extends RealCallEvent {
 
 class _RealCallNoAnswerTimedOut extends RealCallEvent {
   const _RealCallNoAnswerTimedOut();
+}
+
+/// Normal 59-second limit reached: prompt the user to Continue or End Call
+/// without terminating Agora until the user decides or the dialog times out.
+class _RealCallDurationReached extends RealCallEvent {
+  const _RealCallDurationReached();
+}
+
+/// User tapped "Continue Call" in the dialog; pause the bloc's fallback
+/// decision timeout while eligibility check / diamond purchase completes.
+class RealCallContinueCheckStarted extends RealCallEvent {
+  const RealCallContinueCheckStarted();
+}
+
+/// User confirmed continuing the call and passed diamond eligibility.
+class RealCallContinueConfirmed extends RealCallEvent {
+  const RealCallContinueConfirmed();
+}
+
+/// User tapped End Call, dismissed diamond purchase, or dialog timed out.
+class RealCallContinueDeclined extends RealCallEvent {
+  const RealCallContinueDeclined();
+}
+
+/// Internal fallback timer expired in the bloc without a UI decision.
+class _RealCallContinueTimedOut extends RealCallEvent {
+  const _RealCallContinueTimedOut();
 }

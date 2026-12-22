@@ -10,6 +10,7 @@ import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../data/models/profile_model.dart';
+import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
 
 part 'real_call_event.dart';
@@ -23,7 +24,8 @@ part 'real_call_state.dart';
 /// {callId}` once Agora confirms the join (per-minute billing on the
 /// server waits for this from both sides) → in call, with `diamondBalance`
 /// updated live from `call:diamonds_deducted` → `call:ended` (or End, or
-/// [realCallDuration] (60 s) passing: both send `call:end {callId}`).
+/// [realCallDuration] (59 s) / [freeCallDuration] (30 s) passing: both send
+/// `call:end {callId}`).
 /// `call:declined` and `call:missed` close the ringing screen.
 ///
 /// The call log is written by the server for these calls, so nothing is
@@ -33,10 +35,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     required RealCallRepository repository,
     required RealCallEngine engine,
     required PermissionService permissions,
-    this.realCallDuration = const Duration(seconds: 60),
+    FreeCallRepository? freeCall,
+    this.realCallDuration = const Duration(seconds: 59),
+    this.freeCallDuration = const Duration(seconds: 30),
     this.noAnswerTimeout = const Duration(seconds: 10),
+    this.continuePromptTimeout = const Duration(seconds: 15),
     bool Function()? isOtherCallActive,
   }) : _isOtherCallActive = isOtherCallActive,
+       _freeCall = freeCall,
        _repository = repository,
        _engine = engine,
        _permissions = permissions,
@@ -55,6 +61,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       (_, emit) => emit(state.copyWith(seconds: state.seconds + 1)),
     );
     on<_RealCallNoAnswerTimedOut>(_onNoAnswerTimedOut);
+    on<_RealCallDurationReached>(_onDurationReached);
+    on<RealCallContinueCheckStarted>(_onContinueCheckStarted);
+    on<RealCallContinueConfirmed>(_onContinueConfirmed);
+    on<RealCallContinueDeclined>(_onContinueDeclined);
+    on<_RealCallContinueTimedOut>(_onContinueTimedOut);
     _subscriptions = [
       _repository.events.listen((e) => add(_RealCallSocketEvent(e))),
       _engine.events.listen((e) => add(_RealCallEngineEvent(e))),
@@ -69,6 +80,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   final RealCallRepository _repository;
   final RealCallEngine _engine;
   final PermissionService _permissions;
+  final FreeCallRepository? _freeCall;
   late final List<StreamSubscription<Object?>> _subscriptions;
 
   String? _callId;
@@ -76,15 +88,23 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   String _token = '';
   int? _uid;
   int? _intervalSeconds;
+  bool _isFreeCall = false;
+  int _freeCallSeconds = 0;
+  int _incomingFreeCallSeconds = 0;
 
-  /// How long a real call is kept up before it ends itself (60 s unless a
-  /// test overrides it).
+  /// How long a normal real call is kept up before it ends itself (59 s unless
+  /// a test overrides it).
   final Duration realCallDuration;
 
-  /// How long the connecting screen waits for `call:accepted` / Case 5
-  /// busy wait before requesting `POST /api/calls/agora-token` (10 s unless
-  /// a test overrides it).
+  /// How long a new user's first free call is kept up (30 s unless overridden).
+  final Duration freeCallDuration;
+
+  /// How long the connecting wait after [noAnswerTimeout] with no answer yet.
   final Duration noAnswerTimeout;
+
+  /// How long to wait for the user's Continue Call dialog choice before
+  /// automatically ending the call.
+  final Duration continuePromptTimeout;
 
   /// End was pressed before `call:start` was answered.
   bool _cancelRequested = false;
@@ -113,8 +133,18 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// calling `POST /api/calls/agora-token`.
   bool _busyWaiting = false;
 
-  /// Auto-ends the call after [realCallDuration] in the channel.
+  /// Auto-ends free calls after [freeCallDuration] or triggers Continue Call
+  /// dialog after [realCallDuration].
   Timer? _autoEndTimer;
+
+  /// Fallback timeout while waiting for a Continue Call dialog response.
+  Timer? _continueDecisionTimer;
+
+  /// Guards against duplicate 59 s Continue Call triggers while awaiting reply.
+  bool _awaitingContinueDecision = false;
+
+  /// Guards against duplicate concurrent `_endCall` / `call:end` dispatches.
+  bool _ending = false;
 
   /// Ends the connecting wait after [noAnswerTimeout] with no answer yet.
   Timer? _noAnswerTimer;
@@ -132,6 +162,13 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _wasActive = false;
     _joinedEngine = false;
     _busyWaiting = false;
+    _awaitingContinueDecision = false;
+    _ending = false;
+    _continueDecisionTimer?.cancel();
+    _continueDecisionTimer = null;
+    _isFreeCall = event.isFreeCall;
+    _freeCallSeconds = event.isFreeCall ? freeCallDuration.inSeconds : 0;
+    _incomingFreeCallSeconds = 0;
     _callId = null;
     _uid = null;
     _intervalSeconds = null;
@@ -144,9 +181,13 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       RealCallState(
         status: RealCallStatus.starting,
         profile: profile,
+        isFreeCall: _isFreeCall,
+        freeCallSeconds: _freeCallSeconds,
         endNotice: state.endNotice,
         offlineDialogNotice: state.offlineDialogNotice,
         busyDialogNotice: state.busyDialogNotice,
+        freeTrialStartedNotice: state.freeTrialStartedNotice,
+        continueCallNotice: state.continueCallNotice,
       ),
     );
 
@@ -171,6 +212,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       _token = ack.token;
       _uid = ack.uid;
       _intervalSeconds = ack.intervalSeconds;
+      if (ack.freeCallSeconds > 0 && !_isFreeCall) {
+        _isFreeCall = true;
+        _freeCallSeconds = ack.freeCallSeconds;
+        emit(
+          state.copyWith(
+            isFreeCall: true,
+            freeCallSeconds: _freeCallSeconds,
+          ),
+        );
+      }
       ChatLog.log(
         'CALL_REAL',
         'call:start ok callId=${ack.callId} channel=${ack.channel}',
@@ -331,15 +382,47 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
             reason != 'out_of_diamonds') {
           _onPartnerCut(emit);
         } else {
+          final wasFree = _isFreeCall;
+          if (reason == 'out_of_diamonds' && wasFree) {
+            unawaited(_freeCall?.markFreeCallUsed(userId: _repository.userId));
+          }
+          final message = (reason == 'out_of_diamonds' && wasFree)
+              ? AppStrings.freeTrialEndedPrompt(
+                  _freeCallSeconds > 0 ? _freeCallSeconds : 30,
+                )
+              : _endedMessage(
+                  reason,
+                  seconds is num ? seconds.toInt() : state.seconds,
+                );
           _finish(
             emit,
-            _endedMessage(
-              reason,
-              seconds is num ? seconds.toInt() : state.seconds,
-            ),
+            message,
+            endReason: reason.isEmpty ? null : reason,
+            endedWasFreeTrial: wasFree,
           );
         }
+      case 'call:free_trial_started':
+        final rawSec = e.event.data['freeCallSeconds'];
+        final freeSeconds = rawSec is num
+            ? rawSec.toInt()
+            : (int.tryParse('$rawSec') ?? 30);
+        final resolvedSeconds = freeSeconds > 0 ? freeSeconds : 30;
+        final wasAlreadyFree = _isFreeCall;
+        _isFreeCall = true;
+        _freeCallSeconds = resolvedSeconds;
+        unawaited(_freeCall?.markFreeCallUsed(userId: _repository.userId));
+        emit(
+          state.copyWith(
+            isFreeCall: true,
+            freeCallSeconds: resolvedSeconds,
+            freeTrialStartedNotice: state.freeTrialStartedNotice + 1,
+          ),
+        );
+        if (state.status == RealCallStatus.active && !wasAlreadyFree) {
+          _startActiveDurationTimer();
+        }
       case 'call:diamonds_deducted':
+        if (_isFreeCall) break;
         final balance = e.event.data['diamondBalance'];
         if (balance is num) {
           ChatLog.log(
@@ -420,6 +503,19 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _wasActive = false;
     _joinedEngine = false;
     _busyWaiting = false;
+    _awaitingContinueDecision = false;
+    _ending = false;
+    _continueDecisionTimer?.cancel();
+    _continueDecisionTimer = null;
+    _isFreeCall =
+        (call.freeCallSeconds > 0) ||
+        (_freeCall?.hasAvailableFreeCall ?? false);
+    _freeCallSeconds = _isFreeCall
+        ? (call.freeCallSeconds > 0
+              ? call.freeCallSeconds
+              : freeCallDuration.inSeconds)
+        : 0;
+    _incomingFreeCallSeconds = call.freeCallSeconds;
     _callId = call.callId;
     _channel = call.channel;
     _token = '';
@@ -437,9 +533,13 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     emit(
       RealCallState(
         status: RealCallStatus.incoming,
+        isFreeCall: _isFreeCall,
+        freeCallSeconds: _freeCallSeconds,
         endNotice: state.endNotice,
         offlineDialogNotice: state.offlineDialogNotice,
         busyDialogNotice: state.busyDialogNotice,
+        freeTrialStartedNotice: state.freeTrialStartedNotice,
+        continueCallNotice: state.continueCallNotice,
         profile: ProfileModel(
           id: call.caller.id,
           name: call.caller.name,
@@ -484,6 +584,20 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       _finish(emit, AppStrings.realCallFailed);
       return;
     }
+    _isFreeCall =
+        (_incomingFreeCallSeconds > 0) ||
+        (_freeCall?.hasAvailableFreeCall ?? false);
+    _freeCallSeconds = _isFreeCall
+        ? (_incomingFreeCallSeconds > 0
+              ? _incomingFreeCallSeconds
+              : freeCallDuration.inSeconds)
+        : 0;
+    emit(
+      state.copyWith(
+        isFreeCall: _isFreeCall,
+        freeCallSeconds: _freeCallSeconds,
+      ),
+    );
     _token = token;
     await _joinAgoraChannel(id, _channel, emit);
   }
@@ -516,6 +630,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         ChatLog.log(ChatLog.agora, 'engine event: local user joined channel');
         if (state.status != RealCallStatus.connecting) return;
         _wasActive = true;
+        if (_isFreeCall) {
+          unawaited(_freeCall?.markFreeCallUsed(userId: _repository.userId));
+        }
         final id = _callId;
         // Emit call:joined for both real and fake-partner calls: the server
         // needs this to start per-minute billing regardless of which path
@@ -524,6 +641,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           unawaited(
             _repository.emitJoined(id, intervalSeconds: _intervalSeconds),
           );
+        }
+        // Sync user's mute state once Agora finishes joining so pre-join
+        // mute toggles are respected.
+        if (state.isMuted) {
+          unawaited(_engine.setMuted(true));
         }
         emit(state.copyWith(status: RealCallStatus.active));
         ChatLog.log(
@@ -536,12 +658,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
           if (!isClosed) add(const _RealCallTick());
         });
-        // Maintains for 60 s, then ends itself (same path as End, so a
-        // call the server already ended meanwhile is left alone).
-        _autoEndTimer?.cancel();
-        _autoEndTimer = Timer(realCallDuration, () {
-          if (!isClosed) add(const RealCallEndPressed());
-        });
+        // Maintains for 30 s on first free call (auto-end with no Continue
+        // dialog), else prompts to continue at 59 s.
+        _startActiveDurationTimer();
       case RealCallRemoteJoined(:final uid):
         ChatLog.log(ChatLog.agora, 'engine event: remote partner joined uid=$uid');
         ChatLog.log(
@@ -566,24 +685,42 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   Future<void> _onEndPressed(
     RealCallEndPressed event,
     Emitter<RealCallState> emit,
-  ) async {
-    if (!state.isCallActive) return;
+  ) => _endCall(emit);
+
+  Future<void> _endCall(
+    Emitter<RealCallState> emit, {
+    bool suppressPostCallContinue = false,
+  }) async {
+    if (!state.isCallActive || _ending) return;
+    _ending = true;
+    _continueDecisionTimer?.cancel();
+    _continueDecisionTimer = null;
+    _awaitingContinueDecision = false;
     if (_busyWaiting) {
       _noAnswerTimer?.cancel();
-      _finish(emit, AppStrings.realCallCancelled);
+      _finish(
+        emit,
+        AppStrings.realCallCancelled,
+        suppressPostCallContinue: suppressPostCallContinue,
+      );
       return;
     }
     final id = _callId;
     if (id == null) {
       // call:start is still waiting for its ack.
       _cancelRequested = true;
+      _ending = false;
       return;
     }
     // Already unanswered: close at once, so a fallback answer arriving while
     // `call:end` is pending cannot reopen anything.
     if (_unanswered) {
       final partnerCut = _partnerCut;
-      _finish(emit, AppStrings.realCallCancelled);
+      _finish(
+        emit,
+        AppStrings.realCallCancelled,
+        suppressPostCallContinue: suppressPostCallContinue,
+      );
       if (!partnerCut) await _endOnServer(id);
       return;
     }
@@ -596,6 +733,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       wasActive
           ? _endedMessage('hangup', seconds)
           : AppStrings.realCallCancelled,
+      suppressPostCallContinue: suppressPostCallContinue,
     );
   }
 
@@ -655,6 +793,68 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     };
   }
 
+  void _startActiveDurationTimer() {
+    _autoEndTimer?.cancel();
+    final maxDuration = _isFreeCall ? freeCallDuration : realCallDuration;
+    _autoEndTimer = Timer(maxDuration, () {
+      if (isClosed) return;
+      if (_isFreeCall) {
+        add(const RealCallEndPressed());
+      } else {
+        add(const _RealCallDurationReached());
+      }
+    });
+  }
+
+  void _onDurationReached(
+    _RealCallDurationReached event,
+    Emitter<RealCallState> emit,
+  ) {
+    if (!state.isCallActive || state.status != RealCallStatus.active) return;
+    if (_isFreeCall) {
+      add(const RealCallEndPressed());
+      return;
+    }
+    if (_awaitingContinueDecision) return;
+    _awaitingContinueDecision = true;
+    emit(state.copyWith(continueCallNotice: state.continueCallNotice + 1));
+    _continueDecisionTimer?.cancel();
+    _continueDecisionTimer = Timer(continuePromptTimeout, () {
+      if (!isClosed && _awaitingContinueDecision) {
+        add(const _RealCallContinueTimedOut());
+      }
+    });
+  }
+
+  void _onContinueCheckStarted(
+    RealCallContinueCheckStarted event,
+    Emitter<RealCallState> emit,
+  ) {
+    _continueDecisionTimer?.cancel();
+    _continueDecisionTimer = null;
+  }
+
+  void _onContinueConfirmed(
+    RealCallContinueConfirmed event,
+    Emitter<RealCallState> emit,
+  ) {
+    if (!state.isCallActive || state.status != RealCallStatus.active) return;
+    _continueDecisionTimer?.cancel();
+    _continueDecisionTimer = null;
+    _awaitingContinueDecision = false;
+    _startActiveDurationTimer();
+  }
+
+  Future<void> _onContinueDeclined(
+    RealCallContinueDeclined event,
+    Emitter<RealCallState> emit,
+  ) => _endCall(emit, suppressPostCallContinue: true);
+
+  Future<void> _onContinueTimedOut(
+    _RealCallContinueTimedOut event,
+    Emitter<RealCallState> emit,
+  ) => _endCall(emit, suppressPostCallContinue: true);
+
   /// Back to idle: media stopped, the screen closes. [message] is shown
   /// unless [silent] (the call went unanswered and a fallback video, or
   /// "The Host is Busy", is shown in its place instead).
@@ -664,13 +864,21 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     bool silent = false,
     bool offlineDialog = false,
     bool busyDialog = false,
+    bool suppressPostCallContinue = false,
+    String? endReason,
+    bool? endedWasFreeTrial,
   }) {
     final lastProfile = state.profile;
     final wasActive = _wasActive;
+    final wasFree = endedWasFreeTrial ?? _isFreeCall;
     _ticker?.cancel();
     _ticker = null;
     _autoEndTimer?.cancel();
     _autoEndTimer = null;
+    _continueDecisionTimer?.cancel();
+    _continueDecisionTimer = null;
+    _awaitingContinueDecision = false;
+    _ending = false;
     _noAnswerTimer?.cancel();
     _noAnswerTimer = null;
     final hadJoinedEngine = _joinedEngine;
@@ -679,6 +887,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _wasActive = false;
     _joinedEngine = false;
     _busyWaiting = false;
+    _isFreeCall = false;
+    _freeCallSeconds = 0;
+    _incomingFreeCallSeconds = 0;
     _callId = null;
     _uid = null;
     _intervalSeconds = null;
@@ -703,6 +914,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
             : state.busyDialogNotice,
         lastDialogProfile: (offlineDialog || busyDialog) ? lastProfile : null,
         lastCallWasActive: wasActive,
+        freeTrialStartedNotice: state.freeTrialStartedNotice,
+        lastEndReason: endReason,
+        lastEndWasFreeTrial: wasFree,
+        continueCallNotice: state.continueCallNotice,
+        suppressPostCallContinue: suppressPostCallContinue,
       ),
     );
   }
@@ -726,6 +942,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   Future<void> close() async {
     _ticker?.cancel();
     _autoEndTimer?.cancel();
+    _continueDecisionTimer?.cancel();
     _noAnswerTimer?.cancel();
     for (final s in _subscriptions) {
       await s.cancel();

@@ -24,8 +24,7 @@ class DiscoverVideoCallState extends Equatable {
     this.archiveNotice = 0,
   });
 
-  /// No longer set: real calls are billed server-side, with no free-call
-  /// perk client-side; kept only so callers that still read it compile.
+  /// True when this call is the newly registered user's first free 30s call.
   final bool isFreeCall;
 
   /// The partner of a real (Agora) call: the call runs in [RealCallBloc]

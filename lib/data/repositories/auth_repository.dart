@@ -21,10 +21,15 @@ class AuthRepository {
   Future<GuestLoginResponse> quickLogin() async {
     final response = await _api.post(ApiEndpoints.guestLogin);
     final session = GuestLoginResponse.fromJson(response.data);
+    final raw = response.data;
+    final isNewUser = raw is Map && raw['isNewUser'] is bool
+        ? raw['isNewUser'] as bool
+        : true;
     await _tokenManager.saveSession(
       token: session.token,
       userId: session.user.id,
       isGuest: session.user.isGuest,
+      isNewUser: isNewUser,
     );
     return session;
   }
@@ -59,10 +64,14 @@ class AuthRepository {
       data: {'email': email, 'otp': otp},
     );
     final login = EmailLoginResponse.fromJson(response.data);
+    final freeCallEligible =
+        login.user.freeCallAvailable ||
+        (!login.user.isGuest && login.isNewUser);
     await _tokenManager.saveSession(
       token: login.token,
       userId: login.user.id,
       isGuest: login.user.isGuest,
+      isNewUser: freeCallEligible,
     );
     // The backend creates the account on the first OTP login.
     if (login.isNewUser) {

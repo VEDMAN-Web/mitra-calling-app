@@ -658,7 +658,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('59s maxCallDuration ends long video at 59s, disconnects Agora, and fires once', (
+    testWidgets('59s maxCallDuration shows Continue Call dialog at 59s without disconnecting Agora, and ends on End Call', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
@@ -715,13 +715,29 @@ void main() {
         findsOneWidget,
       );
 
-      // Still active at 58 s.
+      // Still active at 58 s, no Continue Call dialog yet.
       await tester.pump(const Duration(seconds: 58));
       expect(events, ['started']);
+      expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
 
-      // At 59 s: stops playback, leaves Agora, emits call:end once, calls onEnd once.
+      // At 59 s: shows Continue Call dialog, keeps Agora & publisher connected.
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
+      expect(find.byKey(const ValueKey('continue-call-dialog')), findsOneWidget);
+      expect(events, ['started']);
+      expect(
+        find.byKey(const ValueKey('video-call-partner-agora-view')),
+        findsOneWidget,
+      );
+      expect(engine.log.contains('leaveViewer'), isFalse);
+      expect(transport.emits, ['call:joined']);
+      expect(api.stopBodies, isEmpty);
+
+      // Tapping End Call disconnects Agora, calls stopPublisher, emits call:end once.
+      await tester.tap(find.byKey(const ValueKey('continue-call-end-button')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
       expect(events, ['started', 'end']);
       expect(
         find.byKey(const ValueKey('video-call-partner-agora-view')),
@@ -805,7 +821,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('normal manual call (no maxCallDuration) stays open past 59s', (
+    testWidgets('normal manual call shows Continue Call dialog at 59s and ends safely on dialog timeout', (
       tester,
     ) async {
       await pumpScreen(tester);
@@ -814,13 +830,30 @@ void main() {
       transport.acks.last(<String, dynamic>{});
       engine.push(const RealCallRemoteJoined(7));
       await tester.pump();
+      expect(events, ['started']);
 
-      await tester.pump(const Duration(seconds: 70));
+      await tester.pump(const Duration(seconds: 58));
+      expect(events, ['started']);
+      expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
+
+      // At 59 s: Continue Call dialog opens while Agora stays active.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('continue-call-dialog')), findsOneWidget);
       expect(events, ['started']);
       expect(
         find.byKey(const ValueKey('video-call-partner-agora-view')),
         findsOneWidget,
       );
+      expect(engine.log.contains('leaveViewer'), isFalse);
+
+      // Dialog timeout (15 s) safely ends the call.
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(events, ['started', 'end']);
+      expect(engine.log.last, 'leaveViewer');
+      expect(transport.emits, ['call:joined', 'call:end']);
+      transport.acks.last(<String, dynamic>{});
       await tester.pumpWidget(const SizedBox());
     });
   });

@@ -20,6 +20,8 @@ class CallToken {
     this.allVideosWatched = false,
     this.remainingVideos,
     this.intervalSeconds,
+    this.isFreeTrial = false,
+    this.freeCallSeconds = 0,
   });
 
   final String channel;
@@ -52,6 +54,12 @@ class CallToken {
   /// Billing/tick interval returned by the server for `call:joined`.
   final int? intervalSeconds;
 
+  /// True when the server grants the new-user 30s free trial for this call.
+  final bool isFreeTrial;
+
+  /// Duration of the free trial window returned by the server (e.g. 30, or 0).
+  final int freeCallSeconds;
+
   /// True when this token should use Direct Video playback + background Agora.
   bool get usesDirectVideo =>
       isDirectVideo || (videoUrl != null && videoUrl!.isNotEmpty);
@@ -69,6 +77,11 @@ class CallToken {
           : null;
       final remainingVideos = json['remainingVideos'];
       final intervalSeconds = json['intervalSeconds'];
+      final rawFreeSeconds = json['freeCallSeconds'];
+      final freeCallSeconds = rawFreeSeconds is num
+          ? rawFreeSeconds.toInt()
+          : (int.tryParse('$rawFreeSeconds') ?? 0);
+      final isFreeTrial = json['isFreeTrial'] == true || freeCallSeconds > 0;
       if (channel is String &&
           channel.isNotEmpty &&
           token is String &&
@@ -88,6 +101,10 @@ class CallToken {
           intervalSeconds: intervalSeconds is num
               ? intervalSeconds.toInt()
               : int.tryParse('$intervalSeconds'),
+          isFreeTrial: isFreeTrial,
+          freeCallSeconds: freeCallSeconds > 0
+              ? freeCallSeconds
+              : (isFreeTrial ? 30 : 0),
         );
       }
     }

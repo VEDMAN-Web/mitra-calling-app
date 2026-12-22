@@ -7,19 +7,92 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/network_image_fallback.dart';
+import '../../video_call/view/continue_call_dialog.dart';
+import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/real_call_bloc.dart';
 
 /// A real video call: the partner's live video (Agora) full screen, your
 /// camera in a small window, and Mute / Flip / End. While calling or
 /// connecting it shows the partner's photo and the status. It closes by
 /// itself when the call ends (Home removes the route).
-class RealCallScreen extends StatelessWidget {
-  const RealCallScreen({super.key, required this.engine});
+class RealCallScreen extends StatefulWidget {
+  const RealCallScreen({
+    super.key,
+    required this.engine,
+    this.continuePromptTimeout = const Duration(seconds: 15),
+    this.openPurchaseDialog,
+  });
 
   final RealCallEngine engine;
+  final Duration continuePromptTimeout;
+  final Future<int?> Function(BuildContext context)? openPurchaseDialog;
 
   static String _time(int seconds) =>
       '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  State<RealCallScreen> createState() => _RealCallScreenState();
+}
+
+class _RealCallScreenState extends State<RealCallScreen> {
+  bool _continueDialogOpen = false;
+  ValueNotifier<bool>? _continueCancelSignal;
+
+  @override
+  void dispose() {
+    _continueCancelSignal?.dispose();
+    _continueCancelSignal = null;
+    super.dispose();
+  }
+
+  Future<void> _showContinuePrompt(RealCallState state) async {
+    if (_continueDialogOpen || !mounted) return;
+    final bloc = context.read<RealCallBloc>();
+    if (!state.isCallActive || state.status != RealCallStatus.active) return;
+    _continueDialogOpen = true;
+    _continueCancelSignal?.dispose();
+    final cancelSignal = ValueNotifier<bool>(false);
+    _continueCancelSignal = cancelSignal;
+
+    ContinueCallOutcome outcome = ContinueCallOutcome.ended;
+    try {
+      outcome = await showContinueCallDialog(
+        context,
+        partnerId: state.profile?.id ?? '',
+        timeout: widget.continuePromptTimeout,
+        cancelSignal: cancelSignal,
+        openPurchaseDialog: widget.openPurchaseDialog,
+        onContinueCheckingStarted: () {
+          if (!bloc.isClosed) bloc.add(const RealCallContinueCheckStarted());
+        },
+        onDiamondBalanceUpdated: (balance) {
+          if (!mounted) return;
+          try {
+            final diamonds = context.read<DiamondBloc>();
+            if (!diamonds.isClosed) {
+              diamonds.add(DiamondBalanceUpdated(balance));
+            }
+          } catch (_) {}
+        },
+      );
+    } finally {
+      _continueDialogOpen = false;
+      if (_continueCancelSignal == cancelSignal) {
+        _continueCancelSignal = null;
+      }
+      cancelSignal.dispose();
+    }
+
+    if (!mounted || bloc.isClosed) return;
+    if (!bloc.state.isCallActive || bloc.state.status != RealCallStatus.active) {
+      return;
+    }
+    if (outcome == ContinueCallOutcome.continued) {
+      bloc.add(const RealCallContinueConfirmed());
+    } else {
+      bloc.add(const RealCallContinueDeclined());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,9 +102,26 @@ class RealCallScreen extends StatelessWidget {
       child: Scaffold(
         key: const ValueKey('real-call-screen'),
         backgroundColor: AppColors.vipDark,
-        body: BlocBuilder<RealCallBloc, RealCallState>(
-          builder: (context, state) {
-            final profile = state.profile;
+        body: MultiBlocListener(
+          listeners: [
+            BlocListener<RealCallBloc, RealCallState>(
+              listenWhen: (a, b) =>
+                  b.continueCallNotice != a.continueCallNotice &&
+                  b.status == RealCallStatus.active,
+              listener: (_, state) => _showContinuePrompt(state),
+            ),
+            BlocListener<RealCallBloc, RealCallState>(
+              listenWhen: (a, b) => a.isCallActive && !b.isCallActive,
+              listener: (_, _) {
+                if (_continueDialogOpen) {
+                  _continueCancelSignal?.value = true;
+                }
+              },
+            ),
+          ],
+          child: BlocBuilder<RealCallBloc, RealCallState>(
+            builder: (context, state) {
+              final profile = state.profile;
             // For fake-partner calls publisherUid is the cloud publisher's
             // known UID. Use it as the initial remote uid so remoteView()
             // wires up as soon as the channel is active, without waiting for
@@ -47,7 +137,7 @@ class RealCallScreen extends StatelessWidget {
                 if (inChannel && remote != null)
                   KeyedSubtree(
                     key: ValueKey('remote-$remote'),
-                    child: engine.remoteView(remote),
+                    child: widget.engine.remoteView(remote),
                   )
                 else if (profile != null)
                   NetworkImageFallback(url: profile.selfieUrl),
@@ -98,12 +188,42 @@ class RealCallScreen extends StatelessWidget {
                                         AppStrings.incomingCall,
                                       RealCallStatus.connecting =>
                                         AppStrings.realCallConnecting,
-                                      _ => _time(state.seconds),
+                                      _ => RealCallScreen._time(state.seconds),
                                     },
                                     style: AppTypography.caption.copyWith(
                                       color: Colors.white,
                                     ),
                                   ),
+                                  if (state.isFreeCall) ...[
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      key: const ValueKey(
+                                        'real-call-free-trial-pill',
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.online.withValues(
+                                          alpha: 0.9,
+                                        ),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Text(
+                                        AppStrings.freeTrialBanner(
+                                          state.freeCallSeconds > 0
+                                              ? state.freeCallSeconds
+                                              : 30,
+                                        ),
+                                        style: AppTypography.caption.copyWith(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -154,7 +274,7 @@ class RealCallScreen extends StatelessWidget {
                           border: Border.all(color: Colors.white, width: 2),
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        child: engine.localView(),
+                        child: widget.engine.localView(),
                       ),
                     ),
                   ),
@@ -163,6 +283,7 @@ class RealCallScreen extends StatelessWidget {
           },
         ),
       ),
+    ),
     );
   }
 }

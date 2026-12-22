@@ -10,6 +10,8 @@ class GuestUserModel extends Equatable {
     this.isGuest = true,
     this.coinBalance = 0,
     this.diamondBalance = 0,
+    this.freeCallAvailable = false,
+    this.hasServerFreeCallFlag = false,
     this.favorites = const [],
     this.createdAt,
     this.version,
@@ -25,6 +27,13 @@ class GuestUserModel extends Equatable {
 
   /// The user's diamond balance from `GET /api/users/me`.
   final int diamondBalance;
+
+  /// Whether this newly registered user still has their one-time 30s free
+  /// first call available (`freeCallAvailable` from auth / `/users/me`).
+  final bool freeCallAvailable;
+
+  /// True when the server payload explicitly carried `freeCallAvailable`.
+  final bool hasServerFreeCallFlag;
   final List<String> favorites;
   final DateTime? createdAt;
 
@@ -50,12 +59,15 @@ class GuestUserModel extends Equatable {
   factory GuestUserModel.fromJson(Map<String, dynamic> json) {
     final rawFavorites = json['favorites'];
     final createdAt = json['createdAt'];
+    final rawFreeCall = json['freeCallAvailable'];
     return GuestUserModel(
       id: (json['_id'] ?? json['id'])?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       isGuest: json['isGuest'] is bool ? json['isGuest'] as bool : true,
       coinBalance: _toInt(json['coinBalance']) ?? 0,
       diamondBalance: _toInt(json['diamondBalance']) ?? 0,
+      freeCallAvailable: rawFreeCall == true,
+      hasServerFreeCallFlag: rawFreeCall is bool,
       favorites: rawFavorites is List
           ? [
               for (final f in rawFavorites)
@@ -76,6 +88,8 @@ class GuestUserModel extends Equatable {
     'isGuest': isGuest,
     'coinBalance': coinBalance,
     'diamondBalance': diamondBalance,
+    if (hasServerFreeCallFlag || freeCallAvailable)
+      'freeCallAvailable': freeCallAvailable,
     'favorites': favorites,
     'createdAt': createdAt?.toUtc().toIso8601String(),
     '__v': version,
@@ -92,6 +106,25 @@ class GuestUserModel extends Equatable {
   static int? _toInt(Object? v) =>
       v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
 
+  GuestUserModel copyWith({
+    int? diamondBalance,
+    bool? freeCallAvailable,
+  }) => GuestUserModel(
+    id: id,
+    name: name,
+    isGuest: isGuest,
+    coinBalance: coinBalance,
+    diamondBalance: diamondBalance ?? this.diamondBalance,
+    freeCallAvailable: freeCallAvailable ?? this.freeCallAvailable,
+    hasServerFreeCallFlag: hasServerFreeCallFlag || freeCallAvailable != null,
+    favorites: favorites,
+    createdAt: createdAt,
+    version: version,
+    age: age,
+    avatarUrl: avatarUrl,
+    imageUrl: imageUrl,
+  );
+
   @override
   List<Object?> get props => [
     id,
@@ -99,6 +132,7 @@ class GuestUserModel extends Equatable {
     isGuest,
     coinBalance,
     diamondBalance,
+    freeCallAvailable,
     favorites,
     createdAt,
     version,

@@ -34,8 +34,11 @@ class DiscoverVideoCallBloc
     required DiscoverRepository repository,
     required FreeCallRepository freeCall,
     bool Function()? isOtherCallActive,
+    String? Function()? userId,
   }) : _isOtherCallActive = isOtherCallActive,
        _repository = repository,
+       _freeCall = freeCall,
+       _userId = userId,
        super(const DiscoverVideoCallState()) {
     on<DiscoverVideoCallRequested>(_onRequested);
     on<DiscoverRecordedCallAccepted>(_onRecordedCallAccepted);
@@ -56,6 +59,8 @@ class DiscoverVideoCallBloc
   }
 
   final DiscoverRepository _repository;
+  final FreeCallRepository _freeCall;
+  final String? Function()? _userId;
 
   /// Whether an incoming call is ringing, on screen or waiting in its
   /// dialog: a tap meanwhile starts nothing.
@@ -83,8 +88,21 @@ class DiscoverVideoCallBloc
     if (state.isCallActive || (_isOtherCallActive?.call() ?? false)) return;
     final profile = event.profile;
 
+    // Newly registered user's first video call: bypass eligibility check and
+    // run as a 30-second free call; consumed once connected.
+    if (_freeCall.hasAvailableFreeCall) {
+      emit(
+        state._copy(
+          clearChecking: true,
+          realCall: profile,
+          isFreeCall: true,
+        ),
+      );
+      return;
+    }
+
     // Step 1: Check balance via POST /api/calls/check-eligibility { partnerId }.
-    emit(state._copy(checkingProfile: profile));
+    emit(state._copy(checkingProfile: profile, isFreeCall: false));
     try {
       final result = await _repository.checkCallEligibility(profile.id);
       if (emit.isDone || state.checkingProfile?.id != profile.id) return;
@@ -99,7 +117,24 @@ class DiscoverVideoCallBloc
         return;
       }
       // Step 2: Eligible -> hand off to RealCallBloc to emit `call:start`.
-      emit(state._copy(clearChecking: true, realCall: profile));
+      // If check-eligibility also reports freeCallAvailable == true (e.g. fresh
+      // install before local prefs synced), mark this call as a free trial.
+      if (result.freeCallAvailable) {
+        unawaited(
+          _freeCall.syncWithServer(
+            freeCallAvailable: true,
+            userId: _userId?.call(),
+            isGuest: false,
+          ),
+        );
+      }
+      emit(
+        state._copy(
+          clearChecking: true,
+          realCall: profile,
+          isFreeCall: result.freeCallAvailable,
+        ),
+      );
     } catch (e, stack) {
       ChatLog.failure('check-eligibility failed', e, stack);
       if (emit.isDone || state.checkingProfile?.id != profile.id) return;
@@ -127,11 +162,12 @@ class DiscoverVideoCallBloc
       state._copy(
         videoCall: event.profile,
         isAutomaticRecordedCall: true,
+        isFreeCall: event.isFreeCall,
       ),
     );
   }
 
-  /// The publisher's video is showing on the video call screen.
+  /// The partner's video is showing on the video call screen.
   void _onPlaybackStarted(
     DiscoverVideoCallPlaybackStarted event,
     Emitter<DiscoverVideoCallState> emit,
@@ -139,6 +175,9 @@ class DiscoverVideoCallBloc
     final partnerId = state.videoCall?.id;
     if (partnerId != null) {
       ChatLog.fakeCall('stream started', partnerId: partnerId);
+    }
+    if (state.isFreeCall) {
+      unawaited(_freeCall.markFreeCallUsed(userId: _userId?.call()));
     }
   }
 
@@ -152,9 +191,21 @@ class DiscoverVideoCallBloc
     if (profile == null) return;
     ChatLog.fakeCall('stream FAILED', partnerId: profile.id);
     if (event.insufficientDiamonds) {
+      if (state.isFreeCall) {
+        emit(
+          state._copy(
+            clearVideoCall: true,
+            isFreeCall: false,
+            connectionErrorNotice: ++_connectionErrorNoticeId,
+            clearConnectionErrorMessage: true,
+          ),
+        );
+        return;
+      }
       emit(
         state._copy(
           clearVideoCall: true,
+          isFreeCall: false,
           accessNotice: ++_accessNoticeId,
           hasEnoughDiamonds: false,
         ),
@@ -165,6 +216,7 @@ class DiscoverVideoCallBloc
       emit(
         state._copy(
           clearVideoCall: true,
+          isFreeCall: false,
           busyPrompt: profile,
           busyNotice: ++_busyNoticeId,
           archiveProfile: profile,
@@ -177,6 +229,7 @@ class DiscoverVideoCallBloc
     emit(
       state._copy(
         clearVideoCall: true,
+        isFreeCall: false,
         connectionErrorNotice: ++_connectionErrorNoticeId,
         connectionErrorMessage: (msg != null && msg.isNotEmpty) ? msg : null,
         clearConnectionErrorMessage: msg == null || msg.isEmpty,
@@ -200,12 +253,13 @@ class DiscoverVideoCallBloc
       emit(
         state._copy(
           clearVideoCall: true,
+          isFreeCall: false,
           archiveProfile: profile,
           archiveNotice: ++_archiveNoticeId,
         ),
       );
     } else {
-      emit(state._copy(clearVideoCall: true));
+      emit(state._copy(clearVideoCall: true, isFreeCall: false));
     }
   }
 
@@ -223,10 +277,16 @@ class DiscoverVideoCallBloc
     }
     final profile = state.realCall;
     if (profile == null || !event.wasActive) {
-      emit(state._copy(clearRealCall: true));
+      emit(state._copy(clearRealCall: true, isFreeCall: false));
       return;
     }
-    emit(state._copy(clearRealCall: true, checkingProfile: profile));
+    emit(
+      state._copy(
+        clearRealCall: true,
+        isFreeCall: false,
+        checkingProfile: profile,
+      ),
+    );
     await _promptContinue(profile, emit);
   }
 
@@ -301,6 +361,7 @@ class DiscoverVideoCallBloc
           clearRealCall: true,
           videoCall: profile,
           videoCallToken: token,
+          isFreeCall: state.isFreeCall || token.isFreeTrial,
         ),
       );
       emit(state._copy(cancelRealCallNotice: ++_cancelRealCallNoticeId));
@@ -313,14 +374,26 @@ class DiscoverVideoCallBloc
       }
       _suppressNextRealCallFinished = true;
       if (e is ApiException && e.statusCode == 402) {
-        emit(
-          state._copy(
-            clearChecking: true,
-            clearRealCall: true,
-            accessNotice: ++_accessNoticeId,
-            hasEnoughDiamonds: false,
-          ),
-        );
+        if (state.isFreeCall) {
+          emit(
+            state._copy(
+              clearChecking: true,
+              clearRealCall: true,
+              isFreeCall: false,
+              connectionErrorNotice: ++_connectionErrorNoticeId,
+              clearConnectionErrorMessage: true,
+            ),
+          );
+        } else {
+          emit(
+            state._copy(
+              clearChecking: true,
+              clearRealCall: true,
+              accessNotice: ++_accessNoticeId,
+              hasEnoughDiamonds: false,
+            ),
+          );
+        }
       } else {
         final lower = e is ApiException ? e.message.toLowerCase() : '';
         final isNoVideos =
@@ -336,6 +409,7 @@ class DiscoverVideoCallBloc
             state._copy(
               clearChecking: true,
               clearRealCall: true,
+              isFreeCall: false,
               busyPrompt: profile,
               busyNotice: ++_busyNoticeId,
               archiveProfile: profile,
@@ -348,6 +422,7 @@ class DiscoverVideoCallBloc
             state._copy(
               clearChecking: true,
               clearRealCall: true,
+              isFreeCall: false,
               connectionErrorNotice: ++_connectionErrorNoticeId,
               connectionErrorMessage: msg.isNotEmpty ? msg : null,
               clearConnectionErrorMessage: msg.isEmpty,
@@ -361,6 +436,7 @@ class DiscoverVideoCallBloc
             state._copy(
               clearChecking: true,
               clearRealCall: true,
+              isFreeCall: false,
               connectionErrorNotice: ++_connectionErrorNoticeId,
               connectionErrorMessage: (msg != null && msg.isNotEmpty)
                   ? msg

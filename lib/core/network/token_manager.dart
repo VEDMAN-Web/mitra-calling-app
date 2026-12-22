@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/repositories/free_call_repository.dart';
+
 /// Stores, reads and clears the saved login (token, user id, guest flag).
 /// SharedPreferences lives on disk, so the login survives the app being
 /// killed or swiped away.
@@ -40,14 +42,25 @@ class TokenManager {
   }
 
   /// Saves everything needed to stay logged in.
+  /// When [isNewUser] is `true`, marks the account eligible for its single
+  /// first free 30-second video call; when `false`, clears eligibility.
   Future<void> saveSession({
     required String token,
     required String userId,
     required bool isGuest,
+    bool? isNewUser,
   }) async {
     await saveToken(token);
     await _prefs.setString(_userIdKey, userId);
     await _prefs.setBool(_isGuestKey, isGuest);
+    if (isNewUser != null) {
+      final freeCall = FreeCallRepository(prefs: _prefs);
+      if (isNewUser) {
+        await freeCall.markNewlyRegistered(userId: userId, isGuest: isGuest);
+      } else {
+        await freeCall.clearEligibility();
+      }
+    }
   }
 
   /// Removes the token and the other saved login data (logout / expired).

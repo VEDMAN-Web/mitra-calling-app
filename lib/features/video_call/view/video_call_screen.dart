@@ -23,8 +23,11 @@ import '../../../core/widgets/network_image_fallback.dart';
 import '../../../data/models/call_token.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
+import '../../wallet/bloc/diamond_bloc.dart';
+import 'continue_call_dialog.dart';
 
 /// Plays a partner's direct `videoUrl` full-screen on [VideoCallScreen],
 /// replacing the legacy Agora Cloud Player stream. Behind an interface so
@@ -39,6 +42,8 @@ abstract class DirectVideoPlayer {
   void removeListener(VoidCallback listener);
   bool get hasError;
   String? get errorDescription;
+  double get volume;
+  bool get isPlaying;
   Widget buildView();
   Future<void> dispose();
 }
@@ -81,6 +86,12 @@ class _NetworkDirectVideoPlayer implements DirectVideoPlayer {
 
   @override
   String? get errorDescription => _controller.value.errorDescription;
+
+  @override
+  double get volume => _controller.value.volume;
+
+  @override
+  bool get isPlaying => _controller.value.isPlaying;
 
   @override
   Widget buildView() {
@@ -133,7 +144,10 @@ class VideoCallScreen extends StatefulWidget {
     this.agoraEngine,
     this.directVideoPlayerFactory,
     this.publisherTimeout = const Duration(seconds: 20),
-    this.maxCallDuration,
+    this.maxCallDuration = const Duration(seconds: 59),
+    this.continuePromptTimeout = const Duration(seconds: 15),
+    this.isFreeCall = false,
+    this.openPurchaseDialog,
   });
 
   final ProfileModel profile;
@@ -188,9 +202,18 @@ class VideoCallScreen extends StatefulWidget {
   /// How long to wait for the legacy publisher before giving up.
   final Duration publisherTimeout;
 
-  /// Optional strict active call duration limit (59 s for automatic incoming
-  /// recorded-video calls; null for normal manual Discover calls).
+  /// Active call duration limit (30 s for first free call; 59 s before
+  /// displaying the Continue Call dialog for normal video calls).
   final Duration? maxCallDuration;
+
+  /// Timeout waiting for a decision on the 59 s Continue Call dialog.
+  final Duration continuePromptTimeout;
+
+  /// True when this call is the newly registered user's first free 30s call.
+  final bool isFreeCall;
+
+  /// Optional override for the Purchase Diamonds dialog (used in widget tests).
+  final Future<int?> Function(BuildContext context)? openPurchaseDialog;
 
   @override
   State<VideoCallScreen> createState() => _VideoCallViewState();
@@ -249,6 +272,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
   bool _speakerOn = true;
 
   bool _closed = false;
+  bool _continueDialogOpen = false;
+  ValueNotifier<bool>? _continueCancelSignal;
+  late bool _isFreeCall = widget.isFreeCall;
+  late int _freeCallSeconds = widget.isFreeCall
+      ? (widget.maxCallDuration?.inSeconds ?? 30)
+      : 0;
 
   /// End is ignored for [_endGuard] after the screen opens.
   static const Duration _endGuard = Duration(milliseconds: 800);
@@ -269,12 +298,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _publisherTimer = Timer(widget.publisherTimeout, () {
       _onStreamError('no publisher joined');
     });
-    if (widget.maxCallDuration != null) {
-      _maxDurationTimer = Timer(
-        widget.maxCallDuration!,
-        _onMaxDurationReached,
-      );
-    }
+    _startMaxDurationTimer();
     _connectToAgora();
     _setUpCamera();
   }
@@ -309,6 +333,11 @@ class _VideoCallViewState extends State<VideoCallScreen>
       );
       if (token.allVideosWatched) {
         widget.onAllVideosWatched?.call();
+      }
+      if (token.isFreeTrial && !_isFreeCall) {
+        _activateFreeTrial(
+          token.freeCallSeconds > 0 ? token.freeCallSeconds : 30,
+        );
       }
       if (_videoDone) return;
 
@@ -436,7 +465,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
       if (_playbackStarted) return;
       _playbackStarted = true;
       ChatLog.fakeCall(
-        'direct video started',
+        'direct video started vol=${player.volume} isPlaying=${player.isPlaying}',
         partnerId: widget.profile.id,
       );
       _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
@@ -500,6 +529,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
           'call:ended reason=$reason durationSeconds=$seconds',
           partnerId: widget.profile.id,
         );
+        if (_isFreeCall && reason == 'out_of_diamonds') {
+          _markFreeCallUsedSafely();
+        }
         _ended = true;
         _endedByServer = true;
         _videoDone = true;
@@ -507,6 +539,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
         _maxDurationTimer = null;
         _publisherTimer?.cancel();
         _ticker?.cancel();
+        if (_continueDialogOpen) {
+          _continueCancelSignal?.value = true;
+        }
         unawaited(_disposeDirectVideoPlayer());
         if (_partnerView != null && mounted) {
           setState(() => _partnerView = null);
@@ -517,7 +552,15 @@ class _VideoCallViewState extends State<VideoCallScreen>
         } else {
           widget.onEnd();
         }
+      case 'call:free_trial_started':
+        final rawFree = event.data['freeCallSeconds'];
+        final freeSeconds = rawFree is num
+            ? rawFree.toInt()
+            : (int.tryParse('$rawFree') ?? 30);
+        _markFreeCallUsedSafely();
+        _activateFreeTrial(freeSeconds > 0 ? freeSeconds : 30);
       case 'call:diamonds_deducted':
+        if (_isFreeCall) break;
         final balance = event.data['diamondBalance'];
         if (balance is num) {
           widget.onDiamondBalanceUpdated?.call(balance.toInt());
@@ -554,10 +597,19 @@ class _VideoCallViewState extends State<VideoCallScreen>
     switch (event) {
       case RealCallJoined():
         _joinedChannel = true;
-        // Never unmute remote Agora audio in direct-video mode; otherwise keep
-        // speaker preference synced while connecting.
-        if (_isDirectVideo || !_speakerOn) {
-          _agoraEngine.setRemoteAudioMuted(true);
+        if (_isDirectVideo) {
+          // Ensure direct-video playback volume stays active after Agora joins
+          // and keep Agora remote audio muted (no remote speaker).
+          unawaited(_directVideoPlayer?.setVolume(_speakerOn ? 1.0 : 0.0));
+          unawaited(_agoraEngine.setRemoteAudioMuted(true));
+          ChatLog.fakeCall(
+            'Agora joined in direct-video mode (video_player vol=${_directVideoPlayer?.volume}, speakerOn=$_speakerOn)',
+            partnerId: widget.profile.id,
+            channel: _callId,
+          );
+        } else {
+          // Keep speaker preference synced once viewer channel join completes.
+          unawaited(_agoraEngine.setRemoteAudioMuted(!_speakerOn));
         }
         // The server starts billing on this.
         final callId = _callId;
@@ -604,6 +656,8 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _videoDone = true;
     _maxDurationTimer?.cancel();
     _maxDurationTimer = null;
+    _continueCancelSignal?.dispose();
+    _continueCancelSignal = null;
     _publisherTimer?.cancel();
     _ticker?.cancel();
     unawaited(_disposeDirectVideoPlayer());
@@ -629,12 +683,112 @@ class _VideoCallViewState extends State<VideoCallScreen>
   /// Strict active call limit reached (59 s for automatic incoming recorded
   /// calls): stops remote video, disconnects Agora, notifies server once, and
   /// closes the call.
+  void _markFreeCallUsedSafely() {
+    if (!mounted) return;
+    try {
+      final repo = context.read<FreeCallRepository>();
+      String? userId;
+      try {
+        userId = context.read<TokenManager>().userId;
+      } catch (_) {}
+      unawaited(repo.markFreeCallUsed(userId: userId));
+    } catch (_) {}
+  }
+
+  void _activateFreeTrial(int freeSeconds) {
+    final wasFree = _isFreeCall;
+    _isFreeCall = true;
+    _freeCallSeconds = freeSeconds;
+    if (!wasFree && widget.maxCallDuration != null && !_closed && !_ended) {
+      final remaining = freeSeconds - _elapsed;
+      _maxDurationTimer?.cancel();
+      if (remaining <= 0) {
+        _endCallOnce(sendCallEnd: true, leaveNow: true);
+        return;
+      }
+      _maxDurationTimer = Timer(
+        Duration(seconds: remaining),
+        _onMaxDurationReached,
+      );
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _startMaxDurationTimer() {
+    _maxDurationTimer?.cancel();
+    _maxDurationTimer = null;
+    final maxDuration = _isFreeCall && _freeCallSeconds > 0
+        ? Duration(seconds: _freeCallSeconds)
+        : widget.maxCallDuration;
+    if (maxDuration != null && !_closed && !_ended) {
+      _maxDurationTimer = Timer(maxDuration, _onMaxDurationReached);
+    }
+  }
+
   void _onMaxDurationReached() {
     if (_closed || _ended) return;
+    if (_isFreeCall) {
+      ChatLog.fakeCall(
+        'max free call duration ($_freeCallSeconds s) reached',
+        partnerId: widget.profile.id,
+      );
+      _endCallOnce(sendCallEnd: true, leaveNow: true);
+      return;
+    }
+    if (_continueDialogOpen) return;
     ChatLog.fakeCall(
-      'max call duration (${widget.maxCallDuration?.inSeconds}s) reached',
+      'max call duration (${widget.maxCallDuration?.inSeconds}s) reached — '
+      'showing continue call dialog',
       partnerId: widget.profile.id,
     );
+    unawaited(_promptContinueCall());
+  }
+
+  Future<void> _promptContinueCall() async {
+    if (_closed || _ended || _endedByServer || _continueDialogOpen || !mounted) {
+      return;
+    }
+    _continueDialogOpen = true;
+    _continueCancelSignal?.dispose();
+    final cancelSignal = ValueNotifier<bool>(false);
+    _continueCancelSignal = cancelSignal;
+
+    ContinueCallOutcome outcome = ContinueCallOutcome.ended;
+    try {
+      outcome = await showContinueCallDialog(
+        context,
+        partnerId: widget.profile.id,
+        timeout: widget.continuePromptTimeout,
+        cancelSignal: cancelSignal,
+        openPurchaseDialog: widget.openPurchaseDialog,
+        onDiamondBalanceUpdated: (balance) {
+          widget.onDiamondBalanceUpdated?.call(balance);
+          if (!mounted) return;
+          try {
+            final diamonds = context.read<DiamondBloc>();
+            if (!diamonds.isClosed) {
+              diamonds.add(DiamondBalanceUpdated(balance));
+            }
+          } catch (_) {}
+        },
+      );
+    } finally {
+      _continueDialogOpen = false;
+      if (_continueCancelSignal == cancelSignal) {
+        _continueCancelSignal = null;
+      }
+      cancelSignal.dispose();
+    }
+
+    if (_closed || _ended || _endedByServer || !mounted) return;
+    if (outcome == ContinueCallOutcome.continued) {
+      ChatLog.fakeCall(
+        'user chose Continue Call — restarting timer',
+        partnerId: widget.profile.id,
+      );
+      _startMaxDurationTimer();
+      return;
+    }
     _endCallOnce(sendCallEnd: true, leaveNow: true);
   }
 
@@ -644,6 +798,8 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _videoDone = true;
     _maxDurationTimer?.cancel();
     _maxDurationTimer = null;
+    _continueCancelSignal?.dispose();
+    _continueCancelSignal = null;
     _publisherTimer?.cancel();
     _ticker?.cancel();
     _endGuardTimer?.cancel();
@@ -762,10 +918,15 @@ class _VideoCallViewState extends State<VideoCallScreen>
   /// Speaker on: the partner is heard. Speaker off: the stream is silent.
   void _toggleSpeaker() {
     setState(() => _speakerOn = !_speakerOn);
+    ChatLog.fakeCall(
+      'speaker toggled speakerOn=$_speakerOn isDirectVideo=$_isDirectVideo',
+      partnerId: widget.profile.id,
+      channel: _callId,
+    );
     if (_isDirectVideo) {
       unawaited(_directVideoPlayer?.setVolume(_speakerOn ? 1.0 : 0.0));
     } else {
-      _agoraEngine.setRemoteAudioMuted(!_speakerOn);
+      unawaited(_agoraEngine.setRemoteAudioMuted(!_speakerOn));
     }
   }
 
@@ -826,6 +987,8 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _endGuardTimer?.cancel();
     _maxDurationTimer?.cancel();
     _maxDurationTimer = null;
+    _continueCancelSignal?.dispose();
+    _continueCancelSignal = null;
     _publisherTimer?.cancel();
     _agoraEvents?.cancel();
     _callSocketEvents?.cancel();
@@ -893,7 +1056,13 @@ class _VideoCallViewState extends State<VideoCallScreen>
               SafeArea(
                 child: Column(
                   children: [
-                    _CallHeader(profile: profile, time: _format(_elapsed)),
+                    _CallHeader(
+                      profile: profile,
+                      time: _format(_elapsed),
+                      freeTrialSeconds: _isFreeCall
+                          ? (_freeCallSeconds > 0 ? _freeCallSeconds : 30)
+                          : 0,
+                    ),
                     const Spacer(),
                     _CallControls(
                       muted: _muted,
@@ -974,10 +1143,15 @@ class _PartnerVideo extends StatelessWidget {
 
 /// Partner avatar, name, "Crush Calls video call" and the running time.
 class _CallHeader extends StatelessWidget {
-  const _CallHeader({required this.profile, required this.time});
+  const _CallHeader({
+    required this.profile,
+    required this.time,
+    this.freeTrialSeconds = 0,
+  });
 
   final ProfileModel profile;
   final String time;
+  final int freeTrialSeconds;
 
   @override
   Widget build(BuildContext context) {
@@ -1048,6 +1222,28 @@ class _CallHeader extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (freeTrialSeconds > 0) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    key: const ValueKey('video-call-free-trial-pill'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.online.withValues(alpha: 0.9),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      AppStrings.freeTrialBanner(freeTrialSeconds),
+                      style: AppTypography.caption.copyWith(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

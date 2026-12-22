@@ -22,6 +22,13 @@ class RealCallState extends Equatable {
     this.lastDialogProfile,
     this.lastCallWasActive = false,
     this.diamondBalance,
+    this.isFreeCall = false,
+    this.freeCallSeconds = 0,
+    this.freeTrialStartedNotice = 0,
+    this.lastEndReason,
+    this.lastEndWasFreeTrial = false,
+    this.continueCallNotice = 0,
+    this.suppressPostCallContinue = false,
   });
 
   final RealCallStatus status;
@@ -67,6 +74,29 @@ class RealCallState extends Equatable {
   /// until the first minute is billed). Reset to null once the call ends.
   final int? diamondBalance;
 
+  /// True when this call is the newly registered user's first free 30s call.
+  final bool isFreeCall;
+
+  /// Remaining/configured free trial duration in seconds (30 or 0).
+  final int freeCallSeconds;
+
+  /// Bumped when `call:free_trial_started` arrives on Socket.IO.
+  final int freeTrialStartedNotice;
+
+  /// Optional `reason` from the latest server `call:ended` event.
+  final String? lastEndReason;
+
+  /// True when the just-finished call was a 30s free trial call.
+  final bool lastEndWasFreeTrial;
+
+  /// Incremented each time a normal call reaches [RealCallBloc.realCallDuration]
+  /// (59 s) and should ask the user whether to continue or end.
+  final int continueCallNotice;
+
+  /// Set when a call ends directly from the in-call 59 s Continue Call
+  /// prompt so Home does not show a duplicate post-call prompt immediately.
+  final bool suppressPostCallContinue;
+
   bool get isCallActive => status != RealCallStatus.idle;
 
   RealCallState copyWith({
@@ -79,6 +109,11 @@ class RealCallState extends Equatable {
     bool? isMuted,
     int? noAnswerNotice,
     int? diamondBalance,
+    bool? isFreeCall,
+    int? freeCallSeconds,
+    int? freeTrialStartedNotice,
+    int? continueCallNotice,
+    bool? suppressPostCallContinue,
   }) => RealCallState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
@@ -94,6 +129,15 @@ class RealCallState extends Equatable {
     lastDialogProfile: lastDialogProfile,
     lastCallWasActive: lastCallWasActive,
     diamondBalance: diamondBalance ?? this.diamondBalance,
+    isFreeCall: isFreeCall ?? this.isFreeCall,
+    freeCallSeconds: freeCallSeconds ?? this.freeCallSeconds,
+    freeTrialStartedNotice:
+        freeTrialStartedNotice ?? this.freeTrialStartedNotice,
+    lastEndReason: lastEndReason,
+    lastEndWasFreeTrial: lastEndWasFreeTrial,
+    continueCallNotice: continueCallNotice ?? this.continueCallNotice,
+    suppressPostCallContinue:
+        suppressPostCallContinue ?? this.suppressPostCallContinue,
   );
 
   @override
@@ -112,5 +156,12 @@ class RealCallState extends Equatable {
     lastDialogProfile,
     lastCallWasActive,
     diamondBalance,
+    isFreeCall,
+    freeCallSeconds,
+    freeTrialStartedNotice,
+    lastEndReason,
+    lastEndWasFreeTrial,
+    continueCallNotice,
+    suppressPostCallContinue,
   ];
 }

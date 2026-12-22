@@ -144,6 +144,26 @@ class AppStrings {
     'एक विज्ञापन देखें और 1 अतिरिक्त मिनट की कॉल पाएं।',
   );
 
+  // In-call 59-second "Continue Call" dialog (shown on normal calls).
+  static String get continueCallTitle =>
+      _t('Call Time Limit Reached', 'कॉल समय सीमा पूरी हुई');
+  static String get continueCallSubtitle => _t(
+    'Your 59-second call limit has been reached. Would you like to continue the call?',
+    'आपकी 59 सेकंड की कॉल सीमा पूरी हो गई है। क्या आप कॉल जारी रखना चाहते हैं?',
+  );
+  static String get continueCallAction => _t('Continue Call', 'कॉल जारी रखें');
+  static String get continueCallChecking =>
+      _t('Checking balance...', 'बैलेंस जांच रहे हैं...');
+  static String get endCallAction => _t('End Call', 'कॉल समाप्त करें');
+  static String get continueCallInsufficient => _t(
+    'Insufficient diamonds. Please buy diamonds to continue.',
+    'पर्याप्त डायमंड नहीं हैं। जारी रखने के लिए डायमंड खरीदें।',
+  );
+  static String continueCallTimeoutHint(int seconds) => _t(
+    'Ending automatically in ${seconds}s',
+    '$seconds सेकंड में कॉल अपने आप समाप्त होगी',
+  );
+
   // "Partner is Busy" dialog (the partner has no video to play).
   static String get hostBusyTitle => _t('Partner is Busy', 'पार्टनर व्यस्त है');
   static String get hostBusySubtitle => _t(
@@ -230,6 +250,12 @@ class AppStrings {
   static String get realCallOutOfDiamonds => _t(
     'Your diamonds ran out. The call ended.',
     'आपके डायमंड खत्म हो गए। कॉल समाप्त हो गई।',
+  );
+  static String freeTrialBanner([int seconds = 30]) =>
+      _t('${seconds}s Free Call', '$seconds सेकंड मुफ़्त कॉल');
+  static String freeTrialEndedPrompt([int seconds = 30]) => _t(
+    'Free ${seconds}s trial ended — Recharge diamonds to continue calling.',
+    '$seconds सेकंड का मुफ़्त ट्रायल समाप्त हुआ — कॉल जारी रखने के लिए डायमंड रिचार्ज करें।',
   );
   static String get realCallConnectionLost =>
       _t('Call ended: connection lost', 'कॉल समाप्त हुई: कनेक्शन टूट गया');

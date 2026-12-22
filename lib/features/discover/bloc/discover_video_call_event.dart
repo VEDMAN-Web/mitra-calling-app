@@ -34,12 +34,13 @@ class DiscoverVideoCallDialogDismissed extends DiscoverVideoCallEvent {
 /// executes the existing Recorded Video Call screen (`VideoCallScreen`)
 /// directly without the Discover Call Button socket handshake.
 class DiscoverRecordedCallAccepted extends DiscoverVideoCallEvent {
-  const DiscoverRecordedCallAccepted(this.profile);
+  const DiscoverRecordedCallAccepted(this.profile, {this.isFreeCall = false});
 
   final ProfileModel profile;
+  final bool isFreeCall;
 
   @override
-  List<Object?> get props => [profile];
+  List<Object?> get props => [profile, isFreeCall];
 }
 
 /// The video call screen closes: End was pressed or the video finished.

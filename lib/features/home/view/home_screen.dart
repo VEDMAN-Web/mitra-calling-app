@@ -84,6 +84,7 @@ class HomeScreen extends StatelessWidget {
           create: (ctx) => DiscoverVideoCallBloc(
             repository: ctx.read<DiscoverRepository>(),
             freeCall: ctx.read<FreeCallRepository>(),
+            userId: () => ctx.read<TokenManager>().userId,
           ),
         ),
         // Real (Agora) video calls with partners who are real and free.
@@ -94,6 +95,7 @@ class HomeScreen extends StatelessWidget {
               repository: ctx.read<RealCallRepository>(),
               engine: ctx.read<RealCallEngine>(),
               permissions: PermissionService(),
+              freeCall: ctx.read<FreeCallRepository>(),
               // A video call is on or being fetched: decline incoming calls.
               isOtherCallActive: () =>
                   discoverCalls.state.videoCall != null ||
@@ -326,13 +328,29 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     _checkingIncomingRecordedCall = true;
     final discoverCalls = context.read<DiscoverVideoCallBloc>();
     final diamonds = context.read<DiamondBloc>();
+    final freeCall = context.read<FreeCallRepository>();
+    final profileBloc = context.read<ProfileBloc>();
+    final profileUser = profileBloc.state.user;
+    final hasFreeCall =
+        !freeCall.isFreeCallUsed &&
+        (freeCall.hasAvailableFreeCall ||
+            (profileUser != null &&
+                !profileUser.isGuest &&
+                profileUser.freeCallAvailable));
     try {
+      if (hasFreeCall) {
+        if (!mounted || !_noCallGoingOn) return;
+        discoverCalls.add(
+          DiscoverRecordedCallAccepted(partner, isFreeCall: true),
+        );
+        return;
+      }
       int? knownBalance;
       while (true) {
         if (!mounted || !_noCallGoingOn) return;
-        bool eligible;
+        ({bool eligible, bool isFreeCall}) checkResult;
         try {
-          eligible = await _hasEnoughDiamondsForIncomingCall(
+          checkResult = await _checkIncomingCallEligibility(
             partner,
             knownBalance: knownBalance,
           );
@@ -341,9 +359,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           return;
         }
         if (!mounted || !_noCallGoingOn) return;
-        if (eligible) {
+        if (checkResult.eligible) {
           if (!discoverCalls.isClosed) {
-            discoverCalls.add(DiscoverRecordedCallAccepted(partner));
+            discoverCalls.add(
+              DiscoverRecordedCallAccepted(
+                partner,
+                isFreeCall: checkResult.isFreeCall,
+              ),
+            );
           }
           return;
         }
@@ -387,20 +410,26 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   }
 
   /// Checks both local diamond balance and server call eligibility before
-  /// accepting an incoming call.
-  Future<bool> _hasEnoughDiamondsForIncomingCall(
+  /// accepting an incoming call, allowing 0-diamond first free calls when the
+  /// backend reports `freeCallAvailable == true`.
+  Future<({bool eligible, bool isFreeCall})> _checkIncomingCallEligibility(
     ProfileModel partner, {
     int? knownBalance,
   }) async {
     final balance = knownBalance ?? await _currentDiamondBalance();
-    if (!mounted) return false;
-    if (balance <= 0) return false;
-    final required = partner.callDiamonds;
-    if (required != null && balance < required) return false;
+    if (!mounted) return (eligible: false, isFreeCall: false);
     final result = await context
         .read<DiscoverRepository>()
         .checkCallEligibility(partner.id);
-    return result.hasEnoughDiamonds;
+    if (result.freeCallAvailable) {
+      return (eligible: result.hasEnoughDiamonds, isFreeCall: true);
+    }
+    if (balance <= 0) return (eligible: false, isFreeCall: false);
+    final required = partner.callDiamonds;
+    if (required != null && balance < required) {
+      return (eligible: false, isFreeCall: false);
+    }
+    return (eligible: result.hasEnoughDiamonds, isFreeCall: false);
   }
 
   /// A fallback video call whose stream never started (or 403/404/409 error).
@@ -487,7 +516,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         _realCallRoute = null;
       }
       context.read<DiscoverVideoCallBloc>().add(
-        DiscoverRealCallFinished(wasActive: state.lastCallWasActive),
+        DiscoverRealCallFinished(
+          wasActive: state.lastCallWasActive && !state.suppressPostCallContinue,
+        ),
       );
       _syncRecordedCalls();
       return;
@@ -578,6 +609,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     MessageNotificationBanner.hide();
     final bloc = context.read<DiscoverVideoCallBloc>();
     final diamonds = context.read<DiamondBloc>();
+    final profileBloc = context.read<ProfileBloc>();
+    final freeCall = context.read<FreeCallRepository>();
+    final wasFreeCall = state.isFreeCall;
     void send(DiscoverVideoCallEvent event) {
       if (!bloc.isClosed) bloc.add(event);
     }
@@ -593,9 +627,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         initiatedBy: state.isAutomaticRecordedCall
             ? CallerRole.partner
             : CallerRole.user,
-        maxCallDuration: state.isAutomaticRecordedCall
-            ? const Duration(seconds: 59)
-            : null,
+        isFreeCall: state.isFreeCall,
+        maxCallDuration: state.isFreeCall
+            ? const Duration(seconds: 30)
+            : const Duration(seconds: 59),
         onAllVideosWatched: () => allVideosWatched = true,
         onNoUnwatchedVideos: () => send(
           const DiscoverVideoCallPlaybackFailed(noUnwatchedVideos: true),
@@ -616,12 +651,29 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           if (!diamonds.isClosed) {
             diamonds.add(const DiamondBalanceRequested());
           }
+          if (reason == 'out_of_diamonds') {
+            if (wasFreeCall) {
+              unawaited(
+                freeCall.markFreeCallUsed(
+                  userId: this.context.read<TokenManager>().userId,
+                ),
+              );
+            }
+            _consumeLocalFreeTrial(profileBloc);
+          }
           if (mounted) {
-            _showCallEndedSnackBar(
-              this.context,
-              _endedMessage(reason, seconds),
-              profile,
-            );
+            final msg = (wasFreeCall && reason == 'out_of_diamonds')
+                ? AppStrings.freeTrialEndedPrompt()
+                : _endedMessage(reason, seconds);
+            _showCallEndedSnackBar(this.context, msg, profile);
+            if (reason == 'out_of_diamonds' &&
+                wasFreeCall &&
+                !_ranOutDialogOpen) {
+              _ranOutDialogOpen = true;
+              showDiamondPurchaseDialog(this.context).whenComplete(() {
+                _ranOutDialogOpen = false;
+              });
+            }
           }
         },
         onDiamondBalanceUpdated: (balance) {
@@ -793,6 +845,16 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     );
   }
 
+  void _consumeLocalFreeTrial(ProfileBloc profileBloc) {
+    if (profileBloc.isClosed) return;
+    final current = profileBloc.state.user;
+    if (current != null && current.freeCallAvailable) {
+      profileBloc.add(ProfileUserUpdated(current.copyWith(freeCallAvailable: false)));
+    }
+    profileBloc.add(const ProfileLoaded(silent: true));
+  }
+
+  /// Real-time / automatic incoming calls setup continues below...
   Future<void> _openNotificationChat(ProfileModel partner) async {
     if (!mounted || _openingNotificationChat || partner.id.isEmpty) return;
     _openingNotificationChat = true;
@@ -916,7 +978,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) => a.realCall != b.realCall && b.realCall != null,
           listener: (context, state) => context.read<RealCallBloc>().add(
-            RealCallRequested(state.realCall!),
+            RealCallRequested(state.realCall!, isFreeCall: state.isFreeCall),
           ),
         ),
         // Real call: its screen on / off.
@@ -964,6 +1026,37 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             DiamondBalanceUpdated(state.diamondBalance!),
           ),
         ),
+        // Sync server `user.freeCallAvailable` when GET /api/users/me loads,
+        // without clearing existing local new-user eligibility on guest/legacy
+        // responses or re-granting after device consumption.
+        BlocListener<ProfileBloc, ProfileState>(
+          listenWhen: (a, b) =>
+              b.status == ProfileStatus.success && b.user != null,
+          listener: (context, state) {
+            final user = state.user!;
+            final freeCall = context.read<FreeCallRepository>();
+            if (user.freeCallAvailable &&
+                !user.isGuest &&
+                !freeCall.isFreeCallUsed) {
+              unawaited(
+                freeCall.syncWithServer(
+                  freeCallAvailable: true,
+                  userId: user.id,
+                  isGuest: user.isGuest,
+                ),
+              );
+            }
+          },
+        ),
+        // `call:free_trial_started` consumed the free trial on backend: update
+        // local user state and refresh GET /api/users/me silently.
+        BlocListener<RealCallBloc, RealCallState>(
+          listenWhen: (a, b) =>
+              b.freeTrialStartedNotice != 0 &&
+              b.freeTrialStartedNotice != a.freeTrialStartedNotice,
+          listener: (context, _) =>
+              _consumeLocalFreeTrial(context.read<ProfileBloc>()),
+        ),
         // Real call over (declined, no answer, ended, failed): say how, and
         // refresh the diamond balance (the server billed the call).
         BlocListener<RealCallBloc, RealCallState>(
@@ -973,6 +1066,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             return changed;
           },
           listener: (context, state) {
+            if (state.lastEndReason == 'out_of_diamonds' &&
+                state.lastEndWasFreeTrial) {
+              _consumeLocalFreeTrial(context.read<ProfileBloc>());
+            }
             _showCallEndedSnackBar(
               context,
               state.endMessage ?? '',

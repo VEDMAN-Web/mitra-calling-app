@@ -161,12 +161,20 @@ class _FakeDirectVideoPlayer implements DirectVideoPlayer {
   final List<VoidCallback> _listeners = [];
   bool _hasError = false;
   String? _errorDescription;
+  double _volume = 1.0;
+  bool _isPlaying = false;
 
   @override
   bool get hasError => _hasError;
 
   @override
   String? get errorDescription => _errorDescription;
+
+  @override
+  double get volume => _volume;
+
+  @override
+  bool get isPlaying => _isPlaying;
 
   void triggerRuntimeError([String msg = 'network lost']) {
     _hasError = true;
@@ -183,16 +191,25 @@ class _FakeDirectVideoPlayer implements DirectVideoPlayer {
   }
 
   @override
-  Future<void> play() async => log.add('play');
+  Future<void> play() async {
+    _isPlaying = true;
+    log.add('play');
+  }
 
   @override
-  Future<void> pause() async => log.add('pause');
+  Future<void> pause() async {
+    _isPlaying = false;
+    log.add('pause');
+  }
 
   @override
   Future<void> setLooping(bool looping) async => log.add('loop=$looping');
 
   @override
-  Future<void> setVolume(double volume) async => log.add('vol=$volume');
+  Future<void> setVolume(double volume) async {
+    _volume = volume;
+    log.add('vol=$volume');
+  }
 
   @override
   void addListener(VoidCallback listener) => _listeners.add(listener);
@@ -382,9 +399,10 @@ void main() {
         await tester.pump(const Duration(seconds: 25));
         expect(events, ['started']);
 
-        // Agora join fires -> emits call:joined.
+        // Agora join fires -> emits call:joined and preserves video_player vol=1.0.
         engine.push(const RealCallJoined());
         await tester.pump();
+        expect(player.volume, 1.0);
         expect(transport.emits.length, 1);
         expect(transport.emits.single.$1, 'call:joined');
         expect(transport.emits.single.$2, {'callId': 'call_direct_1'});
@@ -586,6 +604,52 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(real.state.status, RealCallStatus.idle);
       expect(engine.log, ['joinDirectVideo c2 tok2 99']);
+    });
+
+    test('RealCallJoined re-applies muted=true if user muted while connecting', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final tokens = TokenManager(prefs);
+      await tokens.saveSession(token: 'jwt', userId: 'a1b2c3d4', isGuest: true);
+      final transport = _FakeTransport();
+      final socket = ChatSocketService(
+        tokenManager: tokens,
+        transportFactory: (_, _) => transport,
+      );
+      addTearDown(socket.dispose);
+      socket.connect();
+      transport.server('connect');
+      final engine = _FakeDirectEngine();
+      final real = RealCallBloc(
+        repository: RealCallRepository(socket: socket, tokenManager: tokens),
+        engine: engine,
+        permissions: _GrantedPermissions(),
+      );
+      addTearDown(() async {
+        await real.close();
+        await engine.dispose();
+      });
+
+      real.add(const RealCallRequested(_partner));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      transport.acks.single({
+        'call': {'_id': 'c1'},
+        'channel': 'c1',
+        'token': 'tok1',
+      });
+      await Future<void>.delayed(Duration.zero);
+      transport.server('call:accepted', {'callId': 'c1', 'channel': 'c1'});
+      await Future<void>.delayed(Duration.zero);
+
+      real.add(const RealCallMuteToggled());
+      await Future<void>.delayed(Duration.zero);
+      engine.push(const RealCallJoined());
+      await Future<void>.delayed(Duration.zero);
+
+      expect(real.state.status, RealCallStatus.active);
+      expect(real.state.isMuted, isTrue);
+      expect(engine.log.where((e) => e == 'muted=true').length, 2);
     });
   });
 }
