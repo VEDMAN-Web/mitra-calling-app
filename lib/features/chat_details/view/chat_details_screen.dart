@@ -6,6 +6,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/services/media_picker.dart';
 import '../../../core/widgets/avatars.dart';
+import '../../../core/widgets/brand_loading_indicator.dart';
 import '../../../core/widgets/image_source_sheet.dart';
 import '../../../core/widgets/icon_tile.dart';
 import '../../../core/widgets/outline_pill_button.dart';
@@ -34,21 +35,29 @@ class ChatDetailsScreen extends StatelessWidget {
       child: BlocListener<ChatDetailsBloc, ChatDetailsState>(
         listenWhen: (p, c) => p.noticeId != c.noticeId,
         listener: (context, state) => AppSnackbar.error(context, state.notice!),
-        child: Scaffold(
-          body: LightBackground(
-            child: SafeArea(
-              child: ContentWidth(
-                child: Column(
-                  children: [
-                    _ChatHeader(chat: chat),
-                    const Divider(height: 1, color: AppColors.divider),
-                    Expanded(
-                      child: BlocBuilder<ChatDetailsBloc, ChatDetailsState>(
-                        builder: (context, state) => _MessageList(state: state),
-                      ),
+        child: BlocSelector<ChatDetailsBloc, ChatDetailsState, bool>(
+          selector: (s) => s.isSendingImage,
+          builder: (context, uploadingImage) => PopScope(
+            canPop: !uploadingImage,
+            child: Scaffold(
+              body: LightBackground(
+                child: SafeArea(
+                  child: ContentWidth(
+                    child: Column(
+                      children: [
+                        _ChatHeader(chat: chat, isBusy: uploadingImage),
+                        const Divider(height: 1, color: AppColors.divider),
+                        Expanded(
+                          child: BlocBuilder<ChatDetailsBloc, ChatDetailsState>(
+                            builder: (context, state) =>
+                                _MessageList(state: state),
+                          ),
+                        ),
+                        if (uploadingImage) const _ImageCheckingBanner(),
+                        const _Composer(),
+                      ],
                     ),
-                    const _Composer(),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -60,9 +69,10 @@ class ChatDetailsScreen extends StatelessWidget {
 }
 
 class _ChatHeader extends StatelessWidget {
-  const _ChatHeader({required this.chat});
+  const _ChatHeader({required this.chat, this.isBusy = false});
 
   final ChatPreview chat;
+  final bool isBusy;
 
   @override
   Widget build(BuildContext context) {
@@ -74,14 +84,14 @@ class _ChatHeader extends StatelessWidget {
         children: [
           PressableScale(
             analyticsName: 'chat_back',
-            onTap: () => Navigator.of(context).maybePop(),
-            child: const SizedBox(
+            onTap: isBusy ? null : () => Navigator.of(context).maybePop(),
+            child: SizedBox(
               width: 36,
               height: 44,
               child: Icon(
                 Icons.arrow_back_ios_new_rounded,
                 size: 22,
-                color: AppColors.heading,
+                color: isBusy ? AppColors.textSecondary : AppColors.heading,
               ),
             ),
           ),
@@ -474,6 +484,20 @@ class _CallRequestCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ImageCheckingBanner extends StatelessWidget {
+  const _ImageCheckingBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: AppColors.iconTint,
+      child: const Center(child: BrandLoadingIndicator(size: 28)),
     );
   }
 }

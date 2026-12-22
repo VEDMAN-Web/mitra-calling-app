@@ -35,6 +35,12 @@ class ApiConfig {
   static const Duration receiveTimeout = Duration(seconds: 30);
   static const Duration sendTimeout = Duration(seconds: 60);
 
+  /// Upload timeouts include the server's 18+ moderation check (~2–3s per
+  /// photo, ~15–25s per video, and ~3x that for `/partners/me/videos`).
+  static const Duration photoUploadTimeout = Duration(seconds: 120);
+  static const Duration videoUploadTimeout = Duration(minutes: 5);
+  static const Duration multiVideoUploadTimeout = Duration(minutes: 6);
+
   /// Default page size for paginated lists.
   static const int pageSize = 20;
 

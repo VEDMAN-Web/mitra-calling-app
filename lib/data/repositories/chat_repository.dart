@@ -93,10 +93,22 @@ class ChatRepository {
         type: ApiErrorType.badRequest,
       );
     }
-    final body = Json.map(await _api.sendImage(conversationId, path));
-    final saved = Json.map(body['message']);
-    if (saved.isEmpty) throw const ApiException(AppStrings.imageUnavailable);
-    return ChatMessage.fromJson(saved);
+    try {
+      final body = Json.map(await _api.sendImage(conversationId, path));
+      final saved = Json.map(body['message']);
+      if (saved.isEmpty) throw const ApiException(AppStrings.imageUnavailable);
+      return ChatMessage.fromJson(saved);
+    } on ApiException catch (e) {
+      if (e.isContentRejected &&
+          e.message == ApiException.contentRejectedFallbackMessage) {
+        throw ApiException(
+          AppStrings.photoNotAllowed,
+          type: e.type,
+          statusCode: e.statusCode,
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Holds the realtime connection open; pair with [disconnect].

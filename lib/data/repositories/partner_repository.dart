@@ -1,4 +1,6 @@
+import '../../core/constants/app_strings.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/api_exception.dart';
 import '../../core/storage/session_storage.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/json_parsing.dart';
@@ -40,6 +42,7 @@ class PartnerRepository {
     required String bio,
     int? age,
     String? avatarPath,
+    void Function(int sent, int total)? onAvatarProgress,
   }) async {
     final fields = {
       'name': name.trim(),
@@ -47,12 +50,28 @@ class PartnerRepository {
       'bio': bio.trim(),
       'age': ?age,
     };
-    final body = avatarPath == null
-        ? await _api.updateMe(fields)
-        : await _api.updateMeWithAvatar(fields, avatarPath);
-    final updated = _partnerFrom(body);
-    // Some responses omit fields; fall back to a fresh read.
-    return updated.id.isEmpty ? fetchProfile() : _cache(updated);
+    try {
+      final body = avatarPath == null
+          ? await _api.updateMe(fields)
+          : await _api.updateMeWithAvatar(
+              fields,
+              avatarPath,
+              onSendProgress: onAvatarProgress,
+            );
+      final updated = _partnerFrom(body);
+      // Some responses omit fields; fall back to a fresh read.
+      return updated.id.isEmpty ? await fetchProfile() : await _cache(updated);
+    } on ApiException catch (e) {
+      if (e.isContentRejected &&
+          e.message == ApiException.contentRejectedFallbackMessage) {
+        throw ApiException(
+          AppStrings.photoNotAllowed,
+          type: e.type,
+          statusCode: e.statusCode,
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Uploads the short preview clip shown on the partner's card. The
@@ -63,11 +82,23 @@ class PartnerRepository {
     String path, {
     void Function(int sent, int total)? onProgress,
   }) async {
-    final body = await _api.uploadPreviewVideo(
-      path,
-      onSendProgress: onProgress,
-    );
-    return _previewStatusFrom(body) ?? 'PROCESSING';
+    try {
+      final body = await _api.uploadPreviewVideo(
+        path,
+        onSendProgress: onProgress,
+      );
+      return _previewStatusFrom(body) ?? 'PROCESSING';
+    } on ApiException catch (e) {
+      if (e.isContentRejected &&
+          e.message == ApiException.contentRejectedFallbackMessage) {
+        throw ApiException(
+          AppStrings.videoNotAllowed,
+          type: e.type,
+          statusCode: e.statusCode,
+        );
+      }
+      rethrow;
+    }
   }
 
   /// The preview clip's current encoding status
@@ -83,23 +114,65 @@ class PartnerRepository {
         Json.string(Json.map(map['partner'])['previewVideoStatus']);
   }
 
-  /// Replaces the partner's profile videos. The server requires exactly 3.
+  /// Replaces the partner's profile videos (up to 3). If any video is
+  /// rejected with 422, the whole request fails and nothing is saved.
   Future<void> uploadProfileVideos(
     List<String> paths, {
     void Function(int sent, int total)? onProgress,
-  }) => _api.uploadProfileVideos(paths, onSendProgress: onProgress);
+  }) async {
+    try {
+      await _api.uploadProfileVideos(paths, onSendProgress: onProgress);
+    } on ApiException catch (e) {
+      if (e.isContentRejected) {
+        throw ApiException(
+          AppStrings.multiVideoNotAllowed(e.message),
+          type: e.type,
+          statusCode: e.statusCode,
+        );
+      }
+      rethrow;
+    }
+  }
 
   /// Adds one reel (video) to the partner's profile.
   Future<void> uploadReel(
     String path, {
     void Function(int sent, int total)? onProgress,
-  }) => _api.uploadReel(path, onSendProgress: onProgress);
+  }) async {
+    try {
+      await _api.uploadReel(path, onSendProgress: onProgress);
+    } on ApiException catch (e) {
+      if (e.isContentRejected &&
+          e.message == ApiException.contentRejectedFallbackMessage) {
+        throw ApiException(
+          AppStrings.videoNotAllowed,
+          type: e.type,
+          statusCode: e.statusCode,
+        );
+      }
+      rethrow;
+    }
+  }
 
   /// Replaces the partner's gallery photos. The server requires 3 to 5.
   Future<void> uploadGalleryPhotos(
     List<String> paths, {
     void Function(int sent, int total)? onProgress,
-  }) => _api.uploadGalleryAssets(paths, onSendProgress: onProgress);
+  }) async {
+    try {
+      await _api.uploadGalleryAssets(paths, onSendProgress: onProgress);
+    } on ApiException catch (e) {
+      if (e.isContentRejected) {
+        final msg = paths.length > 1
+            ? AppStrings.multiPhotoNotAllowed(e.message)
+            : (e.message == ApiException.contentRejectedFallbackMessage
+                  ? AppStrings.photoNotAllowed
+                  : e.message);
+        throw ApiException(msg, type: e.type, statusCode: e.statusCode);
+      }
+      rethrow;
+    }
+  }
 
   /// Users this partner has blocked, newest first as the server sends them.
   Future<List<BlockedUser>> fetchBlockedUsers() async {

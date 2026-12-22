@@ -108,15 +108,21 @@ class HomeScreen extends StatelessWidget {
       ],
       child: BlocBuilder<HomeBloc, HomeState>(
         builder: (context, state) {
-          void selectTab(HomeTab tab) =>
-              context.read<HomeBloc>().add(HomeTabSelected(tab.index));
+          final uploadingMedia = context.select<ProfileBloc, bool>(
+            (b) => b.state.isUploading,
+          );
+          void selectTab(HomeTab tab) {
+            if (uploadingMedia) return;
+            context.read<HomeBloc>().add(HomeTabSelected(tab.index));
+          }
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle.dark,
             child: PopScope(
-              // Back on another tab returns to Home before leaving the app.
-              canPop: state.tabIndex == HomeTab.home.index,
+              // Back on another tab returns to Home before leaving the app,
+              // unless a media upload & 18+ check is still running.
+              canPop: !uploadingMedia && state.tabIndex == HomeTab.home.index,
               onPopInvokedWithResult: (didPop, _) {
-                if (!didPop) selectTab(HomeTab.home);
+                if (!didPop && !uploadingMedia) selectTab(HomeTab.home);
               },
               child: Scaffold(
                 body: IndexedStack(

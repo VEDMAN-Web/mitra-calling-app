@@ -26,6 +26,12 @@ class ApiException implements Exception {
   final ApiErrorType type;
   final int? statusCode;
 
+  /// True when the server rejected an uploaded photo or video (HTTP 422).
+  bool get isContentRejected => statusCode == 422;
+
+  static const String contentRejectedFallbackMessage =
+      'This photo/video is not allowed. Please choose another one.';
+
   static const String _networkMessage =
       'No internet connection. Check your network and try again.';
   static const String _timeoutMessage =
@@ -73,10 +79,13 @@ class ApiException implements Exception {
       final int c when c >= 500 => ApiErrorType.server,
       _ => ApiErrorType.unknown,
     };
-    final fallback = switch (type) {
-      ApiErrorType.server => _serverMessage,
-      ApiErrorType.unauthorized => sessionExpiredMessage,
-      _ => _unknownMessage,
+    final fallback = switch (code) {
+      422 => contentRejectedFallbackMessage,
+      _ => switch (type) {
+        ApiErrorType.server => _serverMessage,
+        ApiErrorType.unauthorized => sessionExpiredMessage,
+        _ => _unknownMessage,
+      },
     };
     return ApiException(
       type == ApiErrorType.server ? fallback : (message ?? fallback),

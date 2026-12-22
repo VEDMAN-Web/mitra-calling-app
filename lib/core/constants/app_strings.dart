@@ -72,15 +72,31 @@ class AppStrings {
   static const String previewVideoHint =
       'A short clip shown on your card (from gallery only)';
   static const String previewVideoSelected = 'Preview video selected';
-  static const String uploadingPreviewVideo = 'Uploading preview video…';
-  static const String processingPreviewVideo = 'Processing preview video…';
+  static const String uploadingPreviewVideo = 'Checking your video…';
+  static const String processingPreviewVideo = 'Checking your video…';
   static const String previewVideoFailed =
       "Couldn't process your preview video. Please try again.";
   static const String previewVideoTimedOut =
       'Still processing your preview video. Please try saving again '
       'shortly.';
-  static const String uploadingProfileVideos = 'Uploading profile videos…';
-  static const String uploadingGalleryPhotos = 'Uploading gallery photos…';
+  static const String uploadingProfileVideos = 'Checking your videos…';
+  static const String uploadingGalleryPhotos = 'Checking your photos…';
+  static const String checkingPhoto = 'Checking your photo…';
+  static const String checkingVideo = 'Checking your video…';
+  static const String photoNotAllowed =
+      'This photo is not allowed. Please choose another one.';
+  static const String videoNotAllowed =
+      'This video is not allowed. Please choose another one.';
+  static String multiVideoNotAllowed(String serverMessage) =>
+      serverMessage.trim().isEmpty
+      ? 'One of the selected videos is not allowed. Please remove the bad '
+            'file and upload again.'
+      : '$serverMessage. Please remove the bad file and upload again.';
+  static String multiPhotoNotAllowed(String serverMessage) =>
+      serverMessage.trim().isEmpty
+      ? 'One of the selected photos is not allowed. Please remove it and '
+            'upload again.'
+      : '$serverMessage. Please remove the bad file and upload again.';
   static const String previewVideoRequired = 'Please add a preview video';
   static const String profileVideos = 'Profile videos';
   static const String profileVideosHint = 'Add exactly 3 videos from gallery';
@@ -354,8 +370,8 @@ class AppStrings {
   static const String addReel = 'Add Reel';
   static const String postUploaded = 'Post added';
   static const String reelUploaded = 'Reel added';
-  static const String uploadingPosts = 'Uploading post…';
-  static const String uploadingReel = 'Uploading reel…';
+  static const String uploadingPosts = 'Checking your photo…';
+  static const String uploadingReel = 'Checking your video…';
   static const String photoPickFailed = 'Couldn’t open your photos';
   static const String cameraFailed = 'Couldn’t open the camera';
   static const String missingIdDocument =

@@ -10,6 +10,7 @@ class ProfileState extends Equatable {
     this.logoutError,
     this.loggedOut = false,
     this.isUploading = false,
+    this.isUploadingReel = false,
     this.uploadProgress,
     this.uploadError,
     this.uploadDone = 0,
@@ -29,6 +30,7 @@ class ProfileState extends Equatable {
 
   /// A post or reel upload is running; [uploadProgress] is 0–1 or null.
   final bool isUploading;
+  final bool isUploadingReel;
   final double? uploadProgress;
   final String? uploadError;
 
@@ -49,6 +51,7 @@ class ProfileState extends Equatable {
     Object? logoutError = _keep,
     bool? loggedOut,
     bool? isUploading,
+    bool? isUploadingReel,
     Object? uploadProgress = _keep,
     Object? uploadError = _keep,
     int? uploadDone,
@@ -63,6 +66,7 @@ class ProfileState extends Equatable {
         : logoutError as String?,
     loggedOut: loggedOut ?? this.loggedOut,
     isUploading: isUploading ?? this.isUploading,
+    isUploadingReel: isUploadingReel ?? this.isUploadingReel,
     uploadProgress: identical(uploadProgress, _keep)
         ? this.uploadProgress
         : uploadProgress as double?,
@@ -82,6 +86,7 @@ class ProfileState extends Equatable {
     logoutError,
     loggedOut,
     isUploading,
+    isUploadingReel,
     uploadProgress,
     uploadError,
     uploadDone,

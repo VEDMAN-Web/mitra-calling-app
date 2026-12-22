@@ -91,7 +91,7 @@ class CreateProfileState extends Equatable {
   CreateProfileState copyWith({
     CreateProfileStatus? status,
     PartnerProfile? profile,
-    String? avatarPath,
+    Object? avatarPath = _keep,
     String? ageText,
     Object? previewVideoPath = _keep,
     List<String?>? videoPaths,
@@ -103,7 +103,9 @@ class CreateProfileState extends Equatable {
   }) => CreateProfileState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
-    avatarPath: avatarPath ?? this.avatarPath,
+    avatarPath: identical(avatarPath, _keep)
+        ? this.avatarPath
+        : avatarPath as String?,
     ageText: ageText ?? this.ageText,
     previewVideoPath: identical(previewVideoPath, _keep)
         ? this.previewVideoPath

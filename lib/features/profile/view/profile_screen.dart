@@ -7,6 +7,7 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/services/media_picker.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/avatars.dart';
+import '../../../core/widgets/brand_loading_indicator.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/shimmer_loading.dart';
@@ -67,7 +68,9 @@ class ProfileScreen extends StatelessWidget {
                     title: profile == null || profile.displayName.isEmpty
                         ? AppStrings.myProfile
                         : profile.displayName,
-                    onSettings: () => _openSettings(context),
+                    onSettings: state.isUploading
+                        ? null
+                        : () => _openSettings(context),
                   ),
                   Expanded(
                     child: state.hasData
@@ -104,7 +107,7 @@ class _Header extends StatelessWidget {
   const _Header({required this.title, required this.onSettings});
 
   final String title;
-  final VoidCallback onSettings;
+  final VoidCallback? onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -271,7 +274,11 @@ class _ContentState extends State<_Content> {
                   (context, i) => _MediaTile(
                     media: items[i],
                     isReel: _showReels,
-                    onTap: () => _open(items[i]),
+                    onTap: () {
+                      if (!context.read<ProfileBloc>().state.isUploading) {
+                        _open(items[i]);
+                      }
+                    },
                   ),
                   childCount: items.length,
                 ),
@@ -537,6 +544,7 @@ class _AddMediaBar extends StatelessWidget {
     return BlocBuilder<ProfileBloc, ProfileState>(
       buildWhen: (p, c) =>
           p.isUploading != c.isUploading ||
+          p.isUploadingReel != c.isUploadingReel ||
           p.uploadProgress != c.uploadProgress,
       builder: (context, state) {
         final busy = state.isUploading;
@@ -623,14 +631,8 @@ class _AddMediaBar extends StatelessWidget {
                 ],
               ),
               if (busy) ...[
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-                  child: LinearProgressIndicator(
-                    value: state.uploadProgress,
-                    minHeight: 5,
-                  ),
-                ),
+                const SizedBox(height: 14),
+                const Center(child: BrandLoadingIndicator(size: 36)),
               ],
             ],
           ),

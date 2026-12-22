@@ -58,12 +58,16 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     emit(
       state.copyWith(
         isUploading: true,
+        isUploadingReel: event.isReel,
         uploadProgress: null,
         uploadError: null,
       ),
     );
-    void progress(int sent, int total) =>
-        emit(state.copyWith(uploadProgress: total <= 0 ? null : sent / total));
+    void progress(int sent, int total) => emit(
+      state.copyWith(
+        uploadProgress: (total <= 0 || sent >= total) ? null : sent / total,
+      ),
+    );
     try {
       if (event.isReel) {
         await _repository.uploadReel(event.paths.first, onProgress: progress);
@@ -77,6 +81,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       emit(
         state.copyWith(
           isUploading: false,
+          isUploadingReel: false,
           uploadProgress: null,
           uploadError: ApiException.messageOf(e),
         ),
@@ -93,6 +98,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       state.copyWith(
         profile: fresh,
         isUploading: false,
+        isUploadingReel: false,
         uploadProgress: null,
         uploadDone: state.uploadDone + 1,
       ),

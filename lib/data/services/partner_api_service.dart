@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart' show ProgressCallback;
 
 import '../../core/network/api_client.dart';
+import '../../core/network/api_config.dart';
 import '../../core/network/api_endpoints.dart';
 
 /// Partner Profile endpoints.
@@ -18,17 +19,20 @@ class PartnerApiService {
   /// Multipart update carrying a new `avatar` file.
   Future<dynamic> updateMeWithAvatar(
     Map<String, dynamic> fields,
-    String avatarPath,
-  ) => _client.multipart(
+    String avatarPath, {
+    ProgressCallback? onSendProgress,
+  }) => _client.multipart(
     ApiEndpoints.me,
     method: 'PATCH',
     fields: fields,
     files: [UploadFile(field: 'avatar', path: avatarPath)],
+    onSendProgress: onSendProgress,
+    sendTimeout: ApiConfig.photoUploadTimeout,
+    receiveTimeout: ApiConfig.photoUploadTimeout,
   );
 
-  /// One short clip, field `previewVideo`. The server accepts it and
-  /// encodes it in the background; the response only says processing has
-  /// started.
+  /// One short clip, field `previewVideo`. The server checks it and starts
+  /// encoding; the response says processing has started.
   Future<dynamic> uploadPreviewVideo(
     String path, {
     ProgressCallback? onSendProgress,
@@ -42,10 +46,8 @@ class PartnerApiService {
       ),
     ],
     onSendProgress: onSendProgress,
-    // Videos are large; the default 60s send window is too tight on mobile
-    // networks.
-    sendTimeout: const Duration(minutes: 5),
-    receiveTimeout: const Duration(minutes: 2),
+    sendTimeout: ApiConfig.videoUploadTimeout,
+    receiveTimeout: ApiConfig.videoUploadTimeout,
   );
 
   /// Gallery videos can have an unusual or missing extension, which would
@@ -61,14 +63,23 @@ class PartnerApiService {
     };
   }
 
-  /// Replaces the profile videos. Must be exactly 3, field `videos`.
+  /// Replaces the profile videos. Must be up to 3, field `videos`.
   Future<dynamic> uploadProfileVideos(
     List<String> paths, {
     ProgressCallback? onSendProgress,
   }) => _client.multipart(
     ApiEndpoints.videos,
-    files: [for (final p in paths) UploadFile(field: 'videos', path: p)],
+    files: [
+      for (final p in paths)
+        UploadFile(
+          field: 'videos',
+          path: p,
+          contentType: _videoMimeType(p),
+        ),
+    ],
     onSendProgress: onSendProgress,
+    sendTimeout: ApiConfig.multiVideoUploadTimeout,
+    receiveTimeout: ApiConfig.multiVideoUploadTimeout,
   );
 
   /// Adds one reel: `multipart/form-data`, video file in field `reel`.
@@ -83,8 +94,8 @@ class PartnerApiService {
           ),
         ],
         onSendProgress: onSendProgress,
-        sendTimeout: const Duration(minutes: 5),
-        receiveTimeout: const Duration(minutes: 2),
+        sendTimeout: ApiConfig.videoUploadTimeout,
+        receiveTimeout: ApiConfig.videoUploadTimeout,
       );
 
   /// Uploads gallery photos. The endpoint takes one file per request,
@@ -98,6 +109,8 @@ class PartnerApiService {
       await _client.multipart(
         ApiEndpoints.assets,
         files: [UploadFile(field: 'asset', path: paths[i])],
+        sendTimeout: ApiConfig.photoUploadTimeout,
+        receiveTimeout: ApiConfig.photoUploadTimeout,
         onSendProgress: onSendProgress == null
             ? null
             : (sent, total) => onSendProgress(

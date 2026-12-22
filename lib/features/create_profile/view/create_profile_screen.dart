@@ -11,6 +11,7 @@ import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/media_picker.dart';
 import '../../../core/widgets/avatars.dart';
+import '../../../core/widgets/brand_loading_indicator.dart';
 import '../../../core/widgets/dashed_border_box.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/state_views.dart';
@@ -52,42 +53,54 @@ class CreateProfileScreen extends StatelessWidget {
             Navigator.of(context).pushNamed(AppRoutes.identityVerification);
           }
         },
-        child: Scaffold(
-          body: LightBackground(
-            child: SafeArea(
-              child: Column(
-                children: [
-                  PartnerAppBar(
-                    title: isEditing
-                        ? AppStrings.editProfile
-                        : AppStrings.createProfile,
+        child: BlocSelector<CreateProfileBloc, CreateProfileState, bool>(
+          selector: (s) => s.status == CreateProfileStatus.saving,
+          builder: (context, isSaving) => PopScope(
+            canPop: !isSaving,
+            child: Scaffold(
+              body: LightBackground(
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      PartnerAppBar(
+                        title: isEditing
+                            ? AppStrings.editProfile
+                            : AppStrings.createProfile,
+                        onBack: isSaving ? () {} : null,
+                      ),
+                      Expanded(
+                        child: AbsorbPointer(
+                          absorbing: isSaving,
+                          child: BlocBuilder<CreateProfileBloc, CreateProfileState>(
+                            buildWhen: (p, c) =>
+                                (p.profile == null) != (c.profile == null) ||
+                                (p.status == CreateProfileStatus.loadFailure) !=
+                                    (c.status ==
+                                        CreateProfileStatus.loadFailure),
+                            builder: (context, state) {
+                              if (state.profile != null) {
+                                return _Form(
+                                  initial: state.profile!,
+                                  isEditing: isEditing,
+                                );
+                              }
+                              if (state.status ==
+                                  CreateProfileStatus.loadFailure) {
+                                return ErrorRetryView(
+                                  message: state.error ?? AppStrings.loadFailed,
+                                  onRetry: () => context
+                                      .read<CreateProfileBloc>()
+                                      .add(const CreateProfileStarted()),
+                                );
+                              }
+                              return const _FormSkeleton();
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Expanded(
-                    child: BlocBuilder<CreateProfileBloc, CreateProfileState>(
-                      buildWhen: (p, c) =>
-                          (p.profile == null) != (c.profile == null) ||
-                          (p.status == CreateProfileStatus.loadFailure) !=
-                              (c.status == CreateProfileStatus.loadFailure),
-                      builder: (context, state) {
-                        if (state.profile != null) {
-                          return _Form(
-                            initial: state.profile!,
-                            isEditing: isEditing,
-                          );
-                        }
-                        if (state.status == CreateProfileStatus.loadFailure) {
-                          return ErrorRetryView(
-                            message: state.error ?? AppStrings.loadFailed,
-                            onRetry: () => context
-                                .read<CreateProfileBloc>()
-                                .add(const CreateProfileStarted()),
-                          );
-                        }
-                        return const _FormSkeleton();
-                      },
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -183,10 +196,12 @@ class _FormState extends State<_Form> {
             const SizedBox(height: 22),
             Center(
               child: BlocBuilder<CreateProfileBloc, CreateProfileState>(
-                buildWhen: (p, c) => p.avatarPath != c.avatarPath,
+                buildWhen: (p, c) =>
+                    p.avatarPath != c.avatarPath ||
+                    p.profile?.avatarUrl != c.profile?.avatarUrl,
                 builder: (context, state) => RingAvatar(
                   image: RingAvatar.imageFor(
-                    url: widget.initial.avatarUrl,
+                    url: state.profile?.avatarUrl ?? widget.initial.avatarUrl,
                     filePath: state.avatarPath,
                   ),
                   size: 116,
@@ -302,30 +317,9 @@ class _FormState extends State<_Form> {
                 if (state.submitStepLabel == null) {
                   return const SizedBox.shrink();
                 }
-                return Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Column(
-                    children: [
-                      Text(
-                        state.submitStepLabel!,
-                        style: AppTypography.caption,
-                      ),
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(
-                          AppDimensions.radiusPill,
-                        ),
-                        child: LinearProgressIndicator(
-                          value: state.submitProgress,
-                          minHeight: 4,
-                          backgroundColor: AppColors.dashedBorder,
-                          valueColor: const AlwaysStoppedAnimation(
-                            AppColors.purpleBright,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                return const Padding(
+                  padding: EdgeInsets.only(top: 14),
+                  child: Center(child: BrandLoadingIndicator(size: 36)),
                 );
               },
             ),

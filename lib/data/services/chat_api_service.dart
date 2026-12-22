@@ -1,4 +1,5 @@
 import '../../core/network/api_client.dart';
+import '../../core/network/api_config.dart';
 import '../../core/network/api_endpoints.dart';
 
 /// Partner Chats and Partner Calls endpoints.
@@ -25,6 +26,8 @@ class ChatApiService {
       _client.multipart(
         ApiEndpoints.chatImage(conversationId),
         files: [UploadFile(field: 'image', path: imagePath)],
+        sendTimeout: ApiConfig.photoUploadTimeout,
+        receiveTimeout: ApiConfig.photoUploadTimeout,
       );
 
   Future<dynamic> getCallHistory({

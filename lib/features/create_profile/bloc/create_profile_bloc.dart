@@ -144,13 +144,16 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
       emit(state.copyWith(showValidation: true));
       return;
     }
+    final hasAvatarUpload = state.avatarPath != null;
     emit(
       state.copyWith(
         status: CreateProfileStatus.saving,
-        submitStepLabel: null,
-        submitProgress: null,
+        submitStepLabel: hasAvatarUpload ? AppStrings.checkingPhoto : null,
+        submitProgress: hasAvatarUpload ? 0.0 : null,
       ),
     );
+    var avatarSaved = !hasAvatarUpload;
+    PartnerProfile? savedProfile;
     try {
       // The profile only counts as created once every step below succeeds;
       // the first failure stops the rest and nothing partial is kept.
@@ -160,7 +163,19 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
         bio: profile.about,
         age: state.isAgeValid ? state.age : null,
         avatarPath: state.avatarPath,
+        onAvatarProgress: hasAvatarUpload
+            ? (sent, total) => emit(
+                state.copyWith(
+                  submitStepLabel: AppStrings.checkingPhoto,
+                  submitProgress: (total <= 0 || sent >= total)
+                      ? null
+                      : sent / total,
+                ),
+              )
+            : null,
       );
+      savedProfile = saved;
+      avatarSaved = true;
       if (!state.isEditing) {
         // Preview video / reel hidden from this flow:
         // await _uploadPreviewVideoAndWait(state.previewVideoPath!, emit);
@@ -175,7 +190,9 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
           onProgress: (sent, total) => emit(
             state.copyWith(
               submitStepLabel: AppStrings.uploadingGalleryPhotos,
-              submitProgress: total <= 0 ? null : sent / total,
+              submitProgress: (total <= 0 || sent >= total)
+                  ? null
+                  : sent / total,
             ),
           ),
         );
@@ -184,14 +201,23 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
         state.copyWith(
           status: CreateProfileStatus.saved,
           profile: saved,
+          avatarPath: null,
           submitStepLabel: null,
           submitProgress: null,
         ),
       );
     } catch (e) {
+      final rejected = e is ApiException && e.isContentRejected;
+      // If the newly picked avatar was rejected (422), drop it so the old
+      // saved avatar remains on screen. If avatar succeeded before a later
+      // step failed, keep the updated profile and clear avatarPath too.
+      final clearAvatar = avatarSaved || (rejected && hasAvatarUpload);
       emit(
         state.copyWith(
           status: CreateProfileStatus.failure,
+          profile: savedProfile,
+          avatarPath: clearAvatar ? null : state.avatarPath,
+          previewVideoPath: rejected ? null : state.previewVideoPath,
           error: ApiException.messageOf(e),
           submitStepLabel: null,
           submitProgress: null,
@@ -217,7 +243,7 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
       onProgress: (sent, total) => emit(
         state.copyWith(
           submitStepLabel: AppStrings.uploadingPreviewVideo,
-          submitProgress: total <= 0 ? null : sent / total,
+          submitProgress: (total <= 0 || sent >= total) ? null : sent / total,
         ),
       ),
     );
