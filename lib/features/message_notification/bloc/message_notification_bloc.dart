@@ -67,7 +67,7 @@ class MessageNotificationBloc
   static const int backgroundBatch = 60;
 
   /// Time between two notifications.
-  static const Duration interval = Duration(minutes: 2);
+  static const Duration interval = Duration(minutes: 30);
 
   /// Messages a partner may send (picked at random), in the current
   /// language.
@@ -96,6 +96,10 @@ class MessageNotificationBloc
 
   /// The app is in the background: messages go through [_background].
   bool _inBackground = false;
+
+  /// The app is being closed/killed (not logged out): keep scheduled
+  /// notifications alive so they continue every [interval].
+  bool _detached = false;
 
   /// Background messages are scheduled right now.
   bool _backgroundScheduled = false;
@@ -229,6 +233,7 @@ class MessageNotificationBloc
     MessageNotificationsAppResumed event,
     Emitter<MessageNotificationState> emit,
   ) {
+    _detached = false;
     if (!_inBackground) return;
     _inBackground = false;
     _cancelBackground();
@@ -236,16 +241,19 @@ class MessageNotificationBloc
     _resume();
   }
 
-  /// The app is being destroyed, not just backgrounded: every notification
-  /// already handed to the device for later is dropped, so nothing fires
-  /// once the app is no longer running at all.
+  /// The app is being destroyed/killed: stop the in-app timer while keeping
+  /// scheduled notifications active so messages keep arriving every [interval].
   void _onDetached(
     MessageNotificationsAppDetached event,
     Emitter<MessageNotificationState> emit,
   ) {
+    _detached = true;
     _timer?.cancel();
     _timer = null;
-    _cancelBackground();
+    if (!_inBackground) {
+      _inBackground = true;
+      _resume();
+    }
   }
 
   /// A call started: no notification until it is over. No call on any more:
@@ -355,8 +363,11 @@ class MessageNotificationBloc
   Future<void> close() {
     _timer?.cancel();
     _timer = null;
-    // Home closed (e.g. logout): no more messages from the background.
-    _cancelBackground();
+    // Home closed (e.g. logout): cancel pending notifications unless the OS
+    // is killing/detaching the app itself.
+    if (!_detached) {
+      _cancelBackground();
+    }
     return super.close();
   }
 }

@@ -44,6 +44,12 @@ abstract class PaymentCheckout {
 class RazorpayPaymentCheckout implements PaymentCheckout {
   static const String _appName = 'Crush Call';
 
+  static int _activeCheckouts = 0;
+
+  /// True while a native Razorpay checkout activity is covering the app, so
+  /// mid-call diamond recharges do not trigger background auto-end.
+  static bool get isCheckoutOpen => _activeCheckouts > 0;
+
   @override
   Future<CheckoutResult> open(
     RazorpayOrderResponse order, {
@@ -51,9 +57,11 @@ class RazorpayPaymentCheckout implements PaymentCheckout {
   }) {
     final completer = Completer<CheckoutResult>();
     final razorpay = Razorpay();
+    _activeCheckouts++;
 
     void finish(CheckoutResult result) {
       if (completer.isCompleted) return;
+      if (_activeCheckouts > 0) _activeCheckouts--;
       completer.complete(result);
       razorpay.clear();
     }

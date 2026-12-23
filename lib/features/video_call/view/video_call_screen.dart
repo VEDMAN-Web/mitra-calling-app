@@ -18,6 +18,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/network/token_manager.dart';
+import '../../../core/payments/payment_checkout.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../data/models/call_emoji.dart';
@@ -278,6 +279,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
   bool _speakerOn = true;
 
   bool _closed = false;
+  bool _requestingPermissions = false;
   bool _continueDialogOpen = false;
   ValueNotifier<bool>? _continueCancelSignal;
   final CallEmojiOverlayController _emojiController =
@@ -966,8 +968,15 @@ class _VideoCallViewState extends State<VideoCallScreen>
 
   Future<void> _setUpCamera() async {
     final permissions = context.read<PermissionRepository>();
-    final camera = await permissions.request(AppPermission.camera);
-    final mic = await permissions.request(AppPermission.microphone);
+    _requestingPermissions = true;
+    PermissionResult camera;
+    PermissionResult mic;
+    try {
+      camera = await permissions.request(AppPermission.camera);
+      mic = await permissions.request(AppPermission.microphone);
+    } finally {
+      _requestingPermissions = false;
+    }
     if (!mounted || _closed) return;
     setState(() {
       _cameraAllowed = camera == PermissionResult.granted;
@@ -1037,7 +1046,34 @@ class _VideoCallViewState extends State<VideoCallScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // The camera must be released while the app is in the background.
+    if (state == AppLifecycleState.detached) {
+      if (!_ended && !_closed) {
+        ChatLog.fakeCall(
+          'app detached — auto-ending video call',
+          partnerId: widget.profile.id,
+          channel: _callId,
+        );
+        _endCallOnce(sendCallEnd: true, leaveNow: true);
+      }
+      return;
+    }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (!_requestingPermissions &&
+          !RazorpayPaymentCheckout.isCheckoutOpen &&
+          !_ended &&
+          !_closed) {
+        ChatLog.fakeCall(
+          'app backgrounded (${state.name}) — auto-ending video call',
+          partnerId: widget.profile.id,
+          channel: _callId,
+        );
+        _endCallOnce(sendCallEnd: true, leaveNow: true);
+        return;
+      }
+    }
+    // The camera must be released while the app is temporarily paused
+    // (e.g. permission dialog / Razorpay checkout / inactive overlay).
     final camera = _camera;
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {

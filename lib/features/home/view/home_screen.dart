@@ -343,7 +343,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     if (outcome != null) {
       await _recordIncomingOutcome(partner, outcome);
     }
-    if (!mounted) return;
+    if (!mounted || !_appActive) return;
     await _openIncomingCallChat(partner, sendFakeMessage: !partner.isReal);
   }
 
@@ -891,8 +891,27 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     _syncRecordedCalls();
   }
 
-  /// Background: message notifications go to the device's notification
-  /// scheduler; foreground: back to the in-app banner.
+  void _endActiveCallsForBackground({required bool isDetached}) {
+    _dismissRecordedCall();
+    final realCalls = context.read<RealCallBloc>();
+    if (!realCalls.isClosed && realCalls.state.isCallActive) {
+      final allowAutoEnd =
+          isDetached ||
+          (!realCalls.isRequestingPermissions &&
+              !RazorpayPaymentCheckout.isCheckoutOpen);
+      if (allowAutoEnd) {
+        if (realCalls.state.status == RealCallStatus.incoming) {
+          realCalls.add(const RealCallDeclinePressed());
+        } else {
+          realCalls.add(const RealCallEndPressed());
+        }
+      }
+    }
+  }
+
+  /// Background: end active calls (so no extra diamonds are billed), drop
+  /// ringing calls, and move message notifications to the device's scheduler;
+  /// foreground: resume in-app banner & sync balance.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final bloc = context.read<MessageNotificationBloc>();
@@ -900,7 +919,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
         _appActive = false;
-        _dismissRecordedCall();
+        _endActiveCallsForBackground(isDetached: false);
         _syncRecordedCalls();
         MessageNotificationBanner.hide();
         bloc.add(const MessageNotificationsAppBackgrounded());
@@ -915,6 +934,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           diamonds.add(const DiamondBalanceRequested(silent: true));
         }
       case AppLifecycleState.detached:
+        _endActiveCallsForBackground(isDetached: true);
         // The app is being destroyed, not just backgrounded: drop every
         // notification already handed to the device for later.
         bloc.add(const MessageNotificationsAppDetached());
@@ -1219,7 +1239,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, state) {
             final partner = state.lastIncomingProfile!;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
+              if (!mounted || !_appActive) return;
               unawaited(
                 _openIncomingCallChat(partner, sendFakeMessage: false),
               );

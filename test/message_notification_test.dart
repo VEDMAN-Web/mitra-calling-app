@@ -115,12 +115,12 @@ void main() {
     run((async) {
       bloc.add(const MessageNotificationsStarted()); // no 2nd timer
       async.flushMicrotasks();
-      tick(async, 119);
+      tick(async, 1799);
       expect(shown, isEmpty);
       tick(async, 1);
       expect(shown, hasLength(1));
-      tick(async, 120);
-      tick(async, 120);
+      tick(async, 1800);
+      tick(async, 1800);
       expect(shown, hasLength(3));
       for (final s in shown) {
         expect(s.partner!.isVip, isFalse);
@@ -133,7 +133,7 @@ void main() {
   test('partner and message never repeat back to back', () {
     run((async) {
       for (var i = 0; i < 12; i++) {
-        tick(async, 120);
+        tick(async, 1800);
       }
       expect(shown, hasLength(12));
       for (var i = 1; i < shown.length; i++) {
@@ -151,14 +151,14 @@ void main() {
       tick(async, 20);
       expect(shown, isEmpty);
       call(async, false); // call over: 1 h from now
-      tick(async, 119);
+      tick(async, 1799);
       expect(shown, isEmpty);
       tick(async, 1);
       expect(shown, hasLength(1));
       // Repeated "no call" changes never add a second timer.
       call(async, false);
       call(async, false);
-      tick(async, 120);
+      tick(async, 1800);
       expect(shown, hasLength(2));
     });
   });
@@ -166,12 +166,12 @@ void main() {
   test('due while a call is on (no change seen yet): skipped', () {
     run((async) {
       callOn = true;
-      tick(async, 120);
+      tick(async, 1800);
       expect(shown, isEmpty);
       tick(async, 20);
       expect(shown, isEmpty);
       call(async, false);
-      tick(async, 120);
+      tick(async, 1800);
       expect(shown, hasLength(1));
     });
   });
@@ -179,10 +179,10 @@ void main() {
   test('no Exclusive partner loaded yet: nothing, tried again later', () {
     run((async) {
       list = const [ProfileModel(id: 'v', name: 'Vip', isVip: true)];
-      tick(async, 120);
+      tick(async, 1800);
       expect(shown, isEmpty);
       list = partners;
-      tick(async, 120);
+      tick(async, 1800);
       expect(shown, hasLength(1));
     });
   });
@@ -212,7 +212,7 @@ void main() {
         background(async);
         background(async); // repeated lifecycle event: one batch only
         expect(scheduler.batches, hasLength(1));
-        expect(scheduler.intervals.single, const Duration(minutes: 2));
+        expect(scheduler.intervals.single, const Duration(minutes: 30));
         final batch = scheduler.batches.single;
         expect(batch, hasLength(MessageNotificationBloc.backgroundBatch));
         for (var i = 0; i < batch.length; i++) {
@@ -237,7 +237,7 @@ void main() {
         resume(async); // repeated: nothing more
         expect(scheduler.cancels, cancelsBefore + 1);
         expect(scheduler.pending, 0);
-        tick(async, 120);
+        tick(async, 1800);
         expect(shown, hasLength(1));
       });
     });
@@ -281,17 +281,18 @@ void main() {
       });
     });
 
-    test('the app being shut down (not just backgrounded) drops every '
-        'pending notification: none fire once it is no longer running', () {
+    test('the app being killed (detached) keeps pending notifications '
+        'scheduled so they keep arriving every 30 min', () {
       run((async) {
         background(async);
         expect(scheduler.pending, 1);
         bloc.add(const MessageNotificationsAppDetached());
         async.flushMicrotasks();
-        expect(scheduler.pending, 0);
-        // Nothing left to tick: the in-app timer is gone too.
-        tick(async, 180);
-        expect(shown, isEmpty);
+        expect(scheduler.pending, 1);
+        // Closing after detach (OS teardown) keeps them scheduled too.
+        bloc.close();
+        async.flushMicrotasks();
+        expect(scheduler.pending, 1);
       });
     });
   });
@@ -310,9 +311,9 @@ void main() {
     test('each in-app message is sent once, with the same partner and '
         'text', () {
       run((async) {
-        tick(async, 120);
-        tick(async, 120);
-        tick(async, 120);
+        tick(async, 1800);
+        tick(async, 1800);
+        tick(async, 1800);
         expect(shown, hasLength(3));
         expect(chats.sent, [for (final s in shown) (s.partner!.id, s.message)]);
       });
@@ -324,7 +325,7 @@ void main() {
         tick(async, 30);
         call(async, false);
         list = const [];
-        tick(async, 120);
+        tick(async, 1800);
         expect(chats.sent, isEmpty);
       });
     });
@@ -332,8 +333,8 @@ void main() {
     test('API errors do not stop the messages', () {
       run((async) {
         chats.fails = true;
-        tick(async, 120);
-        tick(async, 120);
+        tick(async, 1800);
+        tick(async, 1800);
         expect(shown, hasLength(2));
         expect(chats.sent, hasLength(2));
       });
@@ -344,7 +345,7 @@ void main() {
       run((async) {
         background(async);
         final batch = scheduler.batches.single;
-        tick(async, 365); // the device showed 3 (2 m, 4 m, 6 m)
+        tick(async, 5405); // the device showed 3 (30 m, 60 m, 90 m)
         expect(chats.sent, isEmpty, reason: 'the app is not running');
         resume(async);
         expect(chats.sent, [
@@ -359,7 +360,7 @@ void main() {
       run((async) {
         background(async);
         final batch = scheduler.batches.single;
-        tick(async, 125);
+        tick(async, 1805);
         call(async, true);
         expect(chats.sent, [(batch[0].partner.id, batch[0].message)]);
       });
@@ -370,7 +371,7 @@ void main() {
       run((async) {
         scheduler.allowed = false;
         background(async);
-        tick(async, 120);
+        tick(async, 1800);
         resume(async);
         expect(chats.sent, isEmpty);
       });
@@ -389,10 +390,10 @@ void main() {
         bloc.add(const MessageNotificationsAppResumed());
         async.flushMicrotasks();
 
-        tick(async, 120);
-        tick(async, 120);
-        tick(async, 120);
-        tick(async, 120);
+        tick(async, 1800);
+        tick(async, 1800);
+        tick(async, 1800);
+        tick(async, 1800);
 
         expect(shown, hasLength(4));
         for (var i = 0; i < shown.length; i++) {
@@ -418,7 +419,7 @@ void main() {
         localBloc.add(const MessageNotificationsStarted());
         async.flushMicrotasks();
 
-        tick(async, 120);
+        tick(async, 1800);
         expect(localShown, isEmpty);
         expect(emptyChats.sent, isEmpty);
 
@@ -445,8 +446,8 @@ void main() {
         localBloc.add(const MessageNotificationsStarted());
         async.flushMicrotasks();
 
-        tick(async, 120);
-        tick(async, 120);
+        tick(async, 1800);
+        tick(async, 1800);
         expect(localShown, hasLength(2));
         expect(localShown.every((s) => s.partner?.id == 'f1'), isTrue);
 

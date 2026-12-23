@@ -178,6 +178,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// Client-side 300ms throttle timestamp for live call emoji taps.
   DateTime? _lastEmojiSentAt;
 
+  /// True while native camera/mic permission dialogs are on screen.
+  bool _requestingPermissions = false;
+
+  /// Whether native media permission dialogs are currently active.
+  bool get isRequestingPermissions => _requestingPermissions;
+
   /// Ends the connecting wait after [noAnswerTimeout] with no answer yet.
   Timer? _noAnswerTimer;
 
@@ -389,17 +395,22 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   }
 
   Future<bool> _ensureMediaPermissions() async {
-    for (final p in [AppPermission.camera, AppPermission.microphone]) {
-      var result = await _permissions.status(p);
-      if (result != PermissionResult.granted) {
-        result = await _permissions.request(p);
+    _requestingPermissions = true;
+    try {
+      for (final p in [AppPermission.camera, AppPermission.microphone]) {
+        var result = await _permissions.status(p);
+        if (result != PermissionResult.granted) {
+          result = await _permissions.request(p);
+        }
+        if (result != PermissionResult.granted) {
+          ChatLog.log(ChatLog.error, 'call: ${p.name} permission ${result.name}');
+          return false;
+        }
       }
-      if (result != PermissionResult.granted) {
-        ChatLog.log(ChatLog.error, 'call: ${p.name} permission ${result.name}');
-        return false;
-      }
+      return true;
+    } finally {
+      _requestingPermissions = false;
     }
-    return true;
   }
 
   Future<void> _onSocketEvent(
