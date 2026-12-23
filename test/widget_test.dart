@@ -2597,7 +2597,7 @@ void main() {
 
         await tester.tap(find.text('User 1, 21'));
         await tester.pumpAndSettle();
-        expect(find.text('Message'), findsOneWidget);
+        expect(find.text('Say hello'), findsOneWidget);
         expect(find.text('Call Me'), findsOneWidget);
         expect(
           find.descendant(
@@ -2664,7 +2664,7 @@ void main() {
         expect(find.text('User 1, 21'), findsOneWidget);
         expect(find.textContaining('ID '), findsOneWidget);
         expect(find.text('Offline'), findsOneWidget);
-        expect(find.text('Message'), findsOneWidget);
+        expect(find.text('Say hello'), findsOneWidget);
         expect(find.text('Call Me'), findsOneWidget);
 
         // Back, heart and more buttons sit at the top of the photo, not
@@ -2854,7 +2854,7 @@ void main() {
       expect(find.textContaining('ID '), findsOneWidget);
       // The API sends no pricing yet, so that card is hidden.
       expect(find.text('Available for a call'), findsNothing);
-      expect(find.text('Message'), findsOneWidget);
+      expect(find.text('Say hello'), findsOneWidget);
       expect(find.text('Call Me'), findsOneWidget);
     });
 
@@ -2898,7 +2898,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.byKey(const ValueKey('details-favorite')), findsNothing);
-        expect(find.text('Message'), findsOneWidget);
+        expect(find.text('Say hello'), findsOneWidget);
 
         await tester.pumpAndSettle();
         expect(api.detailsPaths, ['/api/discover/$user1']);
@@ -2954,7 +2954,7 @@ void main() {
           find.text('No internet connection. Please check your network.'),
           findsOneWidget,
         );
-        expect(find.text('Message'), findsOneWidget);
+        expect(find.text('Say hello'), findsOneWidget);
         expect(find.text('Call Me'), findsOneWidget);
 
         api.detailsError = null;

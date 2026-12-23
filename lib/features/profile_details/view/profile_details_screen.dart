@@ -6,6 +6,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/network/chat_log.dart';
 import '../../../core/widgets/coin_chip.dart';
 import '../../../core/widgets/fade_slide_in.dart';
 import '../../../core/widgets/mitra_logo.dart';
@@ -16,6 +17,7 @@ import '../../../core/widgets/soft_button.dart';
 import '../../../core/widgets/status_indicator.dart';
 import '../../../data/models/profile_media.dart';
 import '../../../data/models/profile_model.dart';
+import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../chat_details/open_partner_chat.dart';
@@ -750,20 +752,38 @@ class _BottomActionsState extends State<_BottomActions> {
     context.read<HomeActions>().startCall(profile);
   }
 
-  /// Opens Chat Details with this partner's conversation, so its history
-  /// loads; a partner without a chat yet opens an empty one.
-  Future<void> _message() async {
+  /// Automatically sends a "Hello" message from the user, then opens Chat
+  /// Details with that exact conversation so the message shows immediately.
+  Future<void> _sayHello() async {
     if (_openingChat || profile.id.isEmpty) return;
-    _openingChat = true;
+    setState(() => _openingChat = true);
+    String? conversationId;
     try {
+      try {
+        final sent = await context.read<ChatRepository>().sendUserMessage(
+          partnerId: profile.id,
+          message: 'Hello',
+        );
+        if (sent.conversationId.isNotEmpty) {
+          conversationId = sent.conversationId;
+        }
+      } catch (e, stack) {
+        ChatLog.failure('say hello message failed', e, stack);
+      }
+      if (!mounted) return;
       await openPartnerChat(
         context,
         partnerId: profile.id,
         name: profile.name,
         avatar: profile.imageUrl ?? '',
+        conversationId: conversationId,
       );
     } finally {
-      _openingChat = false;
+      if (mounted) {
+        setState(() => _openingChat = false);
+      } else {
+        _openingChat = false;
+      }
     }
   }
 
@@ -784,24 +804,10 @@ class _BottomActionsState extends State<_BottomActions> {
           child: Row(
             children: [
               Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(
-                      AppDimensions.radiusPill,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.purpleBright.withValues(alpha: 0.18),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: SoftButton(
-                    label: AppStrings.message,
-                    icon: Icons.chat_bubble_outline_rounded,
-                    onPressed: _message,
-                  ),
+                child: _SayHelloButton(
+                  key: const ValueKey('details-say-hello'),
+                  isSending: _openingChat,
+                  onPressed: _sayHello,
                 ),
               ),
               const SizedBox(width: AppDimensions.sm),
@@ -824,6 +830,111 @@ class _BottomActionsState extends State<_BottomActions> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SayHelloButton extends StatelessWidget {
+  const _SayHelloButton({
+    super.key,
+    required this.onPressed,
+    required this.isSending,
+  });
+
+  final VoidCallback? onPressed;
+  final bool isSending;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppDimensions.radiusPill);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [AppColors.sayHelloBg, AppColors.pinkTint],
+        ),
+        borderRadius: radius,
+        border: Border.all(
+          color: AppColors.purpleBright.withValues(alpha: 0.28),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.purpleBright.withValues(alpha: 0.18),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: isSending ? null : onPressed,
+          child: SizedBox(
+            height: AppDimensions.buttonHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppDimensions.sm),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (isSending)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.purpleMid,
+                      ),
+                    )
+                  else
+                    Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [AppColors.purpleBright, AppColors.pinkDeep],
+                        ),
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.purpleBright.withValues(
+                              alpha: 0.28,
+                            ),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.waving_hand_rounded,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                    ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      AppStrings.sayHello,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.button.copyWith(
+                        color: AppColors.purpleDeep,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
