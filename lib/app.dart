@@ -10,6 +10,7 @@ import 'core/constants/app_colors.dart';
 import 'core/constants/app_dimensions.dart';
 import 'core/constants/app_strings.dart';
 import 'core/router/app_router.dart';
+import 'core/services/sound_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/formatters.dart';
 import 'core/widgets/state_views.dart';
@@ -160,6 +161,9 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
   }
 
   void _showNotificationNotice(PartnerNotificationEvent event) {
+    if (event.type != PartnerNotificationEvent.giftReceived) {
+      unawaited(widget.dependencies.sound.playNotificationTone());
+    }
     final target = _navigatorKey.currentContext;
     if (target == null || !target.mounted) return;
     switch (event.type) {
@@ -213,6 +217,7 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
         RepositoryProvider.value(value: deps.callEngine),
         RepositoryProvider.value(value: deps.calls),
         RepositoryProvider.value(value: deps.callPermissions),
+        RepositoryProvider<SoundService>.value(value: deps.sound),
       ],
       // One CallBloc for the whole app: one call, one engine, one set of
       // call listeners, and the call screens opened only from here.
@@ -221,6 +226,7 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
           repository: deps.calls,
           engine: deps.callEngine,
           permissions: deps.callPermissions,
+          soundService: deps.sound,
         ),
         child: CallScreensListener(
           navigatorKey: _navigatorKey,

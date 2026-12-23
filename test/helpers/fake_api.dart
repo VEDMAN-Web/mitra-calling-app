@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:mitra_partner_app/core/config/app_dependencies.dart';
 import 'package:mitra_partner_app/core/services/media_picker.dart';
+import 'package:mitra_partner_app/core/services/sound_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_call_engine.dart';
@@ -227,12 +228,6 @@ class FakeApi implements HttpClientAdapter {
         },
       ],
     }),
-    'GET /partners/calls/history': (_) => const FakeReply({
-      'page': 1,
-      'limit': 20,
-      'total': 0,
-      'calls': <Map<String, dynamic>>[],
-    }),
     'GET /partners/calls/emojis': (_) =>
         const FakeReply({'emojis': <Map<String, dynamic>>[]}),
     'GET /partners/users': (_) => const FakeReply({
@@ -318,6 +313,7 @@ Future<AppDependencies> fakeDependencies(
   FakeSocketTransport? socket,
   FakeVideoCallEngine? callEngine,
   FakeCallPermissions? callPermissions,
+  SoundService? sound,
 }) async {
   SharedPreferences.setMockInitialValues({'auth_token': ?token});
   return AppDependencies.create(
@@ -327,6 +323,7 @@ Future<AppDependencies> fakeDependencies(
     socketTransport: socket ?? FakeSocketTransport(),
     callEngine: callEngine ?? FakeVideoCallEngine(),
     callPermissions: callPermissions ?? FakeCallPermissions(),
+    sound: sound ?? FakeSoundService(),
   );
 }
 

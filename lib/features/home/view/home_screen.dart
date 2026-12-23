@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
+import '../../../core/services/sound_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/chat_repository.dart';
@@ -59,6 +60,12 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final partners = context.read<PartnerRepository>();
     final wallet = context.read<WalletRepository>();
+    SoundService soundService;
+    try {
+      soundService = context.read<SoundService>();
+    } catch (_) {
+      soundService = const PlatformSoundService();
+    }
     return MultiBlocProvider(
       providers: [
         BlocProvider(
@@ -89,9 +96,10 @@ class HomeScreen extends StatelessWidget {
               UsersBloc(repository: partners)..add(const UsersStarted()),
         ),
         BlocProvider(
-          create: (ctx) =>
-              ChatsBloc(repository: ctx.read<ChatRepository>())
-                ..add(const ChatsStarted()),
+          create: (ctx) => ChatsBloc(
+            repository: ctx.read<ChatRepository>(),
+            soundService: soundService,
+          )..add(const ChatsStarted()),
         ),
         BlocProvider(
           create: (_) => GiftRewardsBloc(

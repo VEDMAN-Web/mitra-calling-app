@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:mitra_partner_app/core/services/call_permissions.dart';
+import 'package:mitra_partner_app/core/services/sound_service.dart';
 import 'package:mitra_partner_app/core/services/video_call_engine.dart';
 
 /// Stands in for Agora: records what the app asks of the engine and lets
@@ -77,5 +78,30 @@ class FakeCallPermissions extends CallPermissions {
   Future<bool> request() async {
     requests++;
     return granted;
+  }
+}
+
+/// Records ringtone & notification tone playback calls for tests.
+class FakeSoundService implements SoundService {
+  int startRingtoneCalls = 0;
+  int stopRingtoneCalls = 0;
+  int notificationToneCalls = 0;
+  bool isRinging = false;
+
+  @override
+  Future<void> startRingtone() async {
+    startRingtoneCalls++;
+    isRinging = true;
+  }
+
+  @override
+  Future<void> stopRingtone() async {
+    stopRingtoneCalls++;
+    isRinging = false;
+  }
+
+  @override
+  Future<void> playNotificationTone() async {
+    notificationToneCalls++;
   }
 }

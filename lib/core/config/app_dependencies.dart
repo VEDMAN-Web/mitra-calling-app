@@ -12,6 +12,7 @@ import '../network/socket_transport.dart';
 import '../services/agora_video_call_engine.dart';
 import '../services/call_permissions.dart';
 import '../services/media_picker.dart';
+import '../services/sound_service.dart';
 import '../services/video_call_engine.dart';
 import '../storage/session_storage.dart';
 
@@ -24,6 +25,7 @@ class AppDependencies {
     required this.socket,
     required this.callEngine,
     this.callPermissions = const CallPermissions(),
+    this.sound = const PlatformSoundService(),
   }) : auth = AuthRepository.fromClient(client, storage),
        calls = CallRepository.fromSocket(socket, storage, client: client),
        partners = PartnerRepository.fromClient(client, storage),
@@ -39,6 +41,7 @@ class AppDependencies {
     SocketTransport? socketTransport,
     VideoCallEngine? callEngine,
     CallPermissions? callPermissions,
+    SoundService? sound,
   }) async {
     final storage = await SessionStorage.create();
     return AppDependencies(
@@ -54,6 +57,7 @@ class AppDependencies {
       callEngine:
           callEngine ?? AgoraVideoCallEngine(appId: ApiConfig.agoraAppId),
       callPermissions: callPermissions ?? const CallPermissions(),
+      sound: sound ?? const PlatformSoundService(),
     );
   }
 
@@ -67,6 +71,7 @@ class AppDependencies {
   /// The single video engine (Agora), used one call at a time.
   final VideoCallEngine callEngine;
   final CallPermissions callPermissions;
+  final SoundService sound;
   final CallRepository calls;
   final AuthRepository auth;
   final PartnerRepository partners;

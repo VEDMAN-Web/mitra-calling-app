@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_config.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/services/sound_service.dart';
 import '../../../data/models/call_record.dart';
 import '../../../data/models/chat_models.dart';
 import '../../../data/models/paginated_list.dart';
@@ -19,7 +20,11 @@ part 'chats_state.dart';
 /// connection: it connects on start and disconnects on close (logout or
 /// session expiry).
 class ChatsBloc extends Bloc<ChatsEvent, ChatsState> {
-  ChatsBloc({required this._repository}) : super(const ChatsState()) {
+  ChatsBloc({
+    required this._repository,
+    SoundService soundService = const PlatformSoundService(),
+  }) : _sound = soundService,
+       super(const ChatsState()) {
     on<ChatsStarted>(_onStarted);
     on<_ChatsMessageReceived>(_onMessage);
     on<ChatsMoreRequested>(_onMore);
@@ -43,6 +48,7 @@ class ChatsBloc extends Bloc<ChatsEvent, ChatsState> {
   }
 
   final ChatRepository _repository;
+  final SoundService _sound;
   late final StreamSubscription<IncomingChatMessage> _incoming;
   late final StreamSubscription<void> _reconnected;
 
@@ -54,6 +60,11 @@ class ChatsBloc extends Bloc<ChatsEvent, ChatsState> {
   ) async {
     final incoming = event.incoming;
     final message = incoming.message;
+    if (!message.isMine &&
+        !message.isCallLog &&
+        _repository.openConversationId != incoming.conversationId) {
+      unawaited(_sound.playNotificationTone());
+    }
     final rows = state.chats.items;
     final index = rows.indexWhere((c) => c.id == incoming.conversationId);
     if (index == -1) {

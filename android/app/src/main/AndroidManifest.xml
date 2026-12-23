@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- agora_rtc_engine bundles a screen-sharing extension we don't use; strip its
          unused permissions and components from the merged manifest. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />

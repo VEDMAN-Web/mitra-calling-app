@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/services/call_permissions.dart';
+import '../../../core/services/sound_service.dart';
 import '../../../core/services/video_call_engine.dart';
 import '../../../core/utils/agora_debug_log.dart';
 import '../../../core/utils/formatters.dart';
@@ -27,11 +28,13 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     required this._repository,
     required this._engine,
     this._permissions = const CallPermissions(),
+    SoundService soundService = const PlatformSoundService(),
     this.ringTimeout = const Duration(seconds: 45),
     this.remoteGoneTimeout = const Duration(seconds: 8),
     this.remoteQuitTimeout = const Duration(seconds: 1),
     this.tick = const Duration(seconds: 1),
-  }) : super(const CallState()) {
+  }) : _sound = soundService,
+       super(const CallState()) {
     on<_CallIncoming>(_onIncoming);
     on<_CallMissed>(_onMissed);
     on<_CallEnded>(_onEnded);
@@ -78,6 +81,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   final CallRepository _repository;
   final VideoCallEngine _engine;
   final CallPermissions _permissions;
+  final SoundService _sound;
 
   /// Safety net if `call:missed` never arrives (server rings ~30s).
   final Duration ringTimeout;
@@ -122,6 +126,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     emit(
       CallState(phase: CallPhase.ringing, call: call, noticeId: state.noticeId),
     );
+    unawaited(_sound.startRingtone());
     _ringTimer?.cancel();
     _ringTimer = Timer(ringTimeout, () => add(_CallRingExpired(call.callId)));
   }
@@ -151,6 +156,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
 
   void _finishRinging(Emitter<CallState> emit, String message) {
     _ringTimer?.cancel();
+    unawaited(_sound.stopRingtone());
     emit(state.cleared().withNotice(message));
   }
 
@@ -165,6 +171,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       return;
     }
     logAgoraPartner('Decline tapped for callId=${call.callId}');
+    unawaited(_sound.stopRingtone());
     emit(state.copyWith(isResponding: true));
     _ringTimer?.cancel();
     try {
@@ -216,6 +223,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     }
     if (_terminatedCallIds.contains(call.callId) ||
         state.call?.callId != call.callId) {
+      unawaited(_sound.stopRingtone());
       logAgoraPartner(
         'accept() aborted for callId=${call.callId} — call ended while '
         'requesting permissions',
@@ -225,6 +233,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     logAgoraPartner('permission granted — validating partner id / Agora uid');
     final uid = _repository.localUid;
     if (uid == null) {
+      unawaited(_sound.stopRingtone());
       logAgoraPartner(
         'ABORTING accept: no valid Agora uid for this partner, cannot join',
       );
@@ -246,6 +255,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       );
       if (state.call?.callId != call.callId) return;
       _ringTimer?.cancel();
+      unawaited(_sound.stopRingtone());
       emit(
         state.cleared().withNotice(ApiException.messageOf(e), isError: true),
       );
@@ -254,6 +264,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     // Ended or missed while the accept was in flight.
     if (_terminatedCallIds.contains(call.callId) ||
         state.call?.callId != call.callId) {
+      unawaited(_sound.stopRingtone());
       logAgoraPartner(
         'accept() for callId=${call.callId} resolved but the call is no '
         'longer current (missed/ended meanwhile) — not joining Agora',
@@ -261,6 +272,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       return;
     }
     _ringTimer?.cancel();
+    unawaited(_sound.stopRingtone());
     emit(
       state.copyWith(
         phase: CallPhase.connecting,
@@ -577,6 +589,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     _remoteGoneTimer?.cancel();
     _clock?.cancel();
     _clock = null;
+    unawaited(_sound.stopRingtone());
   }
 
   @override
