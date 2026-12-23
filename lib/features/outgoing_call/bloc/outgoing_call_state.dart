@@ -13,7 +13,7 @@ enum OutgoingCallPhase {
   /// Accepted; joining the Agora channel.
   connecting,
 
-  /// In the channel (capped at [OutgoingCallBloc.maxCallDuration]).
+  /// In the channel during an active call.
   active,
 
   /// Finished: declined, missed, failed, hung up or timed out. [notice]

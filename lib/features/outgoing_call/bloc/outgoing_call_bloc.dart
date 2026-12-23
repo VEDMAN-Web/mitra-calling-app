@@ -17,7 +17,7 @@ part 'outgoing_call_event.dart';
 part 'outgoing_call_state.dart';
 
 /// A call the partner starts from the Users tab: start → ring (10s, plus a
-/// 1s grace) → connecting → active (capped at 1 minute) → ended.
+/// 1s grace) → connecting → active → ended (by either side or by the server).
 ///
 /// One of these is created per call, scoped to the screen that shows it —
 /// unlike [CallRepository]'s incoming-call flow (app-wide, one call at a
@@ -30,7 +30,8 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     this._permissions = const CallPermissions(),
     this.ringTimeout = const Duration(seconds: 10),
     this.connectGrace = const Duration(seconds: 1),
-    this.maxCallDuration = const Duration(seconds: 60),
+    this.remoteGoneTimeout = const Duration(seconds: 8),
+    this.remoteQuitTimeout = const Duration(seconds: 1),
   }) : super(OutgoingCallState(user: user)) {
     on<OutgoingCallStarted>(_onStarted);
     on<OutgoingCallHangUpRequested>(_onHangUp);
@@ -40,7 +41,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     on<_OutgoingEnded>(_onEnded);
     on<_OutgoingRingExpired>(_onRingExpired);
     on<_OutgoingGraceExpired>(_onGraceExpired);
-    on<_OutgoingDurationExpired>(_onDurationExpired);
+    on<_OutgoingRemoteGone>(_onRemoteGone);
     on<_OutgoingEngineEvent>(_onEngine);
     on<_OutgoingTicked>(
       (e, emit) =>
@@ -73,14 +74,28 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
   /// Extra time given after [ringTimeout] before giving up as unanswered.
   final Duration connectGrace;
 
-  /// Hard cap on a connected call's length.
-  final Duration maxCallDuration;
+  /// How long to wait for `call:ended` after the user drops unexpectedly.
+  final Duration remoteGoneTimeout;
+
+  /// Short grace before closing when the user intentionally leaves Agora.
+  final Duration remoteQuitTimeout;
 
   late final List<StreamSubscription<Object?>> _subscriptions;
+  bool _cancelRequested = false;
   Timer? _ringTimer;
   Timer? _graceTimer;
-  Timer? _durationTimer;
+  Timer? _remoteGoneTimer;
   StreamSubscription<void>? _clock;
+
+  @override
+  void onEvent(OutgoingCallEvent event) {
+    super.onEvent(event);
+    if (event is OutgoingCallStarted) {
+      _cancelRequested = false;
+    } else if (event is OutgoingCallHangUpRequested) {
+      _cancelRequested = true;
+    }
+  }
 
   Future<void> _onStarted(
     OutgoingCallStarted event,
@@ -98,6 +113,18 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
         state
             .copyWith(phase: OutgoingCallPhase.ended)
             .withNotice(AppStrings.callPermissionsNeededToStart, isError: true),
+      );
+      return;
+    }
+    if (_cancelRequested) {
+      logAgoraPartner('OutgoingCallBloc: cancelled while requesting permissions');
+      emit(
+        state
+            .copyWith(phase: OutgoingCallPhase.ended)
+            .withNotice(
+              AppStrings.callNoAnswerFrom(state.user.name),
+              unanswered: true,
+            ),
       );
       return;
     }
@@ -120,6 +147,22 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
         state
             .copyWith(phase: OutgoingCallPhase.ended)
             .withNotice(ApiException.messageOf(e), isError: true),
+      );
+      return;
+    }
+    if (_cancelRequested) {
+      logAgoraPartner(
+        'OutgoingCallBloc: cancelled while call:start was in flight — '
+        'ending callId=${start.callId} immediately',
+      );
+      await _sendEndSafely(start.callId);
+      emit(
+        state
+            .copyWith(phase: OutgoingCallPhase.ended, callId: start.callId)
+            .withNotice(
+              AppStrings.callNoAnswerFrom(state.user.name),
+              unanswered: true,
+            ),
       );
       return;
     }
@@ -213,14 +256,9 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     switch (event.event) {
       case EngineJoined():
         logAgoraPartner(
-          'callId=${state.callId}: local device joined — phase -> active, '
-          'capped at ${maxCallDuration.inSeconds}s',
+          'callId=${state.callId}: local device joined — phase -> active',
         );
         emit(state.copyWith(phase: OutgoingCallPhase.active));
-        _durationTimer = Timer(
-          maxCallDuration,
-          () => add(const _OutgoingDurationExpired()),
-        );
         unawaited(
           _repository
               .markJoined(state.callId!)
@@ -229,14 +267,24 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
               ),
         );
       case EngineRemoteJoined(:final uid):
+        _remoteGoneTimer?.cancel();
         emit(state.copyWith(remoteUid: uid, isReconnecting: false));
         _clock ??= Stream<void>.periodic(const Duration(seconds: 1))
             .listen((_) => add(const _OutgoingTicked()));
       case EngineRemoteLeft(:final dropped):
         emit(state.copyWith(remoteUid: null, isReconnecting: dropped));
+        final callId = state.callId;
+        if (callId != null) {
+          _remoteGoneTimer?.cancel();
+          _remoteGoneTimer = Timer(
+            dropped ? remoteGoneTimeout : remoteQuitTimeout,
+            () => add(_OutgoingRemoteGone(callId, dropped: dropped)),
+          );
+        }
       case EngineReconnecting():
         emit(state.copyWith(isReconnecting: true));
       case EngineReconnected():
+        _remoteGoneTimer?.cancel();
         emit(state.copyWith(isReconnecting: false));
       case EngineFailed(:final message):
         logAgoraPartner('callId=${state.callId}: engine FAILED — $message');
@@ -244,20 +292,27 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     }
   }
 
-  Future<void> _onDurationExpired(
-    _OutgoingDurationExpired event,
+  Future<void> _onRemoteGone(
+    _OutgoingRemoteGone event,
     Emitter<OutgoingCallState> emit,
   ) async {
-    if (!state.isInCall) return;
+    if (!state.isInCall ||
+        state.isEnding ||
+        state.callId != event.callId ||
+        state.remoteUid != null) {
+      return;
+    }
     logAgoraPartner(
-      'callId=${state.callId}: ${maxCallDuration.inSeconds}s limit reached '
-      '— ending automatically',
+      'callId=${event.callId}: no call:ended arrived after remote left '
+      '(dropped=${event.dropped}) — ending locally',
     );
     await _endLocally(
       emit,
-      notice: AppStrings.callEndedAfter(
-        Formatters.duration(state.elapsedSeconds),
-      ),
+      notice: event.dropped
+          ? AppStrings.callEndedConnectionLost
+          : AppStrings.callEndedAfter(
+              Formatters.duration(state.elapsedSeconds),
+            ),
     );
   }
 
@@ -306,7 +361,11 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     _OutgoingEnded event,
     Emitter<OutgoingCallState> emit,
   ) async {
-    if (state.callId != event.ended.callId) return;
+    if (event.ended.callId.isNotEmpty &&
+        state.callId != null &&
+        state.callId != event.ended.callId) {
+      return;
+    }
     // A local end (hang up / timeout) is already in progress and will emit
     // the single "ended" itself.
     if (state.phase == OutgoingCallPhase.ended || state.isEnding) return;
@@ -320,7 +379,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     // Leave the Agora channel (and release its video views) before the UI
     // acts on the "ended" phase and tears down the screen, so nothing is
     // left attached once this call's widgets are gone.
-    await _engine.leave();
+    await _leaveEngineSafely();
     if (state.phase == OutgoingCallPhase.ended) return;
     final message = switch (event.ended.reason) {
       CallEndReason.outOfDiamonds => AppStrings.callEndedOutOfDiamonds,
@@ -371,15 +430,11 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     if (state.phase == OutgoingCallPhase.ended || state.isEnding) return;
     _stopTimers();
     emit(state.copyWith(isEnding: true));
-    await _engine.leave();
     final callId = state.callId;
-    if (callId != null) {
-      try {
-        await _repository.end(callId);
-      } catch (e) {
-        logAgoraPartner('call:end for callId=$callId failed (ignored): $e');
-      }
-    }
+    await Future.wait([
+      _leaveEngineSafely(),
+      if (callId != null) _sendEndSafely(callId),
+    ]);
     // A server event may have ended the call while we awaited above.
     if (state.phase == OutgoingCallPhase.ended) return;
     emit(
@@ -387,6 +442,22 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
           .copyWith(phase: OutgoingCallPhase.ended, isEnding: false)
           .withNotice(notice, isError: isError, unanswered: unanswered),
     );
+  }
+
+  Future<void> _leaveEngineSafely() async {
+    try {
+      await _engine.leave();
+    } catch (e) {
+      logAgoraPartner('engine.leave() error during end (ignored): $e');
+    }
+  }
+
+  Future<void> _sendEndSafely(String callId) async {
+    try {
+      await _repository.end(callId);
+    } catch (e) {
+      logAgoraPartner('call:end for callId=$callId failed (ignored): $e');
+    }
   }
 
   Future<void> _onMute(
@@ -429,7 +500,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
   void _stopTimers() {
     _ringTimer?.cancel();
     _graceTimer?.cancel();
-    _durationTimer?.cancel();
+    _remoteGoneTimer?.cancel();
     _clock?.cancel();
     _clock = null;
   }

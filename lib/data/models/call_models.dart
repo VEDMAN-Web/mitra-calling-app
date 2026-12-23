@@ -1,6 +1,35 @@
+import 'dart:convert';
+
 import 'package:equatable/equatable.dart';
 
 import '../../core/utils/json_parsing.dart';
+
+/// Normalizes a Socket.IO payload (`Map`, `[Map]`, or JSON string) into a map.
+Map<String, dynamic> _asCallMap(Object? data) {
+  var value = data;
+  if (value is List && value.isNotEmpty) value = value.first;
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        value = jsonDecode(trimmed);
+      } catch (_) {}
+    }
+  }
+  return Json.map(value);
+}
+
+/// Reads a call identifier from `{callId}`, `{_id}`, `{id}`, or `{call: {_id}}`.
+String extractCallId(Object? data) {
+  final json = _asCallMap(data);
+  return Json.id(
+    json['callId'] ??
+        json['_id'] ??
+        json['id'] ??
+        Json.map(json['call'])['_id'] ??
+        Json.map(json['call'])['id'],
+  );
+}
 
 /// A ringing call from a user (`call:incoming`).
 class IncomingCall extends Equatable {
@@ -15,7 +44,7 @@ class IncomingCall extends Equatable {
   /// Returns null when the payload has no call id.
   static IncomingCall? tryParse(Object? data) {
     final json = Json.map(data);
-    final callId = Json.id(json['callId']);
+    final callId = extractCallId(json);
     if (callId.isEmpty) return null;
     final caller = Json.map(json['caller']);
     final avatar = Json.string(caller['avatarUrl']);
@@ -80,7 +109,7 @@ class CallAccepted extends Equatable {
 
   static CallAccepted? tryParse(Object? data) {
     final json = Json.map(data);
-    final callId = Json.id(json['callId']);
+    final callId = extractCallId(json);
     if (callId.isEmpty) return null;
     return CallAccepted(
       callId: callId,
@@ -100,6 +129,7 @@ enum CallEndReason {
   hangup,
   connectionLost,
   outOfDiamonds,
+  maxDuration,
   serverRestart,
   unknown;
 
@@ -107,6 +137,7 @@ enum CallEndReason {
     'hangup' => hangup,
     'connection_lost' => connectionLost,
     'out_of_diamonds' => outOfDiamonds,
+    'max_duration' => maxDuration,
     'server_restart' => serverRestart,
     _ => unknown,
   };
@@ -120,10 +151,12 @@ class EndedCall extends Equatable {
     this.reason = CallEndReason.unknown,
   });
 
+  /// Accepts payloads even without `callId` (so `out_of_diamonds` /
+  /// `max_duration` events are never silently dropped).
   static EndedCall? tryParse(Object? data) {
-    final json = Json.map(data);
-    final callId = Json.id(json['callId']);
-    if (callId.isEmpty) return null;
+    final json = _asCallMap(data);
+    if (json.isEmpty) return null;
+    final callId = extractCallId(json);
     return EndedCall(
       callId: callId,
       durationSeconds: Json.integer(json['durationSeconds']),

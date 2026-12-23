@@ -37,16 +37,35 @@ class ChatRepository {
 
   static const int messagesPageSize = 50;
 
+  /// Fallback max chat image size (in MB) when the server hasn't returned
+  /// `maxImageMb` from `GET /partners/chats` yet.
+  static const num defaultMaxImageMb = 3;
+
+  num _maxImageMb = defaultMaxImageMb;
+
+  /// Live max upload size (in MB) reported by `GET /partners/chats`.
+  num get maxImageMb => _maxImageMb;
+
+  /// Live max upload size in bytes derived from [maxImageMb].
+  int get maxImageBytes => (_maxImageMb * 1024 * 1024).round();
+
   Future<PaginatedList<ChatPreview>> fetchChats({
     int page = 1,
     int limit = 10,
-  }) async => PaginatedList.fromJson(
-    await _api.getChats(page: page, limit: limit),
-    itemsKey: 'conversations',
-    itemFromJson: ChatPreview.fromJson,
-    fallbackPage: page,
-    fallbackLimit: limit,
-  );
+  }) async {
+    final body = await _api.getChats(page: page, limit: limit);
+    final serverLimit = Json.number(Json.map(body)['maxImageMb']);
+    if (serverLimit != null && serverLimit > 0) {
+      _maxImageMb = serverLimit;
+    }
+    return PaginatedList.fromJson(
+      body,
+      itemsKey: 'conversations',
+      itemFromJson: ChatPreview.fromJson,
+      fallbackPage: page,
+      fallbackLimit: limit,
+    );
+  }
 
   /// A page of messages, oldest to newest. Also marks the chat as read.
   Future<PaginatedList<ChatMessage>> fetchMessages(
@@ -73,12 +92,9 @@ class ChatRepository {
     fallbackLimit: limit,
   );
 
-  /// Server limit for one chat image.
-  static const int maxImageBytes = 2 * 1024 * 1024;
-
-  /// Sends one image (`POST …/messages/image`, up to 2MB) and returns the
-  /// saved message. The server also broadcasts it as `message:new`, which
-  /// the chat de-duplicates by id.
+  /// Sends one image (`POST …/messages/image`, limited by [maxImageMb],
+  /// default 3 MB) and returns the saved message. The server also broadcasts
+  /// it as `message:new`, which the chat de-duplicates by id.
   ///
   /// Throws an [ApiException] when the file is too big (nothing is
   /// uploaded) or the server refuses it.
@@ -88,8 +104,8 @@ class ChatRepository {
       throw const ApiException(AppStrings.imageUnavailable);
     }
     if (await file.length() > maxImageBytes) {
-      throw const ApiException(
-        AppStrings.imageTooLarge,
+      throw ApiException(
+        AppStrings.imageTooLarge(_maxImageMb),
         type: ApiErrorType.badRequest,
       );
     }

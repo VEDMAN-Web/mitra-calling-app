@@ -35,6 +35,7 @@ class MitraPartnerApp extends StatefulWidget {
 class _MitraPartnerAppState extends State<MitraPartnerApp>
     with WidgetsBindingObserver {
   final _navigatorKey = GlobalKey<NavigatorState>();
+  final _callRouteObserver = CallRouteObserver();
   late final StreamSubscription<void> _unauthorized;
   late final StreamSubscription<GiftReceivedEvent> _giftReceived;
   late final StreamSubscription<PartnerNotificationEvent> _notifications;
@@ -223,6 +224,7 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
         ),
         child: CallScreensListener(
           navigatorKey: _navigatorKey,
+          routeObserver: _callRouteObserver,
           child: MaterialApp(
             navigatorKey: _navigatorKey,
             title: AppStrings.appTitle,
@@ -230,11 +232,66 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
             theme: AppTheme.light,
             initialRoute: AppRoutes.splash,
             onGenerateRoute: AppRouter.onGenerateRoute,
-            navigatorObservers: [AnalyticsRouteObserver()],
+            navigatorObservers: [AnalyticsRouteObserver(), _callRouteObserver],
           ),
         ),
       ),
     );
+  }
+}
+
+/// Tracks active navigator routes so ending a call pops both the call screen
+/// and any dialogs/sheets opened on top of it.
+class CallRouteObserver extends NavigatorObserver {
+  final List<Route<dynamic>> _stack = [];
+
+  static bool isCallRoute(Route<dynamic> route) =>
+      route.settings.name == AppRoutes.incomingCall ||
+      route.settings.name == AppRoutes.videoCall;
+
+  bool get hasCallRoute => _stack.any(isCallRoute);
+
+  /// The route directly underneath the lowest active call route, or `null`.
+  Route<dynamic>? baseRouteBeforeCall() {
+    final idx = _stack.indexWhere(isCallRoute);
+    if (idx <= 0) return null;
+    return _stack[idx - 1];
+  }
+
+  /// The current incoming-call route if present (used before replacing it).
+  bool get hasDialogOverIncoming {
+    final idx = _stack.indexWhere(
+      (r) => r.settings.name == AppRoutes.incomingCall,
+    );
+    return idx != -1 && idx < _stack.length - 1;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _stack.add(route);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _stack.remove(route);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _stack.remove(route);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) {
+      final idx = _stack.indexOf(oldRoute);
+      if (idx != -1) {
+        if (newRoute != null) {
+          _stack[idx] = newRoute;
+        } else {
+          _stack.removeAt(idx);
+        }
+        return;
+      }
+    }
+    if (newRoute != null) _stack.add(newRoute);
   }
 }
 
@@ -248,14 +305,12 @@ class CallScreensListener extends StatelessWidget {
     super.key,
     required this.navigatorKey,
     required this.child,
+    this.routeObserver,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
   final Widget child;
-
-  static bool _isCallRoute(Route<dynamic> route) =>
-      route.settings.name == AppRoutes.incomingCall ||
-      route.settings.name == AppRoutes.videoCall;
+  final CallRouteObserver? routeObserver;
 
   @override
   Widget build(BuildContext context) {
@@ -270,11 +325,28 @@ class CallScreensListener extends StatelessWidget {
               case CallPhase.ringing:
                 navigator.pushNamed(AppRoutes.incomingCall);
               case CallPhase.connecting:
+                if (routeObserver?.hasDialogOverIncoming ?? false) {
+                  navigator.popUntil(
+                    (r) =>
+                        r.settings.name == AppRoutes.incomingCall || r.isFirst,
+                  );
+                }
                 navigator.pushReplacementNamed(AppRoutes.videoCall);
               case CallPhase.active:
                 break;
               case CallPhase.idle:
-                navigator.popUntil((route) => !_isCallRoute(route));
+                final observer = routeObserver;
+                if (observer != null) {
+                  if (!observer.hasCallRoute) break;
+                  final base = observer.baseRouteBeforeCall();
+                  navigator.popUntil(
+                    (route) => route == base || route.isFirst,
+                  );
+                } else {
+                  navigator.popUntil(
+                    (route) => !CallRouteObserver.isCallRoute(route),
+                  );
+                }
             }
           },
         ),

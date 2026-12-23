@@ -406,7 +406,10 @@ class AppStrings {
 
   // Chat images.
   static const String imageMessagePreview = '📷 Photo';
-  static const String imageTooLarge = 'Images must be 2MB or smaller.';
+  static String imageTooLarge([num maxMb = 3]) {
+    final label = maxMb % 1 == 0 ? '${maxMb.toInt()}' : '$maxMb';
+    return 'Image must be under $label MB';
+  }
   static const String imageUnavailable = 'Image unavailable';
   static const String imagePickFailed =
       'Could not open the camera or gallery. Check app permissions.';

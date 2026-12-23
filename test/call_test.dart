@@ -348,6 +348,96 @@ void main() {
       await _teardown(tester);
     });
 
+    testWidgets(
+      'caller quitting Agora explicitly (dropped=false) ends the call quickly',
+      (tester) async {
+        final c = await _signedIn(tester);
+        await _ring(tester, c);
+        await _accept(tester, c);
+        c.engine.emit(const EngineRemoteJoined(42));
+        await _settle(tester);
+
+        c.engine.emit(const EngineRemoteLeft(42, dropped: false));
+        await tester.pump(const Duration(seconds: 1, milliseconds: 200));
+        await _settle(tester);
+
+        expect(find.byType(VideoCallScreen), findsNothing);
+        expect(c.emitted(SocketEvents.callEnd), hasLength(1));
+        await _teardown(tester);
+      },
+    );
+
+    testWidgets('call:ended with nested call._id closes the active call', (
+      tester,
+    ) async {
+      final c = await _signedIn(tester);
+      await _ring(tester, c);
+      await _accept(tester, c);
+      c.socket.serverEmit(SocketEvents.callEnded, {
+        'call': {'_id': 'call-1'},
+        'durationSeconds': 22,
+        'reason': 'hangup',
+      });
+      await _settle(tester);
+      expect(find.byType(VideoCallScreen), findsNothing);
+      expect(c.engine.inChannel, isFalse);
+      await _teardown(tester);
+    });
+
+    testWidgets(
+      'call:ended (out_of_diamonds / without callId) closes open dialog AND VideoCallScreen',
+      (tester) async {
+        final c = await _signedIn(tester);
+        await _ring(tester, c);
+        await _accept(tester, c);
+        c.engine.emit(const EngineRemoteJoined(42));
+        await _settle(tester);
+
+        // Open a dialog above VideoCallScreen (e.g. an alert/confirmation).
+        final videoCtx = tester.element(find.byType(VideoCallScreen));
+        showDialog<void>(
+          context: videoCtx,
+          builder: (_) => const AlertDialog(title: Text('Overlay popup')),
+        );
+        await _settle(tester);
+        expect(find.text('Overlay popup'), findsOneWidget);
+        expect(find.byType(VideoCallScreen), findsOneWidget);
+
+        // Server emits call:ended (even without callId) -> must close BOTH.
+        c.socket.serverEmit(SocketEvents.callEnded, {
+          'durationSeconds': 185,
+          'reason': 'out_of_diamonds',
+        });
+        await _settle(tester);
+
+        expect(find.text('Overlay popup'), findsNothing);
+        expect(find.byType(VideoCallScreen), findsNothing);
+        expect(c.engine.inChannel, isFalse);
+        expect(c.engine.leaveCount, 1);
+        expect(find.text(AppStrings.callEndedOutOfDiamonds), findsOneWidget);
+        await _teardown(tester);
+      },
+    );
+
+    testWidgets('call:ended with reason max_duration closes the call', (
+      tester,
+    ) async {
+      final c = await _signedIn(tester);
+      await _ring(tester, c);
+      await _accept(tester, c);
+      c.socket.serverEmit(SocketEvents.callEnded, {
+        'callId': 'call-1',
+        'durationSeconds': 300,
+        'reason': 'max_duration',
+      });
+      await _settle(tester);
+
+      expect(find.byType(VideoCallScreen), findsNothing);
+      expect(c.engine.inChannel, isFalse);
+      expect(find.text(AppStrings.callEndedAfter('05:00')), findsOneWidget);
+      await _teardown(tester);
+    });
+
     testWidgets('an engine failure (e.g. token expired) ends the call', (
       tester,
     ) async {

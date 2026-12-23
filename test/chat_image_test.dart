@@ -121,32 +121,81 @@ void main() {
     );
 
     test(
-      'accepts exactly 2MB but refuses anything bigger without uploading',
+      'accepts up to default 3MB and refuses anything bigger without uploading',
       () async {
         final api = FakeApi()
           ..routes['POST /partners/chats/c1/messages/image'] = _uploadReply;
         final deps = await fakeDependencies(api);
 
+        expect(deps.chats.maxImageMb, 3);
         await deps.chats.sendImage(
           'c1',
-          _fileOfSize(ChatRepository.maxImageBytes).path,
+          _fileOfSize(deps.chats.maxImageBytes).path,
         );
         expect(api.paths('POST'), hasLength(1));
 
         await expectLater(
           deps.chats.sendImage(
             'c1',
-            _fileOfSize(ChatRepository.maxImageBytes + 1).path,
+            _fileOfSize(deps.chats.maxImageBytes + 1).path,
           ),
           throwsA(
             isA<ApiException>().having(
               (e) => e.message,
               'message',
-              AppStrings.imageTooLarge,
+              AppStrings.imageTooLarge(3),
             ),
           ),
         );
         // Still just the one upload.
+        expect(api.paths('POST'), hasLength(1));
+      },
+    );
+
+    test(
+      'reads dynamic maxImageMb from GET /partners/chats and updates client check',
+      () async {
+        final api = FakeApi();
+        api.routes['GET /partners/chats'] = (_) => const FakeReply({
+          'page': 1,
+          'limit': 10,
+          'total': 0,
+          'maxImageMb': 5,
+          'conversations': <Map<String, dynamic>>[],
+        });
+        api.routes['POST /partners/chats/c1/messages/image'] = _uploadReply;
+        final deps = await fakeDependencies(api);
+
+        await deps.chats.fetchChats();
+        expect(deps.chats.maxImageMb, 5);
+        expect(deps.chats.maxImageBytes, 5 * 1024 * 1024);
+
+        // A 4MB file succeeds once server increases limit to 5 MB.
+        await deps.chats.sendImage('c1', _fileOfSize(4 * 1024 * 1024).path);
+        expect(api.paths('POST'), hasLength(1));
+
+        // Admin lowers limit to 1 MB -> next fetchChats reflects 1 MB.
+        api.routes['GET /partners/chats'] = (_) => const FakeReply({
+          'page': 1,
+          'limit': 10,
+          'total': 0,
+          'maxImageMb': 1,
+          'conversations': <Map<String, dynamic>>[],
+        });
+        await deps.chats.fetchChats();
+        expect(deps.chats.maxImageMb, 1);
+
+        await expectLater(
+          deps.chats.sendImage('c1', _fileOfSize(2 * 1024 * 1024).path),
+          throwsA(
+            isA<ApiException>().having(
+              (e) => e.message,
+              'message',
+              AppStrings.imageTooLarge(1),
+            ),
+          ),
+        );
+        // Still just the 1 earlier upload.
         expect(api.paths('POST'), hasLength(1));
       },
     );
@@ -161,6 +210,7 @@ void main() {
 
     for (final (status, message) in [
       (400, 'image must be an image file'),
+      (400, 'Image size must not exceed 3 MB'),
       (400, 'File is too large'),
       (400, 'image file is required'),
       (403, 'Not a participant of this conversation'),
@@ -347,8 +397,10 @@ void main() {
     ) async {
       _size(tester);
       final api = FakeApi();
-      final photo = _fileOfSize(ChatRepository.maxImageBytes + 10);
-      final deps = await fakeDependencies(api, imagePath: photo.path);
+      final deps = await fakeDependencies(
+        api,
+        imagePath: _fileOfSize(ChatRepository.defaultMaxImageMb.toInt() * 1024 * 1024 + 10).path,
+      );
       await tester.pumpWidget(_harness(deps, AppRoutes.chatDetails, _rahul));
       await tester.pumpAndSettle();
 
@@ -363,7 +415,7 @@ void main() {
       });
       await _settle(tester);
 
-      expect(find.text(AppStrings.imageTooLarge), findsOneWidget);
+      expect(find.text(AppStrings.imageTooLarge(3)), findsOneWidget);
       expect(
         api.paths('POST'),
         isNot(contains('/partners/chats/c1/messages/image')),

@@ -29,6 +29,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     this._permissions = const CallPermissions(),
     this.ringTimeout = const Duration(seconds: 45),
     this.remoteGoneTimeout = const Duration(seconds: 8),
+    this.remoteQuitTimeout = const Duration(seconds: 1),
     this.tick = const Duration(seconds: 1),
   }) : super(const CallState()) {
     on<_CallIncoming>(_onIncoming);
@@ -51,8 +52,14 @@ class CallBloc extends Bloc<CallEvent, CallState> {
 
     _subscriptions = [
       _repository.incomingCalls.listen((c) => add(_CallIncoming(c))),
-      _repository.missedCalls.listen((id) => add(_CallMissed(id))),
-      _repository.endedCalls.listen((c) => add(_CallEnded(c))),
+      _repository.missedCalls.listen((id) {
+        _markTerminated(id);
+        add(_CallMissed(id));
+      }),
+      _repository.endedCalls.listen((c) {
+        if (c.callId.isNotEmpty) _markTerminated(c.callId);
+        add(_CallEnded(c));
+      }),
       _repository.earningCredits.listen((e) => add(_CallEarningCredited(e))),
       _engine.events.listen((e) => add(_CallEngineEvent(e))),
     ];
@@ -69,14 +76,25 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   /// Safety net if `call:missed` never arrives (server rings ~30s).
   final Duration ringTimeout;
 
-  /// How long to wait for `call:ended` after the caller leaves the channel.
+  /// How long to wait for `call:ended` after the caller drops unexpectedly.
   final Duration remoteGoneTimeout;
+
+  /// Short grace before closing when the caller intentionally leaves Agora.
+  final Duration remoteQuitTimeout;
   final Duration tick;
 
   late final List<StreamSubscription<Object?>> _subscriptions;
+  final Set<String> _terminatedCallIds = {};
   Timer? _ringTimer;
   Timer? _remoteGoneTimer;
   StreamSubscription<void>? _clock;
+
+  void _markTerminated(String callId) {
+    if (_terminatedCallIds.length >= 20) {
+      _terminatedCallIds.remove(_terminatedCallIds.first);
+    }
+    _terminatedCallIds.add(callId);
+  }
 
   // Ringing.
 
@@ -103,7 +121,10 @@ class CallBloc extends Bloc<CallEvent, CallState> {
 
   void _onMissed(_CallMissed event, Emitter<CallState> emit) {
     if (state.call?.callId != event.callId) return;
-    if (state.phase != CallPhase.ringing) return;
+    if (state.phase != CallPhase.ringing &&
+        !(state.phase == CallPhase.connecting && state.remoteUid == null)) {
+      return;
+    }
     logAgoraPartner(
       'callId=${event.callId}: server sent call:missed — closing the '
       'ringing screen',
@@ -186,6 +207,14 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       );
       return;
     }
+    if (_terminatedCallIds.contains(call.callId) ||
+        state.call?.callId != call.callId) {
+      logAgoraPartner(
+        'accept() aborted for callId=${call.callId} — call ended while '
+        'requesting permissions',
+      );
+      return;
+    }
     logAgoraPartner('permission granted — validating partner id / Agora uid');
     final uid = _repository.localUid;
     if (uid == null) {
@@ -216,7 +245,8 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       return;
     }
     // Ended or missed while the accept was in flight.
-    if (state.call?.callId != call.callId) {
+    if (_terminatedCallIds.contains(call.callId) ||
+        state.call?.callId != call.callId) {
       logAgoraPartner(
         'accept() for callId=${call.callId} resolved but the call is no '
         'longer current (missed/ended meanwhile) — not joining Agora',
@@ -302,11 +332,13 @@ class CallBloc extends Bloc<CallEvent, CallState> {
           'dropped=$dropped',
         );
         emit(state.copyWith(remoteUid: null, isReconnecting: dropped));
-        // The server normally sends call:ended; if it doesn't, hang up.
+        // If the user explicitly left Agora (dropped == false), end after a
+        // short grace if call:ended doesn't arrive first; if dropped == true,
+        // wait the full reconnect window.
         _remoteGoneTimer?.cancel();
         _remoteGoneTimer = Timer(
-          remoteGoneTimeout,
-          () => add(_CallRemoteGone(call.callId)),
+          dropped ? remoteGoneTimeout : remoteQuitTimeout,
+          () => add(_CallRemoteGone(call.callId, dropped: dropped)),
         );
       case EngineReconnecting():
         logAgoraPartner('callId=${call.callId}: engine is reconnecting');
@@ -330,14 +362,16 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     if (call == null || call.callId != event.callId || !state.isInCall) return;
     if (state.remoteUid != null) return;
     logAgoraPartner(
-      'callId=${event.callId}: no call:ended arrived '
-      '${remoteGoneTimeout.inSeconds}s after the remote left — ending '
-      'locally as connection lost',
+      'callId=${event.callId}: no call:ended arrived after remote left '
+      '(dropped=${event.dropped}) — ending locally',
     );
     await _endLocally(
       emit,
       call,
-      message: _summary(null, CallEndReason.connectionLost),
+      message: _summary(
+        null,
+        event.dropped ? CallEndReason.connectionLost : CallEndReason.hangup,
+      ),
     );
   }
 
@@ -369,13 +403,29 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     );
     _stopTimers();
     emit(state.cleared().withNotice(message, isError: isError));
-    await _engine.leave();
+    // Emit call:end immediately in parallel with leaving Agora so the user's
+    // call cuts right away even if engine teardown fails or takes time.
+    await Future.wait([
+      _leaveEngineSafely(),
+      _sendEndSafely(call.callId),
+    ]);
+  }
+
+  Future<void> _leaveEngineSafely() async {
     try {
-      await _repository.end(call.callId);
+      await _engine.leave();
+    } catch (e) {
+      logAgoraPartner('engine.leave() error during end (ignored): $e');
+    }
+  }
+
+  Future<void> _sendEndSafely(String callId) async {
+    try {
+      await _repository.end(callId);
     } catch (e) {
       // Already ended on the server, or offline: the server cleans up.
       logAgoraPartner(
-        'call:end for callId=${call.callId} failed (likely already over '
+        'call:end for callId=$callId failed (likely already over '
         'on the server): $e',
       );
     }
@@ -383,10 +433,17 @@ class CallBloc extends Bloc<CallEvent, CallState> {
 
   Future<void> _onEnded(_CallEnded event, Emitter<CallState> emit) async {
     final call = state.call;
-    if (call == null || call.callId != event.ended.callId) {
+    if (call == null) {
+      logAgoraPartner(
+        'call:ended for callId=${event.ended.callId} arrived while idle — '
+        'ignoring',
+      );
+      return;
+    }
+    if (event.ended.callId.isNotEmpty && call.callId != event.ended.callId) {
       logAgoraPartner(
         'call:ended for callId=${event.ended.callId} does not match the '
-        'current call (${call?.callId}) — ignoring',
+        'current call (${call.callId}) — ignoring',
       );
       return;
     }
@@ -407,7 +464,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     final message = _summary(event.ended.durationSeconds, event.ended.reason);
     _stopTimers();
     emit(state.cleared().withNotice(message));
-    await _engine.leave();
+    await _leaveEngineSafely();
   }
 
   /// "Call ended • 02:15", or why it ended.

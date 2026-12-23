@@ -71,8 +71,14 @@ class _OutgoingGraceExpired extends OutgoingCallEvent {
   const _OutgoingGraceExpired();
 }
 
-class _OutgoingDurationExpired extends OutgoingCallEvent {
-  const _OutgoingDurationExpired();
+/// The remote user left the channel and no `call:ended` followed.
+class _OutgoingRemoteGone extends OutgoingCallEvent {
+  const _OutgoingRemoteGone(this.callId, {this.dropped = true});
+  final String callId;
+  final bool dropped;
+
+  @override
+  List<Object?> get props => [callId, dropped];
 }
 
 class _OutgoingEngineEvent extends OutgoingCallEvent {

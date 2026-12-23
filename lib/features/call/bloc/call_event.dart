@@ -83,11 +83,12 @@ class _CallRingExpired extends CallEvent {
 
 /// The caller left the channel and no `call:ended` followed.
 class _CallRemoteGone extends CallEvent {
-  const _CallRemoteGone(this.callId);
+  const _CallRemoteGone(this.callId, {this.dropped = true});
   final String callId;
+  final bool dropped;
 
   @override
-  List<Object?> get props => [callId];
+  List<Object?> get props => [callId, dropped];
 }
 
 class _CallEarningCredited extends CallEvent {

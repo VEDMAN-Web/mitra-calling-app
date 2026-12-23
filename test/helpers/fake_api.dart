@@ -192,6 +192,7 @@ class FakeApi implements HttpClientAdapter {
       'page': 1,
       'limit': 10,
       'total': 2,
+      'maxImageMb': 3,
       'conversations': [
         {
           '_id': 'c1',

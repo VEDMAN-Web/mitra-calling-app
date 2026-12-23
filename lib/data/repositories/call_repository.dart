@@ -42,7 +42,7 @@ class CallRepository {
   /// Call ids whose ring timed out (`call:missed`).
   Stream<String> get missedCalls => _realtime.missed
       .map((data) {
-        final id = Json.id(Json.map(data)['callId']);
+        final id = extractCallId(data);
         logAgoraPartner(
           id.isEmpty
               ? 'call:missed payload had no callId'
@@ -86,7 +86,7 @@ class CallRepository {
   /// The user declined a call this partner started.
   Stream<String> get declinedCalls => _realtime.declined
       .map((data) {
-        final id = Json.id(Json.map(data)['callId']);
+        final id = extractCallId(data);
         logAgoraPartner(
           id.isEmpty
               ? 'call:declined payload had no callId'
@@ -161,8 +161,7 @@ class CallRepository {
     final ack = _checked(await _realtime.start(userId));
     final channel = Json.string(ack['channel']) ?? '';
     final token = Json.string(ack['token']) ?? '';
-    final call = Json.map(ack['call']);
-    final callId = Json.id(call['_id'] ?? call['id'] ?? ack['callId']);
+    final callId = extractCallId(ack);
     logAgoraPartner(
       'startCall(): callId="${callId.isEmpty ? 'MISSING' : callId}" '
       'channel="${channel.isEmpty ? 'MISSING' : channel}" '

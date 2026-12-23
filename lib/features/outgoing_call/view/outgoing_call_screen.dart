@@ -62,32 +62,44 @@ class _OutgoingCallViewState extends State<_OutgoingCallView> {
         child: Scaffold(
           backgroundColor: AppColors.callControl,
           body: BlocConsumer<OutgoingCallBloc, OutgoingCallState>(
-            listenWhen: (p, c) => p.noticeId != c.noticeId && c.notice != null,
+            listenWhen: (p, c) =>
+                (p.phase != c.phase && c.phase == OutgoingCallPhase.ended) ||
+                (p.noticeId != c.noticeId && c.notice != null),
             listener: (context, state) {
               if (state.phase != OutgoingCallPhase.ended) return;
               if (!context.mounted || _closed) return;
               _closed = true;
+              final navigator = Navigator.of(context);
+              final selfRoute = ModalRoute.of(context);
+              // Pop any dialog/popup pushed on top of OutgoingCallScreen first
+              // so Navigator.pop() always closes the full call screen too.
+              if (selfRoute != null && selfRoute.isActive) {
+                navigator.popUntil(
+                  (route) => route == selfRoute || route.isFirst,
+                );
+              }
               if (state.unanswered) {
                 // The page that started the call shows the "User is Busy"
                 // dialog once this result comes back.
-                Navigator.of(context).pop(true);
+                if (navigator.canPop()) navigator.pop(true);
                 return;
               }
-              // Shown on this screen's own ScaffoldMessenger before popping,
-              // so it isn't lost and the (about to be removed) context is
-              // never used again afterwards.
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(
-                  SnackBar(
-                    content: Text(state.notice!),
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: state.noticeIsError
-                        ? AppColors.decline
-                        : AppColors.success,
-                  ),
-                );
-              Navigator.of(context).pop();
+              // Shown on the root ScaffoldMessenger before popping so it isn't
+              // lost and the (about to be removed) context is not reused.
+              if (state.notice != null) {
+                ScaffoldMessenger.maybeOf(context)
+                  ?..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(state.notice!),
+                      behavior: SnackBarBehavior.floating,
+                      backgroundColor: state.noticeIsError
+                          ? AppColors.decline
+                          : AppColors.success,
+                    ),
+                  );
+              }
+              if (navigator.canPop()) navigator.pop();
             },
             builder: (context, state) => state.isInCall
                 ? _LiveCallView(state: state)
