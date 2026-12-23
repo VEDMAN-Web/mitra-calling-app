@@ -85,6 +85,9 @@ class ApiEndpoints {
   /// POST `{callId}`: stops the video publisher of a [callToken] call.
   static const String stopPublisher = '/api/calls/agora-publisher/stop';
 
+  /// GET returns active free floating emojis configured in Admin (`{emojis: [...]}`).
+  static const String callEmojis = '/api/calls/emojis';
+
   /// POST `{partnerId, reason, note?}`: reports a partner for admin review.
   /// `201 {report}`; `409` when this user already has an open report
   /// against that partner.

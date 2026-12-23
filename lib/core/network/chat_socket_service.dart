@@ -354,6 +354,7 @@ class ChatSocketService {
     'call:diamonds_deducted',
     'call:free_trial_started',
     'call:low_diamonds',
+    'call:emoji',
   ];
 
   /// `call:start {partnerId}`: rings the partner. Ack
@@ -465,6 +466,25 @@ class ChatSocketService {
       await _request('call:decline_continue', {'callId': callId});
     } catch (e, stack) {
       ChatLog.failure('call:decline_continue failed', e, stack);
+    }
+  }
+
+  /// `call:emoji {callId, emojiId, emoji}`: sends a free floating reaction
+  /// during an ongoing call. Expected rate-limit / state acks (`Slow down`,
+  /// `Call is not ongoing`) are ignored gracefully.
+  Future<void> sendCallEmoji({
+    required String callId,
+    required String emojiId,
+    required String emoji,
+  }) async {
+    try {
+      await _request('call:emoji', {
+        'callId': callId,
+        if (emojiId.isNotEmpty) 'emojiId': emojiId,
+        'emoji': emoji,
+      });
+    } catch (e, stack) {
+      ChatLog.failure('call:emoji failed', e, stack);
     }
   }
 

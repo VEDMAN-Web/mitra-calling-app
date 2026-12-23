@@ -4,6 +4,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/network/api_service.dart';
 import '../../core/network/chat_socket_service.dart';
 import '../models/call_eligibility_response.dart';
+import '../models/call_emoji.dart';
 import '../models/call_token.dart';
 import '../models/discover_response.dart';
 import '../models/favorites_response.dart';
@@ -195,5 +196,12 @@ class DiscoverRepository {
   /// over. Throws `ApiException` on failure.
   Future<void> stopPublisher(String callId) async {
     await _api.post(ApiEndpoints.stopPublisher, data: {'callId': callId});
+  }
+
+  /// `GET /api/calls/emojis`: active free floating video-call emojis
+  /// configured in Admin. Throws `ApiException` on failure.
+  Future<List<CallEmoji>> getCallEmojis() async {
+    final response = await _api.get(ApiEndpoints.callEmojis);
+    return CallEmoji.listFromJson(response.data);
   }
 }

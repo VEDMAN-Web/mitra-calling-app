@@ -20,6 +20,7 @@ import '../../../core/network/chat_socket_service.dart';
 import '../../../core/network/token_manager.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/network_image_fallback.dart';
+import '../../../data/models/call_emoji.dart';
 import '../../../data/models/call_token.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -27,6 +28,7 @@ import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
+import 'call_emoji_overlay.dart';
 import 'continue_call_dialog.dart';
 
 /// Plays a partner's direct `videoUrl` full-screen on [VideoCallScreen],
@@ -276,6 +278,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
   bool _closed = false;
   bool _continueDialogOpen = false;
   ValueNotifier<bool>? _continueCancelSignal;
+  final CallEmojiOverlayController _emojiController =
+      CallEmojiOverlayController();
+  List<CallEmoji> _emojis = const [];
+  bool _emojiPickerOpen = false;
+  Timer? _emojiAutoHideTimer;
+  DateTime? _lastEmojiSentAt;
   late bool _isFreeCall = widget.isFreeCall;
   late int _freeCallSeconds = widget.isFreeCall
       ? (widget.maxCallDuration?.inSeconds ?? 30)
@@ -303,6 +311,59 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _startMaxDurationTimer();
     _connectToAgora();
     _setUpCamera();
+    unawaited(_loadEmojis());
+  }
+
+  Future<void> _loadEmojis() async {
+    try {
+      final list = await _repository.getCallEmojis();
+      if (!mounted || _closed || list.isEmpty) return;
+      setState(() => _emojis = list);
+    } catch (_) {
+      // Optional enhancement: missing/failed fetch keeps emoji button hidden.
+    }
+  }
+
+  void _toggleEmojiPicker() {
+    if (_emojis.isEmpty) return;
+    final next = !_emojiPickerOpen;
+    setState(() => _emojiPickerOpen = next);
+    if (next) {
+      _resetEmojiAutoHide();
+    } else {
+      _emojiAutoHideTimer?.cancel();
+    }
+  }
+
+  void _resetEmojiAutoHide() {
+    _emojiAutoHideTimer?.cancel();
+    _emojiAutoHideTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && !_closed && _emojiPickerOpen) {
+        setState(() => _emojiPickerOpen = false);
+      }
+    });
+  }
+
+  void _onEmojiSelected(CallEmoji item) {
+    if (_closed || _ended || !_playbackStarted) return;
+    final id = _callId;
+    if (id == null) return;
+    final now = DateTime.now();
+    final last = _lastEmojiSentAt;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 300)) {
+      return;
+    }
+    _lastEmojiSentAt = now;
+    _resetEmojiAutoHide();
+    _emojiController.spawn(item.emoji);
+    unawaited(
+      _calls.sendCallEmoji(
+        callId: id,
+        emojiId: item.id,
+        emoji: item.emoji,
+      ),
+    );
   }
 
   /// Gets this call's token (unless already provided via [widget.initialToken])
@@ -609,6 +670,11 @@ class _VideoCallViewState extends State<VideoCallScreen>
         if (balance is num) {
           widget.onDiamondBalanceUpdated?.call(balance.toInt());
         }
+      case 'call:emoji':
+        final reaction = CallEmojiReaction.fromPayload(event.data);
+        if (reaction == null) break;
+        if (reaction.senderRole == 'user') break;
+        _emojiController.spawn(reaction.emoji, fromPartner: true);
     }
   }
 
@@ -1040,6 +1106,8 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _continueCancelSignal?.dispose();
     _continueCancelSignal = null;
     _publisherTimer?.cancel();
+    _emojiAutoHideTimer?.cancel();
+    _emojiController.dispose();
     _agoraEvents?.cancel();
     _callSocketEvents?.cancel();
     unawaited(_disposeDirectVideoPlayer());
@@ -1103,6 +1171,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
                   ),
                 ),
               ),
+              Positioned.fill(
+                child: FloatingEmojiOverlay(controller: _emojiController),
+              ),
               SafeArea(
                 child: Column(
                   children: [
@@ -1114,10 +1185,20 @@ class _VideoCallViewState extends State<VideoCallScreen>
                           : 0,
                     ),
                     const Spacer(),
+                    if (_playbackStarted &&
+                        _emojiPickerOpen &&
+                        _emojis.isNotEmpty)
+                      CallEmojiPickerBar(
+                        emojis: _emojis,
+                        onSelected: _onEmojiSelected,
+                      ),
                     _CallControls(
                       muted: _muted,
                       speakerOn: _speakerOn,
                       canFlip: _camera != null && _cameras.length > 1,
+                      showEmoji: _playbackStarted && _emojis.isNotEmpty,
+                      emojiOpen: _emojiPickerOpen,
+                      onEmojiToggle: _toggleEmojiPicker,
                       onMute: _toggleMute,
                       onSpeaker: _toggleSpeaker,
                       onFlip: _flipCamera,
@@ -1424,18 +1505,25 @@ class _CallControls extends StatelessWidget {
     required this.onSpeaker,
     required this.onFlip,
     required this.onEnd,
+    this.showEmoji = false,
+    this.emojiOpen = false,
+    this.onEmojiToggle,
   });
 
   final bool muted;
   final bool speakerOn;
   final bool canFlip;
+  final bool showEmoji;
+  final bool emojiOpen;
   final VoidCallback onMute;
   final VoidCallback onSpeaker;
   final VoidCallback onFlip;
   final VoidCallback onEnd;
+  final VoidCallback? onEmojiToggle;
 
   @override
   Widget build(BuildContext context) {
+    final compact = showEmoji;
     return Container(
       margin: const EdgeInsets.fromLTRB(
         AppDimensions.lg,
@@ -1443,8 +1531,8 @@ class _CallControls extends StatelessWidget {
         AppDimensions.lg,
         AppDimensions.lg,
       ),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppDimensions.md,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? AppDimensions.sm : AppDimensions.md,
         vertical: AppDimensions.md,
       ),
       decoration: BoxDecoration(
@@ -1461,6 +1549,7 @@ class _CallControls extends StatelessWidget {
                 : Icons.volume_down_rounded,
             label: AppStrings.callSpeaker,
             active: speakerOn,
+            compact: compact,
             onTap: onSpeaker,
           ),
           _ControlButton(
@@ -1468,6 +1557,7 @@ class _CallControls extends StatelessWidget {
             icon: Icons.cameraswitch_rounded,
             label: AppStrings.callFlip,
             active: false,
+            compact: compact,
             onTap: canFlip ? onFlip : null,
           ),
           _ControlButton(
@@ -1475,13 +1565,24 @@ class _CallControls extends StatelessWidget {
             icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
             label: muted ? AppStrings.callUnmute : AppStrings.callMute,
             active: muted,
+            compact: compact,
             onTap: onMute,
           ),
+          if (showEmoji)
+            _ControlButton(
+              key: const ValueKey('call-emoji'),
+              icon: Icons.emoji_emotions_rounded,
+              label: AppStrings.callEmoji,
+              active: emojiOpen,
+              compact: compact,
+              onTap: onEmojiToggle,
+            ),
           _ControlButton(
             key: const ValueKey('call-end'),
             icon: Icons.call_end_rounded,
             label: AppStrings.callEnd,
             background: const Color(0xFFE53935),
+            compact: compact,
             onTap: onEnd,
           ),
         ],
@@ -1497,6 +1598,7 @@ class _ControlButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.active = false,
+    this.compact = false,
     this.background,
   });
 
@@ -1504,6 +1606,7 @@ class _ControlButton extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
   final bool active;
+  final bool compact;
   final Color? background;
 
   @override
@@ -1515,6 +1618,8 @@ class _ControlButton extends StatelessWidget {
     final fg = background != null
         ? Colors.white
         : (active ? AppColors.vipDark : Colors.white);
+    final size = compact ? 46.0 : 54.0;
+    final iconSize = compact ? 22.0 : 26.0;
     return Opacity(
       opacity: enabled ? 1 : 0.45,
       child: Column(
@@ -1527,9 +1632,9 @@ class _ControlButton extends StatelessWidget {
               customBorder: const CircleBorder(),
               onTap: onTap,
               child: SizedBox(
-                width: 54,
-                height: 54,
-                child: Icon(icon, color: fg, size: 26),
+                width: size,
+                height: size,
+                child: Icon(icon, color: fg, size: iconSize),
               ),
             ),
           ),

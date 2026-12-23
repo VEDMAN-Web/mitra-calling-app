@@ -126,3 +126,13 @@ class RealCallDiamondBalanceSynced extends RealCallEvent {
 class RealCallLowDiamondDismissed extends RealCallEvent {
   const RealCallLowDiamondDismissed();
 }
+
+/// User tapped a free floating emoji reaction during an active real call.
+class RealCallEmojiSent extends RealCallEvent {
+  const RealCallEmojiSent(this.emoji);
+
+  final CallEmoji emoji;
+
+  @override
+  List<Object?> get props => [emoji];
+}

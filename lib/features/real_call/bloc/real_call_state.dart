@@ -34,6 +34,9 @@ class RealCallState extends Equatable {
     this.lowDiamondBalance = 20,
     this.lowDiamondRequired = 20,
     this.lowDiamondMessage,
+    this.emojiNotice = 0,
+    this.lastEmoji,
+    this.lastEmojiFromPartner = false,
   });
 
   final RealCallStatus status;
@@ -119,6 +122,15 @@ class RealCallState extends Equatable {
   /// Optional server message sent with `call:low_diamonds`.
   final String? lowDiamondMessage;
 
+  /// Bumped each time a floating emoji reaction should animate on screen.
+  final int emojiNotice;
+
+  /// Latest floating emoji to animate when [emojiNotice] changes.
+  final String? lastEmoji;
+
+  /// True when [lastEmoji] arrived from the partner over `call:emoji`.
+  final bool lastEmojiFromPartner;
+
   bool get isCallActive => status != RealCallStatus.idle;
 
   RealCallState copyWith({
@@ -141,6 +153,9 @@ class RealCallState extends Equatable {
     int? lowDiamondBalance,
     int? lowDiamondRequired,
     String? lowDiamondMessage,
+    int? emojiNotice,
+    String? lastEmoji,
+    bool? lastEmojiFromPartner,
   }) => RealCallState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
@@ -170,6 +185,9 @@ class RealCallState extends Equatable {
     lowDiamondBalance: lowDiamondBalance ?? this.lowDiamondBalance,
     lowDiamondRequired: lowDiamondRequired ?? this.lowDiamondRequired,
     lowDiamondMessage: lowDiamondMessage ?? this.lowDiamondMessage,
+    emojiNotice: emojiNotice ?? this.emojiNotice,
+    lastEmoji: lastEmoji ?? this.lastEmoji,
+    lastEmojiFromPartner: lastEmojiFromPartner ?? this.lastEmojiFromPartner,
   );
 
   @override
@@ -200,5 +218,8 @@ class RealCallState extends Equatable {
     lowDiamondBalance,
     lowDiamondRequired,
     lowDiamondMessage,
+    emojiNotice,
+    lastEmoji,
+    lastEmojiFromPartner,
   ];
 }

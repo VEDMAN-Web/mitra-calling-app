@@ -76,6 +76,7 @@ class AppStrings {
   static String get callUnmute => _t('Unmute', 'अनम्यूट करें');
   static String get callSpeaker => _t('Speaker', 'स्पीकर');
   static String get callFlip => _t('Flip', 'कैमरा बदलें');
+  static String get callEmoji => _t('Emoji', 'इमोजी');
   static String get callEnd => _t('End', 'समाप्त करें');
   static String get callMicUnavailable => _t(
     "Couldn't turn on the microphone",

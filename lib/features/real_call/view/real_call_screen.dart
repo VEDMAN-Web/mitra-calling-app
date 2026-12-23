@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -7,6 +9,9 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/network_image_fallback.dart';
+import '../../../data/models/call_emoji.dart';
+import '../../../data/repositories/discover_repository.dart';
+import '../../video_call/view/call_emoji_overlay.dart';
 import '../../video_call/view/continue_call_dialog.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/real_call_bloc.dart';
@@ -41,6 +46,52 @@ class _RealCallScreenState extends State<RealCallScreen> {
   bool _lowDiamondDialogOpen = false;
   ValueNotifier<bool>? _lowDiamondCancelSignal;
   RealCallState? _pendingLowDiamondState;
+  final CallEmojiOverlayController _emojiController =
+      CallEmojiOverlayController();
+  List<CallEmoji> _emojis = const [];
+  bool _emojiPickerOpen = false;
+  Timer? _emojiAutoHideTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadEmojis());
+  }
+
+  Future<void> _loadEmojis() async {
+    try {
+      final list = await context.read<DiscoverRepository>().getCallEmojis();
+      if (!mounted || list.isEmpty) return;
+      setState(() => _emojis = list);
+    } catch (_) {
+      // Optional UI enhancement: missing/failed fetch keeps emoji bar hidden.
+    }
+  }
+
+  void _toggleEmojiPicker() {
+    if (_emojis.isEmpty) return;
+    final next = !_emojiPickerOpen;
+    setState(() => _emojiPickerOpen = next);
+    if (next) {
+      _resetEmojiAutoHide();
+    } else {
+      _emojiAutoHideTimer?.cancel();
+    }
+  }
+
+  void _resetEmojiAutoHide() {
+    _emojiAutoHideTimer?.cancel();
+    _emojiAutoHideTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _emojiPickerOpen) {
+        setState(() => _emojiPickerOpen = false);
+      }
+    });
+  }
+
+  void _onEmojiSelected(CallEmoji emoji) {
+    _resetEmojiAutoHide();
+    context.read<RealCallBloc>().add(RealCallEmojiSent(emoji));
+  }
 
   @override
   void dispose() {
@@ -48,6 +99,8 @@ class _RealCallScreenState extends State<RealCallScreen> {
     _continueCancelSignal = null;
     _lowDiamondCancelSignal?.dispose();
     _lowDiamondCancelSignal = null;
+    _emojiAutoHideTimer?.cancel();
+    _emojiController.dispose();
     super.dispose();
   }
 
@@ -190,6 +243,18 @@ class _RealCallScreenState extends State<RealCallScreen> {
               listener: (_, state) => _showLowDiamondPrompt(state),
             ),
             BlocListener<RealCallBloc, RealCallState>(
+              listenWhen: (a, b) =>
+                  b.emojiNotice != a.emojiNotice && b.lastEmoji != null,
+              listener: (_, state) {
+                final emoji = state.lastEmoji;
+                if (emoji == null) return;
+                _emojiController.spawn(
+                  emoji,
+                  fromPartner: state.lastEmojiFromPartner,
+                );
+              },
+            ),
+            BlocListener<RealCallBloc, RealCallState>(
               listenWhen: (a, b) => a.isCallActive && !b.isCallActive,
               listener: (context, _) {
                 _pendingLowDiamondState = null;
@@ -247,6 +312,9 @@ class _RealCallScreenState extends State<RealCallScreen> {
                       stops: [0, 0.35],
                     ),
                   ),
+                ),
+                Positioned.fill(
+                  child: FloatingEmojiOverlay(controller: _emojiController),
                 ),
                 SafeArea(
                   child: Column(
@@ -339,10 +407,20 @@ class _RealCallScreenState extends State<RealCallScreen> {
                             const RealCallDeclinePressed(),
                           ),
                         )
-                      else
+                      else ...[
+                        if (inChannel &&
+                            _emojiPickerOpen &&
+                            _emojis.isNotEmpty)
+                          CallEmojiPickerBar(
+                            emojis: _emojis,
+                            onSelected: _onEmojiSelected,
+                          ),
                         _Controls(
                           muted: state.isMuted,
                           canFlip: inChannel,
+                          showEmoji: inChannel && _emojis.isNotEmpty,
+                          emojiOpen: _emojiPickerOpen,
+                          onEmojiToggle: _toggleEmojiPicker,
                           onMute: () => context.read<RealCallBloc>().add(
                             const RealCallMuteToggled(),
                           ),
@@ -353,6 +431,7 @@ class _RealCallScreenState extends State<RealCallScreen> {
                             const RealCallEndPressed(),
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -432,7 +511,7 @@ class _IncomingControls extends StatelessWidget {
   }
 }
 
-/// Flip, Mute and End in the same rounded bar as the video call screen.
+/// Flip, Mute, Emoji (when active & configured), and End in the same rounded bar.
 class _Controls extends StatelessWidget {
   const _Controls({
     required this.muted,
@@ -440,13 +519,19 @@ class _Controls extends StatelessWidget {
     required this.onMute,
     required this.onFlip,
     required this.onEnd,
+    this.showEmoji = false,
+    this.emojiOpen = false,
+    this.onEmojiToggle,
   });
 
   final bool muted;
   final bool canFlip;
+  final bool showEmoji;
+  final bool emojiOpen;
   final VoidCallback onMute;
   final VoidCallback onFlip;
   final VoidCallback onEnd;
+  final VoidCallback? onEmojiToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -478,6 +563,14 @@ class _Controls extends StatelessWidget {
             active: muted,
             onTap: onMute,
           ),
+          if (showEmoji)
+            _Button(
+              key: const ValueKey('real-call-emoji'),
+              icon: Icons.emoji_emotions_rounded,
+              label: AppStrings.callEmoji,
+              active: emojiOpen,
+              onTap: onEmojiToggle,
+            ),
           _Button(
             key: const ValueKey('real-call-end'),
             icon: Icons.call_end_rounded,

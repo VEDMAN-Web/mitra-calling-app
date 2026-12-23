@@ -43,4 +43,12 @@ class RealCallRepository {
   /// popup to finish the current minute without continuing.
   Future<void> declineContinue(String callId) =>
       _socket.declineContinue(callId);
+
+  /// `call:emoji {callId, emojiId, emoji}`: sends a free video call emoji
+  /// reaction over the shared socket.
+  Future<void> sendCallEmoji({
+    required String callId,
+    required String emojiId,
+    required String emoji,
+  }) => _socket.sendCallEmoji(callId: callId, emojiId: emojiId, emoji: emoji);
 }

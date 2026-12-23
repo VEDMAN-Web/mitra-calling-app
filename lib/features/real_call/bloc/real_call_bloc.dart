@@ -9,6 +9,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/permissions/permission_service.dart';
+import '../../../data/models/call_emoji.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
@@ -70,6 +71,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     on<_RealCallContinueTimedOut>(_onContinueTimedOut);
     on<RealCallDiamondBalanceSynced>(_onDiamondBalanceSynced);
     on<RealCallLowDiamondDismissed>(_onLowDiamondDismissed);
+    on<RealCallEmojiSent>(_onEmojiSent);
     _subscriptions = [
       _repository.events.listen((e) => add(_RealCallSocketEvent(e))),
       _engine.events.listen((e) => add(_RealCallEngineEvent(e))),
@@ -159,6 +161,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// Threshold used for the low-diamond transition (defaults to 20 diamonds).
   int _lowDiamondThreshold = 20;
 
+  /// Client-side 300ms throttle timestamp for live call emoji taps.
+  DateTime? _lastEmojiSentAt;
+
   /// Ends the connecting wait after [noAnswerTimeout] with no answer yet.
   Timer? _noAnswerTimer;
 
@@ -226,6 +231,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         lowDiamondBalance: state.lowDiamondBalance,
         lowDiamondRequired: state.lowDiamondRequired,
         lowDiamondMessage: state.lowDiamondMessage,
+        emojiNotice: state.emojiNotice,
+        lastEmoji: state.lastEmoji,
+        lastEmojiFromPartner: state.lastEmojiFromPartner,
       ),
     );
 
@@ -603,6 +611,22 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
             ),
           );
         }
+      case 'call:emoji':
+        if (state.status != RealCallStatus.active) break;
+        final reaction = CallEmojiReaction.fromPayload(e.event.data);
+        if (reaction == null) break;
+        final myId = (_repository.userId ?? '').trim();
+        final isOwnEcho =
+            reaction.senderRole == 'user' &&
+            (reaction.senderId.isEmpty || reaction.senderId == myId);
+        if (isOwnEcho) break;
+        emit(
+          state.copyWith(
+            emojiNotice: state.emojiNotice + 1,
+            lastEmoji: reaction.emoji,
+            lastEmojiFromPartner: reaction.senderRole == 'partner',
+          ),
+        );
     }
   }
 
@@ -726,6 +750,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         lowDiamondBalance: state.lowDiamondBalance,
         lowDiamondRequired: state.lowDiamondRequired,
         lowDiamondMessage: state.lowDiamondMessage,
+        emojiNotice: state.emojiNotice,
+        lastEmoji: state.lastEmoji,
+        lastEmojiFromPartner: state.lastEmojiFromPartner,
         profile: ProfileModel(
           id: call.caller.id,
           name: call.caller.name,
@@ -1084,6 +1111,36 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     unawaited(_repository.declineContinue(id));
   }
 
+  void _onEmojiSent(
+    RealCallEmojiSent event,
+    Emitter<RealCallState> emit,
+  ) {
+    if (!state.isCallActive || state.status != RealCallStatus.active) return;
+    final id = _callId;
+    if (id == null) return;
+    final now = DateTime.now();
+    final last = _lastEmojiSentAt;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 300)) {
+      return;
+    }
+    _lastEmojiSentAt = now;
+    emit(
+      state.copyWith(
+        emojiNotice: state.emojiNotice + 1,
+        lastEmoji: event.emoji.emoji,
+        lastEmojiFromPartner: false,
+      ),
+    );
+    unawaited(
+      _repository.sendCallEmoji(
+        callId: id,
+        emojiId: event.emoji.id,
+        emoji: event.emoji.emoji,
+      ),
+    );
+  }
+
   /// Back to idle: media stopped, the screen closes. [message] is shown
   /// unless [silent] (the call went unanswered and a fallback video, or
   /// "The Host is Busy", is shown in its place instead).
@@ -1110,6 +1167,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _serverShowTimer = null;
     _hasShownLowDiamondPopup = false;
     _lowDiamondThreshold = 20;
+    _lastEmojiSentAt = null;
     _noAnswerTimer?.cancel();
     _noAnswerTimer = null;
     final hadJoinedEngine =
@@ -1157,6 +1215,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         lowDiamondBalance: state.lowDiamondBalance,
         lowDiamondRequired: state.lowDiamondRequired,
         lowDiamondMessage: state.lowDiamondMessage,
+        emojiNotice: state.emojiNotice,
+        lastEmoji: state.lastEmoji,
+        lastEmojiFromPartner: state.lastEmojiFromPartner,
       ),
     );
   }
