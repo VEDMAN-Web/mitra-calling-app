@@ -10,6 +10,7 @@ import chatsRoutes from "./chats.routes";
 import callsRoutes from "./calls.routes";
 import appLinksRoutes from "./appLinks.routes";
 import moderationSettingsRoutes from "./moderationSettings.routes";
+import storageRoutes from "./storage.routes";
 
 const router = Router();
 
@@ -24,5 +25,6 @@ router.use("/", chatsRoutes);
 router.use("/", callsRoutes);
 router.use("/", appLinksRoutes);
 router.use("/", moderationSettingsRoutes);
+router.use("/", storageRoutes);
 
 export default router;

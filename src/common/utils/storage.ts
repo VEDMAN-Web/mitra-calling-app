@@ -5,7 +5,7 @@ import net from "net";
 import dns from "dns/promises";
 import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { HttpError } from "./HttpError";
 
 // Media (images + partner videos) lives in a Cloudflare R2 bucket. R2 speaks the S3 API, and the bucket is served
@@ -231,6 +231,53 @@ export async function deleteFromStorage(url?: string): Promise<void> {
   const key = keyFromStorageUrl(url);
   if (!key) return;
   await getClient().send(new DeleteObjectCommand({ Bucket: requireEnv("R2_BUCKET"), Key: key }));
+}
+
+// ---- usage ----
+
+export interface StorageUsage {
+  usedBytes: number;
+  fileCount: number;
+  // Top-level folders (partnerPreviewClips, partners, ...), biggest first.
+  folders: { name: string; files: number; bytes: number }[];
+  updatedAt: Date;
+}
+
+// Listing the bucket costs one request per 1000 files, so a fresh answer is reused for a few minutes.
+const USAGE_CACHE_MS = 5 * 60 * 1000;
+let cachedUsage: StorageUsage | undefined;
+
+export async function getStorageUsage(): Promise<StorageUsage> {
+  if (cachedUsage && Date.now() - cachedUsage.updatedAt.getTime() < USAGE_CACHE_MS) return cachedUsage;
+
+  const byFolder = new Map<string, { files: number; bytes: number }>();
+  let usedBytes = 0;
+  let fileCount = 0;
+  let token: string | undefined;
+  do {
+    const page = await getClient().send(
+      new ListObjectsV2Command({ Bucket: requireEnv("R2_BUCKET"), ContinuationToken: token })
+    );
+    for (const object of page.Contents ?? []) {
+      const size = object.Size ?? 0;
+      const folder = object.Key?.includes("/") ? object.Key.split("/")[0] : "(other)";
+      const entry = byFolder.get(folder) ?? { files: 0, bytes: 0 };
+      entry.files += 1;
+      entry.bytes += size;
+      byFolder.set(folder, entry);
+      usedBytes += size;
+      fileCount += 1;
+    }
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+
+  cachedUsage = {
+    usedBytes,
+    fileCount,
+    folders: [...byFolder].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.bytes - a.bytes),
+    updatedAt: new Date(),
+  };
+  return cachedUsage;
 }
 
 // Existing records may still hold a local "/uploads/..." path from before media moved to cloud storage;
