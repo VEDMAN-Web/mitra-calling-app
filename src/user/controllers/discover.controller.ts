@@ -9,6 +9,11 @@ import { broadcastNewMessage } from "../../sockets/chat.socket";
 import { HttpError } from "../../common/utils/HttpError";
 import { isBlocked, isBlockedByUser, blockedPartnerIdsOf } from "../../shared/services/block.service";
 import { toAbsoluteMediaUrl } from "../../config/upload";
+import {
+  getExhaustedPartnerIds,
+  recordPartnerVideoView,
+  resolvePartnerArchiveState,
+} from "../../shared/services/partnerArchive.service";
 
 const DEFAULT_GREETING = "Hey! Nice to meet you 😊";
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
@@ -18,21 +23,10 @@ function toAbsoluteUrls(paths?: string[]): string[] | undefined {
 }
 
 export async function getExcludedPartnerIds(userId: string): Promise<Types.ObjectId[]> {
-  const views = await PartnerVideoView.find({ userId }).select("partnerId watchedUrls");
-  const watchedByPartner = new Map(views.map((v) => [String(v.partnerId), new Set(v.watchedUrls)]));
-  const partnersWithVideos = await Partner.find({ _id: { $in: views.map((v) => v.partnerId) } }).select("videos");
-
-  // Once a user has watched every video in a partner's videos[] list (real or non-real),
-  // exclude that partner from Discover and Favorites ("archived").
-  const exhaustedPartnerIds = partnersWithVideos
-    .filter((p) => {
-      if (!(p.videos?.length)) return false;
-      const watched = watchedByPartner.get(String(p._id));
-      return !!watched && p.videos.every((url) => watched.has(url));
-    })
-    .map((p) => p._id);
-
-  const blockedPartnerIds = await blockedPartnerIdsOf(userId);
+  const [exhaustedPartnerIds, blockedPartnerIds] = await Promise.all([
+    getExhaustedPartnerIds(userId),
+    blockedPartnerIdsOf(userId),
+  ]);
   return [...exhaustedPartnerIds, ...blockedPartnerIds];
 }
 
@@ -126,11 +120,12 @@ export async function getDiscoverProfile(req: Request, res: Response) {
       status: { $in: ACTIVE_CALL_STATUSES },
       isCloudVideo: { $ne: true },
     }),
-    PartnerVideoView.findOne({ userId: req.userId, partnerId: partner._id }).select("watchedUrls"),
+    PartnerVideoView.findOne({ userId: req.userId, partnerId: partner._id }).select(
+      "watchedUrls videosExhaustedAt updatedAt"
+    ),
   ]);
   const isOnCall = !!activeCall;
-  const watchedSet = new Set(view?.watchedUrls ?? []);
-  const allVideosWatched = (partner.videos?.length ?? 0) > 0 && partner.videos!.every((url) => watchedSet.has(url));
+  const { isArchived: allVideosWatched } = await resolvePartnerArchiveState(view, partner);
 
   res.json({
     profile: {
@@ -223,11 +218,7 @@ export async function markPartnerVideoWatched(req: Request, res: Response) {
     throw new HttpError(400, "Video url does not belong to this partner");
   }
 
-  await PartnerVideoView.updateOne(
-    { userId: req.userId, partnerId },
-    { $addToSet: { watchedUrls: url } },
-    { upsert: true }
-  );
+  await recordPartnerVideoView(String(req.userId), partnerId, url, partner.videos ?? []);
 
   res.json({ success: true });
 }

@@ -21,6 +21,7 @@ export async function updateRates(req: Request, res: Response) {
     ratePerMinute?: unknown;
     partnerInrPerCallDiamond?: unknown;
     partnerInrPerGiftDiamond?: unknown;
+    realPartnerUnarchiveHours?: unknown;
   };
 
   const ratePerMinute = parseNonNegativeNumber(body.ratePerMinute, "ratePerMinute");
@@ -32,14 +33,19 @@ export async function updateRates(req: Request, res: Response) {
     body.partnerInrPerGiftDiamond,
     "partnerInrPerGiftDiamond"
   );
+  const realPartnerUnarchiveHours = parseNonNegativeNumber(
+    body.realPartnerUnarchiveHours,
+    "realPartnerUnarchiveHours"
+  );
 
   const $set: Record<string, number> = {};
   if (ratePerMinute !== undefined) $set.ratePerMinute = ratePerMinute;
   if (partnerInrPerCallDiamond !== undefined) $set.partnerInrPerCallDiamond = partnerInrPerCallDiamond;
   if (partnerInrPerGiftDiamond !== undefined) $set.partnerInrPerGiftDiamond = partnerInrPerGiftDiamond;
+  if (realPartnerUnarchiveHours !== undefined) $set.realPartnerUnarchiveHours = realPartnerUnarchiveHours;
 
   if (Object.keys($set).length === 0) {
-    throw new HttpError(400, "Provide at least one rate to update");
+    throw new HttpError(400, "Provide at least one setting to update");
   }
 
   const updateOp: Record<string, unknown> = { $set };

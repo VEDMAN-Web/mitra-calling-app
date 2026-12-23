@@ -19,6 +19,7 @@ import {
 import { stopPublisher, stopAllPublishers } from "./agoraPublisher.service";
 import { toAbsoluteMediaUrl } from "../../common/utils/storage";
 import { room } from "../../sockets/rooms";
+import { recordPartnerVideoView, resolvePartnerArchiveState } from "./partnerArchive.service";
 
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 // Tracks active 10s ring timeouts for non-real partner calls so connect/cancel can stop them cleanly.
@@ -58,7 +59,7 @@ export async function prepareCloudVideoCall(
 ) {
   if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
 
-  const partner = await Partner.findById(partnerId).select("_id verificationStatus videos");
+  const partner = await Partner.findById(partnerId).select("_id verificationStatus videos isReal");
   if (!partner) throw new HttpError(404, "Partner not found");
   if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
 
@@ -89,8 +90,8 @@ export async function prepareCloudVideoCall(
   const view = await PartnerVideoView.findOne({
     userId: caller._id,
     partnerId: partner._id,
-  }).select("watchedUrls");
-  const watched = new Set(view?.watchedUrls ?? []);
+  }).select("watchedUrls videosExhaustedAt updatedAt");
+  const { watchedSet: watched } = await resolvePartnerArchiveState(view, partner);
   const unwatched = videos.filter((url) => !watched.has(url));
   if (unwatched.length === 0) {
     throw new HttpError(404, "No unwatched videos remaining");
@@ -219,14 +220,11 @@ export async function startCloudVideoCall(
   const channel = String(call._id);
 
   // Record this video as watched immediately so the next call advances instead of repeating.
-  await PartnerVideoView.updateOne(
-    { userId: caller._id, partnerId: partner._id },
-    { $addToSet: { watchedUrls: videoUrl } },
-    { upsert: true }
-  );
+  await recordPartnerVideoView(caller._id, partner._id, videoUrl, partner.videos ?? []);
 
-  // If all of this partner's videos are now watched, remove her from the user's favorites too.
-  if (allVideosWatched) {
+  // Permanently archived (non-real) partners are also removed from favorites; real partners
+  // stay in favorites and temporarily hide via getExcludedPartnerIds until their 4-5h unarchive.
+  if (allVideosWatched && !partner.isReal) {
     await User.updateOne({ _id: caller._id }, { $pull: { favorites: partner._id } });
   }
 
