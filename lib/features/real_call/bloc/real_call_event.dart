@@ -108,3 +108,21 @@ class RealCallContinueDeclined extends RealCallEvent {
 class _RealCallContinueTimedOut extends RealCallEvent {
   const _RealCallContinueTimedOut();
 }
+
+/// Syncs an in-call diamond recharge back into [RealCallBloc] so `showTimer`
+/// and low-diamond warning state reflect the updated balance immediately.
+class RealCallDiamondBalanceSynced extends RealCallEvent {
+  const RealCallDiamondBalanceSynced(this.diamondBalance);
+
+  final int diamondBalance;
+
+  @override
+  List<Object?> get props => [diamondBalance];
+}
+
+/// User tapped the close (`×`) button on the low-diamond warning popup:
+/// keeps the current minute running and notifies the backend via
+/// `call:decline_continue`.
+class RealCallLowDiamondDismissed extends RealCallEvent {
+  const RealCallLowDiamondDismissed();
+}

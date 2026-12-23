@@ -38,4 +38,9 @@ class RealCallRepository {
   /// Agora join succeeded. Safe to call more than once for the same call.
   Future<void> emitJoined(String callId, {int? intervalSeconds}) =>
       _socket.emitJoined(callId, intervalSeconds: intervalSeconds);
+
+  /// `call:decline_continue {callId}`: user closed (`×`) the low-diamond
+  /// popup to finish the current minute without continuing.
+  Future<void> declineContinue(String callId) =>
+      _socket.declineContinue(callId);
 }

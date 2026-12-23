@@ -41,7 +41,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     this.noAnswerTimeout = const Duration(seconds: 10),
     this.continuePromptTimeout = const Duration(seconds: 15),
     bool Function()? isOtherCallActive,
+    int? Function()? currentDiamondBalance,
   }) : _isOtherCallActive = isOtherCallActive,
+       _currentDiamondBalance = currentDiamondBalance,
        _freeCall = freeCall,
        _repository = repository,
        _engine = engine,
@@ -66,6 +68,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     on<RealCallContinueConfirmed>(_onContinueConfirmed);
     on<RealCallContinueDeclined>(_onContinueDeclined);
     on<_RealCallContinueTimedOut>(_onContinueTimedOut);
+    on<RealCallDiamondBalanceSynced>(_onDiamondBalanceSynced);
+    on<RealCallLowDiamondDismissed>(_onLowDiamondDismissed);
     _subscriptions = [
       _repository.events.listen((e) => add(_RealCallSocketEvent(e))),
       _engine.events.listen((e) => add(_RealCallEngineEvent(e))),
@@ -76,6 +80,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// Whether a video call outside this bloc is on (or being set up): an
   /// incoming call meanwhile is declined.
   final bool Function()? _isOtherCallActive;
+
+  /// Latest loaded user diamond balance from the app's shared DiamondBloc.
+  final int? Function()? _currentDiamondBalance;
 
   final RealCallRepository _repository;
   final RealCallEngine _engine;
@@ -140,14 +147,38 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// Fallback timeout while waiting for a Continue Call dialog response.
   Timer? _continueDecisionTimer;
 
-  /// Guards against duplicate 59 s Continue Call triggers while awaiting reply.
-  bool _awaitingContinueDecision = false;
-
   /// Guards against duplicate concurrent `_endCall` / `call:end` dispatches.
   bool _ending = false;
 
+  /// Explicit `showTimer` flag sent by the backend (`false` when balance > 100).
+  bool? _serverShowTimer;
+
+  /// Per-call guard so the low-diamond popup only triggers once per transition.
+  bool _hasShownLowDiamondPopup = false;
+
+  /// Threshold used for the low-diamond transition (defaults to 20 diamonds).
+  int _lowDiamondThreshold = 20;
+
   /// Ends the connecting wait after [noAnswerTimeout] with no answer yet.
   Timer? _noAnswerTimer;
+
+  bool _computeShowTimer({
+    int? balance,
+    int? publisherUid,
+    bool? isFreeCall,
+  }) {
+    if ((isFreeCall ?? _isFreeCall) ||
+        (publisherUid ?? state.publisherUid) != null) {
+      return true;
+    }
+    if (_serverShowTimer != null) return _serverShowTimer!;
+    final effectiveBalance =
+        balance ?? state.diamondBalance ?? _currentDiamondBalance?.call();
+    if (effectiveBalance != null) {
+      return effectiveBalance <= 100;
+    }
+    return true;
+  }
 
   Future<void> _onRequested(
     RealCallRequested event,
@@ -162,8 +193,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _wasActive = false;
     _joinedEngine = false;
     _busyWaiting = false;
-    _awaitingContinueDecision = false;
     _ending = false;
+    _serverShowTimer = null;
+    _hasShownLowDiamondPopup = false;
+    _lowDiamondThreshold = 20;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
     _isFreeCall = event.isFreeCall;
@@ -183,11 +216,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         profile: profile,
         isFreeCall: _isFreeCall,
         freeCallSeconds: _freeCallSeconds,
+        showTimer: _computeShowTimer(isFreeCall: _isFreeCall),
         endNotice: state.endNotice,
         offlineDialogNotice: state.offlineDialogNotice,
         busyDialogNotice: state.busyDialogNotice,
         freeTrialStartedNotice: state.freeTrialStartedNotice,
         continueCallNotice: state.continueCallNotice,
+        lowDiamondNotice: state.lowDiamondNotice,
+        lowDiamondBalance: state.lowDiamondBalance,
+        lowDiamondRequired: state.lowDiamondRequired,
+        lowDiamondMessage: state.lowDiamondMessage,
       ),
     );
 
@@ -212,13 +250,24 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       _token = ack.token;
       _uid = ack.uid;
       _intervalSeconds = ack.intervalSeconds;
+      if (ack.showTimer != null) _serverShowTimer = ack.showTimer;
       if (ack.freeCallSeconds > 0 && !_isFreeCall) {
         _isFreeCall = true;
         _freeCallSeconds = ack.freeCallSeconds;
+      }
+      if (ack.showTimer != null ||
+          ack.diamondBalance != null ||
+          _isFreeCall) {
         emit(
           state.copyWith(
-            isFreeCall: true,
+            isFreeCall: _isFreeCall,
             freeCallSeconds: _freeCallSeconds,
+            diamondBalance: ack.diamondBalance ?? state.diamondBalance,
+            showTimer: _computeShowTimer(
+              balance: ack.diamondBalance,
+              publisherUid: ack.publisherUid,
+              isFreeCall: _isFreeCall,
+            ),
           ),
         );
       }
@@ -330,14 +379,54 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     Emitter<RealCallState> emit,
   ) async {
     final id = _callId;
+    final eventId = e.event.callId.trim();
     // Events of another call (or after this one ended) are not ours.
-    if (!state.isCallActive || id == null || e.event.callId != id) return;
-    if (_unanswered) return;
+    // For `call:ended`, accept an empty `callId` when a call is active so a
+    // server terminate signal without `callId` still ends the call cleanly.
+    if (!state.isCallActive) {
+      if (e.event.name == 'call:ended') {
+        ChatLog.log(ChatLog.agora, 'call:ended ignored: no active call');
+      }
+      return;
+    }
+    if (e.event.name == 'call:ended') {
+      if (id != null && eventId.isNotEmpty && eventId != id.trim()) {
+        ChatLog.log(
+          ChatLog.agora,
+          'call:ended ignored: eventCallId=$eventId != activeCallId=$id',
+        );
+        return;
+      }
+    } else if (id == null || eventId != id.trim()) {
+      return;
+    }
+    if (_unanswered &&
+        !(e.event.name == 'call:ended' &&
+            (state.status == RealCallStatus.active ||
+                state.status == RealCallStatus.connecting))) {
+      if (e.event.name == 'call:ended') {
+        ChatLog.log(
+          ChatLog.agora,
+          'call:ended ignored: call already unanswered in status=${state.status.name}',
+        );
+      }
+      return;
+    }
     switch (e.event.name) {
       case 'call:accepted':
-        if (state.status != RealCallStatus.ringing) return;
+        if (state.status != RealCallStatus.ringing || id == null) return;
         _noAnswerTimer?.cancel();
         final channel = '${e.event.data['channel'] ?? ''}';
+        final rawShowTimer = e.event.data['showTimer'];
+        if (rawShowTimer is bool) _serverShowTimer = rawShowTimer;
+        final rawBalance = e.event.data['diamondBalance'];
+        final acceptedBalance = rawBalance is num ? rawBalance.toInt() : null;
+        emit(
+          state.copyWith(
+            diamondBalance: acceptedBalance ?? state.diamondBalance,
+            showTimer: _computeShowTimer(balance: acceptedBalance),
+          ),
+        );
         ChatLog.log(ChatLog.agora, 'call:accepted callId=$id');
         await _joinAgoraChannel(id, channel, emit);
       case 'call:declined':
@@ -424,14 +513,95 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       case 'call:diamonds_deducted':
         if (_isFreeCall) break;
         final balance = e.event.data['diamondBalance'];
-        if (balance is num) {
+        final rawShowTimer = e.event.data['showTimer'];
+        if (rawShowTimer is bool) _serverShowTimer = rawShowTimer;
+        final parsedBalance = balance is num ? balance.toInt() : null;
+        final nextShowTimer = _computeShowTimer(balance: parsedBalance);
+        final rawThreshold = e.event.data['lowDiamondThreshold'];
+        if (rawThreshold is num && rawThreshold.toInt() > 0) {
+          _lowDiamondThreshold = rawThreshold.toInt();
+        }
+        final isLowDiamonds = e.event.data['isLowDiamonds'] == true;
+        final shouldTriggerLowPopup =
+            isLowDiamonds &&
+            !_hasShownLowDiamondPopup &&
+            state.status == RealCallStatus.active &&
+            state.publisherUid == null;
+        if (shouldTriggerLowPopup) {
+          _hasShownLowDiamondPopup = true;
+        }
+        if (parsedBalance != null ||
+            rawShowTimer is bool ||
+            shouldTriggerLowPopup) {
           ChatLog.log(
             ChatLog.agora,
             'call:diamonds_deducted callId=$id '
             'diamondsCharged=${e.event.data['diamondsCharged']} '
-            'diamondBalance=$balance',
+            'diamondBalance=$parsedBalance showTimer=$nextShowTimer '
+            'isLowDiamonds=$isLowDiamonds',
           );
-          emit(state.copyWith(diamondBalance: balance.toInt()));
+          emit(
+            state.copyWith(
+              diamondBalance: parsedBalance ?? state.diamondBalance,
+              showTimer: nextShowTimer,
+              lowDiamondNotice: shouldTriggerLowPopup
+                  ? state.lowDiamondNotice + 1
+                  : state.lowDiamondNotice,
+              lowDiamondBalance: shouldTriggerLowPopup
+                  ? (parsedBalance ?? _lowDiamondThreshold)
+                  : state.lowDiamondBalance,
+              lowDiamondRequired: shouldTriggerLowPopup
+                  ? _lowDiamondThreshold
+                  : state.lowDiamondRequired,
+            ),
+          );
+        }
+      case 'call:low_diamonds':
+        if (_isFreeCall || state.publisherUid != null) break;
+        if (state.status != RealCallStatus.active) break;
+        final rawBalance = e.event.data['diamondBalance'];
+        final rawRequired = e.event.data['requiredDiamonds'];
+        final rawMessage = e.event.data['message'];
+        final parsedBalance = rawBalance is num ? rawBalance.toInt() : null;
+        final parsedRequired = rawRequired is num
+            ? rawRequired.toInt()
+            : _lowDiamondThreshold;
+        if (parsedRequired > 0) _lowDiamondThreshold = parsedRequired;
+        final message = rawMessage is String && rawMessage.trim().isNotEmpty
+            ? rawMessage.trim()
+            : null;
+        if (parsedBalance != null && parsedBalance <= 100) {
+          _serverShowTimer = true;
+        }
+        final nextShowTimer = _computeShowTimer(balance: parsedBalance);
+        final shouldTriggerLowPopup = !_hasShownLowDiamondPopup;
+        if (shouldTriggerLowPopup) {
+          _hasShownLowDiamondPopup = true;
+        }
+        ChatLog.log(
+          ChatLog.agora,
+          'call:low_diamonds callId=$id diamondBalance=$parsedBalance '
+          'requiredDiamonds=$parsedRequired trigger=$shouldTriggerLowPopup',
+        );
+        if (shouldTriggerLowPopup || parsedBalance != null) {
+          emit(
+            state.copyWith(
+              diamondBalance: parsedBalance ?? state.diamondBalance,
+              showTimer: nextShowTimer,
+              lowDiamondNotice: shouldTriggerLowPopup
+                  ? state.lowDiamondNotice + 1
+                  : state.lowDiamondNotice,
+              lowDiamondBalance: shouldTriggerLowPopup
+                  ? (parsedBalance ?? state.diamondBalance ?? parsedRequired)
+                  : state.lowDiamondBalance,
+              lowDiamondRequired: shouldTriggerLowPopup
+                  ? parsedRequired
+                  : state.lowDiamondRequired,
+              lowDiamondMessage: shouldTriggerLowPopup
+                  ? message
+                  : state.lowDiamondMessage,
+            ),
+          );
         }
     }
   }
@@ -465,18 +635,23 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     try {
       _joinedEngine = true;
       await _engine.join(channel: joinChannel, token: _token, uid: uid);
+      if (emit.isDone || !state.isCallActive || _callId != callId) {
+        unawaited(_engine.leave());
+        return;
+      }
       ChatLog.log(
         ChatLog.agora,
         'engine.join() returned normally for channel=$joinChannel',
       );
     } catch (err, stack) {
+      if (emit.isDone || !state.isCallActive || _callId != callId) return;
       ChatLog.failure('joining the Agora channel failed', err, stack);
       ChatLog.log(
         ChatLog.agora,
         'JOIN FAILED channel=$joinChannel uid=$uid error=$err',
       );
-      await _endOnServer(callId);
       _finish(emit, AppStrings.realCallFailed);
+      await _endOnServer(callId);
     }
   }
 
@@ -503,8 +678,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _wasActive = false;
     _joinedEngine = false;
     _busyWaiting = false;
-    _awaitingContinueDecision = false;
     _ending = false;
+    _serverShowTimer = call.showTimer;
+    _hasShownLowDiamondPopup = false;
+    _lowDiamondThreshold = 20;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
     _isFreeCall =
@@ -535,11 +712,20 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         status: RealCallStatus.incoming,
         isFreeCall: _isFreeCall,
         freeCallSeconds: _freeCallSeconds,
+        diamondBalance: call.diamondBalance,
+        showTimer: _computeShowTimer(
+          balance: call.diamondBalance,
+          isFreeCall: _isFreeCall,
+        ),
         endNotice: state.endNotice,
         offlineDialogNotice: state.offlineDialogNotice,
         busyDialogNotice: state.busyDialogNotice,
         freeTrialStartedNotice: state.freeTrialStartedNotice,
         continueCallNotice: state.continueCallNotice,
+        lowDiamondNotice: state.lowDiamondNotice,
+        lowDiamondBalance: state.lowDiamondBalance,
+        lowDiamondRequired: state.lowDiamondRequired,
+        lowDiamondMessage: state.lowDiamondMessage,
         profile: ProfileModel(
           id: call.caller.id,
           name: call.caller.name,
@@ -592,14 +778,27 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
               ? _incomingFreeCallSeconds
               : freeCallDuration.inSeconds)
         : 0;
+    if (ack.showTimer != null) _serverShowTimer = ack.showTimer;
     emit(
       state.copyWith(
         isFreeCall: _isFreeCall,
         freeCallSeconds: _freeCallSeconds,
+        diamondBalance: ack.diamondBalance ?? state.diamondBalance,
+        showTimer: _computeShowTimer(
+          balance: ack.diamondBalance,
+          isFreeCall: _isFreeCall,
+        ),
       ),
     );
+    final ackId = ack.callId;
+    if (ackId != null && ackId.isNotEmpty) _callId = ackId;
+    final ackChannel = ack.channel;
+    if (ackChannel != null && ackChannel.isNotEmpty) _channel = ackChannel;
+    if (ack.uid != null) _uid = ack.uid;
+    if (ack.intervalSeconds != null) _intervalSeconds = ack.intervalSeconds;
+    final activeId = _callId ?? id;
     _token = token;
-    await _joinAgoraChannel(id, _channel, emit);
+    await _joinAgoraChannel(activeId, _channel, emit);
   }
 
   Future<void> _onDeclinePressed(
@@ -608,9 +807,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   ) async {
     if (state.status != RealCallStatus.incoming) return;
     final id = _callId;
-    if (id != null) await _respondOnServer(id, false);
-    if (emit.isDone || !state.isCallActive) return;
     _finish(emit, '', silent: true);
+    if (id != null) await _respondOnServer(id, false);
   }
 
   /// `call:respond`; failures are logged, not surfaced (declining, or
@@ -647,7 +845,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         if (state.isMuted) {
           unawaited(_engine.setMuted(true));
         }
-        emit(state.copyWith(status: RealCallStatus.active));
+        emit(
+          state.copyWith(
+            status: RealCallStatus.active,
+            showTimer: _computeShowTimer(),
+          ),
+        );
         ChatLog.log(
           ChatLog.agora,
           'status → active publisherUid=${state.publisherUid} '
@@ -672,8 +875,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         emit(state.copyWith(remoteUid: uid));
       case RealCallRemoteLeft(:final uid):
         ChatLog.log(ChatLog.agora, 'engine event: remote partner left uid=$uid');
-        // The server ends the call (call:ended); just drop the video.
-        emit(state.copyWith(clearRemote: true));
+        if (state.status == RealCallStatus.active &&
+            state.publisherUid == null &&
+            (state.remoteUid == null || state.remoteUid == uid)) {
+          final id = _callId;
+          final seconds = state.seconds;
+          _finish(emit, _endedMessage('hangup', seconds));
+          if (id != null) unawaited(_endOnServer(id));
+        } else {
+          emit(state.copyWith(clearRemote: true));
+        }
       case RealCallEngineFailed(:final message):
         ChatLog.log(ChatLog.agora, 'engine event: FAILED - $message');
         final id = _callId;
@@ -695,7 +906,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _ending = true;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
-    _awaitingContinueDecision = false;
     if (_busyWaiting) {
       _noAnswerTimer?.cancel();
       _finish(
@@ -724,10 +934,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       if (!partnerCut) await _endOnServer(id);
       return;
     }
+    final partnerCut = _partnerCut;
     final seconds = state.seconds;
     final wasActive = state.status == RealCallStatus.active;
-    await _endOnServer(id);
-    if (emit.isDone || !state.isCallActive) return;
     _finish(
       emit,
       wasActive
@@ -735,6 +944,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           : AppStrings.realCallCancelled,
       suppressPostCallContinue: suppressPostCallContinue,
     );
+    if (!partnerCut) await _endOnServer(id);
   }
 
   /// The call went unanswered for [noAnswerTimeout]: ends it quietly (no
@@ -795,14 +1005,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
 
   void _startActiveDurationTimer() {
     _autoEndTimer?.cancel();
-    final maxDuration = _isFreeCall ? freeCallDuration : realCallDuration;
-    _autoEndTimer = Timer(maxDuration, () {
+    _autoEndTimer = null;
+    if (!_isFreeCall) {
+      // Paid real calls (isReal: true) must NOT run a local 59s timer or
+      // show a Continue Call popup at 0:59; only backend `call:low_diamonds`
+      // (`diamondBalance <= 20`) or `call:ended` prompts/ends the call.
+      return;
+    }
+    _autoEndTimer = Timer(freeCallDuration, () {
       if (isClosed) return;
-      if (_isFreeCall) {
-        add(const RealCallEndPressed());
-      } else {
-        add(const _RealCallDurationReached());
-      }
+      add(const RealCallEndPressed());
     });
   }
 
@@ -813,17 +1025,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     if (!state.isCallActive || state.status != RealCallStatus.active) return;
     if (_isFreeCall) {
       add(const RealCallEndPressed());
-      return;
     }
-    if (_awaitingContinueDecision) return;
-    _awaitingContinueDecision = true;
-    emit(state.copyWith(continueCallNotice: state.continueCallNotice + 1));
-    _continueDecisionTimer?.cancel();
-    _continueDecisionTimer = Timer(continuePromptTimeout, () {
-      if (!isClosed && _awaitingContinueDecision) {
-        add(const _RealCallContinueTimedOut());
-      }
-    });
   }
 
   void _onContinueCheckStarted(
@@ -841,7 +1043,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     if (!state.isCallActive || state.status != RealCallStatus.active) return;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
-    _awaitingContinueDecision = false;
     _startActiveDurationTimer();
   }
 
@@ -854,6 +1055,34 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _RealCallContinueTimedOut event,
     Emitter<RealCallState> emit,
   ) => _endCall(emit, suppressPostCallContinue: true);
+
+  void _onDiamondBalanceSynced(
+    RealCallDiamondBalanceSynced event,
+    Emitter<RealCallState> emit,
+  ) {
+    if (!state.isCallActive) return;
+    _serverShowTimer = null;
+    if (event.diamondBalance > _lowDiamondThreshold) {
+      _hasShownLowDiamondPopup = false;
+    }
+    emit(
+      state.copyWith(
+        diamondBalance: event.diamondBalance,
+        showTimer: _computeShowTimer(balance: event.diamondBalance),
+      ),
+    );
+  }
+
+  void _onLowDiamondDismissed(
+    RealCallLowDiamondDismissed event,
+    Emitter<RealCallState> emit,
+  ) {
+    if (!state.isCallActive || state.status != RealCallStatus.active) return;
+    final id = _callId;
+    if (id == null) return;
+    ChatLog.log(ChatLog.agora, 'call:decline_continue callId=$id');
+    unawaited(_repository.declineContinue(id));
+  }
 
   /// Back to idle: media stopped, the screen closes. [message] is shown
   /// unless [silent] (the call went unanswered and a fallback video, or
@@ -877,11 +1106,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _autoEndTimer = null;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
-    _awaitingContinueDecision = false;
     _ending = false;
+    _serverShowTimer = null;
+    _hasShownLowDiamondPopup = false;
+    _lowDiamondThreshold = 20;
     _noAnswerTimer?.cancel();
     _noAnswerTimer = null;
-    final hadJoinedEngine = _joinedEngine;
+    final hadJoinedEngine =
+        _joinedEngine ||
+        state.status == RealCallStatus.active ||
+        state.status == RealCallStatus.connecting;
     _unanswered = false;
     _partnerCut = false;
     _wasActive = false;
@@ -919,6 +1153,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         lastEndWasFreeTrial: wasFree,
         continueCallNotice: state.continueCallNotice,
         suppressPostCallContinue: suppressPostCallContinue,
+        lowDiamondNotice: state.lowDiamondNotice,
+        lowDiamondBalance: state.lowDiamondBalance,
+        lowDiamondRequired: state.lowDiamondRequired,
+        lowDiamondMessage: state.lowDiamondMessage,
       ),
     );
   }

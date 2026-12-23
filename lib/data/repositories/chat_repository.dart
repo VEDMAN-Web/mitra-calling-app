@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 import '../../core/network/api_config.dart';
@@ -59,15 +61,43 @@ class ChatRepository {
     );
   }
 
+  /// Fallback limit (in MB) used before `GET /api/chats` has returned
+  /// `maxImageMb`.
+  static const double defaultMaxImageMb = 3;
+
+  double _maxImageMb = defaultMaxImageMb;
+
+  /// Latest configured max chat image size (in MB) from `GET /api/chats`,
+  /// defaulting to [defaultMaxImageMb] (`3` MB).
+  double get maxImageMb => _maxImageMb;
+
+  /// Max allowed chat image size in bytes (`maxImageMb * 1024 * 1024`).
+  int get maxImageBytes => (_maxImageMb * 1024 * 1024).round();
+
+  String get _maxImageMbLabel => _maxImageMb == _maxImageMb.roundToDouble()
+      ? '${_maxImageMb.toInt()}'
+      : '$_maxImageMb';
+
   /// `POST /api/chats/{conversationId}/messages/image` as multipart
-  /// (field `image`, ≤2MB, `image/*` only): sends a photo as this user to
-  /// an existing conversation. The server also broadcasts it as
+  /// (field `image`, ≤[maxImageMb] MB, `image/*` only): sends a photo as this
+  /// user to an existing conversation. The server also broadcasts it as
   /// `message:new`. Throws `ApiException` on failure (oversized, not an
   /// image, not a participant, ...).
   Future<ChatMessage> sendImageMessage({
     required String conversationId,
     required String imagePath,
   }) async {
+    final file = File(imagePath);
+    if (file.existsSync()) {
+      final sizeBytes = file.lengthSync();
+      if (sizeBytes > maxImageBytes) {
+        throw ApiException(
+          AppStrings.chatImageTooLarge(_maxImageMbLabel),
+          type: ApiErrorType.client,
+          statusCode: 400,
+        );
+      }
+    }
     final form = FormData.fromMap({});
     form.files.add(MapEntry('image', await MultipartFile.fromFile(imagePath)));
     final response = await _api.post(
@@ -118,7 +148,14 @@ class ChatRepository {
       queryParameters: {'page': page, 'limit': limit},
       options: Options(headers: {'Accept': '*/*'}),
     );
-    return ChatPreview.listFromJson(response.data);
+    final data = response.data;
+    if (data is Map) {
+      final rawLimit = data['maxImageMb'];
+      if (rawLimit is num && rawLimit > 0) {
+        _maxImageMb = rawLimit.toDouble();
+      }
+    }
+    return ChatPreview.listFromJson(data);
   }
 
   /// `GET /api/chats/{id}/messages?page=&limit=`: one page of a chat's

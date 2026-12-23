@@ -318,7 +318,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
             initiatedBy: widget.initiatedBy,
           );
       // The screen closed while waiting: end the started call cleanly.
-      if (_closed) {
+      if (_closed || _ended) {
+        final tokenCallId = token.callId;
+        if (tokenCallId != null && !_endedByServer && !_endSent) {
+          _endSent = true;
+          unawaited(_calls.endCall(tokenCallId).catchError((_) => null));
+        }
         return _stopPublisher(token.callId, reason: 'connectToAgora _closed');
       }
       _callId = token.callId;
@@ -551,7 +556,14 @@ class _VideoCallViewState extends State<VideoCallScreen>
   void _onCallSocketEvent(CallSocketEvent event) {
     if (_closed || _videoDone || _ended) return;
     final id = _callId;
-    if (id == null || event.callId != id) return;
+    final eventCallId = event.callId.trim();
+    if (event.name == 'call:ended') {
+      if (id != null && eventCallId.isNotEmpty && eventCallId != id.trim()) {
+        return;
+      }
+    } else if (id == null || eventCallId != id.trim()) {
+      return;
+    }
     switch (event.name) {
       case 'call:ended':
         final reason = '${event.data['reason'] ?? ''}';

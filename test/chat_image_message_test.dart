@@ -13,6 +13,20 @@ class _Api extends Fake implements ApiService {
   final List<(String, FormData, Options?)> posts = [];
   ApiException? error;
   Map<String, dynamic>? response;
+  Map<String, dynamic>? chatsResponse;
+
+  @override
+  Future<ApiResponse<dynamic>> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+    CancelToken? cancelToken,
+  }) async {
+    return ApiResponse(
+      statusCode: 200,
+      data: chatsResponse ?? const {'conversations': []},
+    );
+  }
 
   @override
   Future<ApiResponse<dynamic>> post(
@@ -131,5 +145,62 @@ void main() {
         isA<ApiException>().having((e) => e.type, 'type', ApiErrorType.parsing),
       ),
     );
+  });
+
+  test('stores maxImageMb from GET /api/chats and enforces limit before upload', () async {
+    // Default before GET /api/chats is 3 MB.
+    expect(repo.maxImageMb, 3);
+    expect(repo.maxImageBytes, 3 * 1024 * 1024);
+
+    // Server lowers limit to 1 MB.
+    api.chatsResponse = {'page': 1, 'limit': 10, 'total': 0, 'maxImageMb': 1, 'conversations': []};
+    await repo.getChats();
+    expect(repo.maxImageMb, 1);
+
+    final oversizedFile = File(
+      '${Directory.systemTemp.path}/mitra_chat_oversized_test.png',
+    );
+    await oversizedFile.writeAsBytes(List<int>.filled(1024 * 1024 + 10, 1));
+    try {
+      await expectLater(
+        repo.sendImageMessage(
+          conversationId: 'conv1',
+          imagePath: oversizedFile.path,
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 400)
+              .having((e) => e.message, 'message', 'Image must be under 1 MB'),
+        ),
+      );
+      expect(api.posts, isEmpty);
+
+      // Admin increases limit to 5 MB -> next /chats fetch allows the file.
+      api.chatsResponse = {'page': 1, 'limit': 10, 'total': 0, 'maxImageMb': 5, 'conversations': []};
+      await repo.getChats();
+      expect(repo.maxImageMb, 5);
+
+      api.response = {
+        'conversationId': 'conv1',
+        'message': {
+          '_id': 'm2',
+          'senderRole': 'user',
+          'type': 'image',
+          'imageUrl': '/uploads/chat/2.png',
+        },
+      };
+      final saved = await repo.sendImageMessage(
+        conversationId: 'conv1',
+        imagePath: oversizedFile.path,
+      );
+      expect(saved.id, 'm2');
+      expect(api.posts, hasLength(1));
+    } finally {
+      try {
+        await oversizedFile.delete();
+      } on FileSystemException {
+        // Ignored on Windows.
+      }
+    }
   });
 }

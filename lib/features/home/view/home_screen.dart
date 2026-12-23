@@ -88,22 +88,6 @@ class HomeScreen extends StatelessWidget {
             userId: () => ctx.read<TokenManager>().userId,
           ),
         ),
-        // Real (Agora) video calls with partners who are real and free.
-        BlocProvider(
-          create: (ctx) {
-            final discoverCalls = ctx.read<DiscoverVideoCallBloc>();
-            return RealCallBloc(
-              repository: ctx.read<RealCallRepository>(),
-              engine: ctx.read<RealCallEngine>(),
-              permissions: PermissionService(),
-              freeCall: ctx.read<FreeCallRepository>(),
-              // A video call is on or being fetched: decline incoming calls.
-              isOtherCallActive: () =>
-                  discoverCalls.state.videoCall != null ||
-                  discoverCalls.state.checkingProfile != null,
-            );
-          },
-        ),
         // Diamond balance and packs of the Coins tab, shared with the
         // Discover header chip. (Moved up from WalletScreen unchanged; Home
         // is only built after login, so the token is already stored.)
@@ -115,6 +99,29 @@ class HomeScreen extends StatelessWidget {
                 )
                 ..add(const DiamondBalanceRequested())
                 ..add(const DiamondPackagesRequested()),
+        ),
+        // Real (Agora) video calls with partners who are real and free.
+        BlocProvider(
+          create: (ctx) {
+            final discoverCalls = ctx.read<DiscoverVideoCallBloc>();
+            final diamonds = ctx.read<DiamondBloc>();
+            return RealCallBloc(
+              repository: ctx.read<RealCallRepository>(),
+              engine: ctx.read<RealCallEngine>(),
+              permissions: PermissionService(),
+              freeCall: ctx.read<FreeCallRepository>(),
+              // A video call is on or being fetched: decline incoming calls.
+              isOtherCallActive: () =>
+                  discoverCalls.state.videoCall != null ||
+                  discoverCalls.state.checkingProfile != null,
+              currentDiamondBalance: () {
+                final s = diamonds.state;
+                return s.balanceStatus == DiamondBalanceStatus.success
+                    ? s.balance
+                    : null;
+              },
+            );
+          },
         ),
         BlocProvider(
           create: (ctx) =>
@@ -542,7 +549,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     if (state.profile != null) _dismissRecordedCall(null, false);
     if (state.profile == null) {
       if (old != null) {
-        if (old.isActive) navigator.removeRoute(old);
+        if (old.isActive) {
+          // Dismiss any stacked in-call dialogs (Low-Diamond / Continue /
+          // Purchase) before removing the call screen route itself.
+          navigator.popUntil((r) => r == old || r.isFirst);
+          if (old.isActive) navigator.removeRoute(old);
+        }
         _realCallRoute = null;
       }
       context.read<DiscoverVideoCallBloc>().add(
@@ -626,7 +638,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void _onVideoCallChanged(BuildContext context, DiscoverVideoCallState state) {
     final navigator = Navigator.of(context, rootNavigator: true);
     final old = _videoCallRoute;
-    if (old != null && old.isActive) navigator.removeRoute(old);
+    if (old != null) {
+      if (old.isActive) {
+        navigator.popUntil((r) => r == old || r.isFirst);
+        if (old.isActive) navigator.removeRoute(old);
+      }
+    }
     _videoCallRoute = null;
     
     final profile = state.videoCall;

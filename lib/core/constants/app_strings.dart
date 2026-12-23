@@ -164,6 +164,18 @@ class AppStrings {
     '$seconds सेकंड में कॉल अपने आप समाप्त होगी',
   );
 
+  // In-call low diamond warning dialog (real 2-way calls when <= 20 left).
+  static String get lowDiamondsTitle =>
+      _t('Low Diamond Balance', 'कम डायमंड शेष');
+  static String lowDiamondsSubtitle(int balance) => _t(
+    'You have $balance diamonds left. Do you want to continue?',
+    'आपके पास $balance डायमंड बचे हैं। क्या आप कॉल जारी रखना चाहते हैं?',
+  );
+  static String lowDiamondsBadge(int balance) =>
+      _t('$balance diamonds left', '$balance डायमंड शेष');
+  static String get lowDiamondsRechargeAction =>
+      _t('Recharge Diamonds', 'डायमंड रिचार्ज करें');
+
   // "Partner is Busy" dialog (the partner has no video to play).
   static String get hostBusyTitle => _t('Partner is Busy', 'पार्टनर व्यस्त है');
   static String get hostBusySubtitle => _t(
@@ -339,6 +351,10 @@ class AppStrings {
   static String get imageNotAllowed => _t(
     'This photo is not allowed. Please choose another photo.',
     'यह फ़ोटो अस्वीकार्य है। कृपया कोई दूसरी फ़ोटो चुनें।',
+  );
+  static String chatImageTooLarge(String maxMb) => _t(
+    'Image must be under $maxMb MB',
+    'इमेज $maxMb MB से कम होनी चाहिए',
   );
   static String get loadMoreFailed => _t(
     "Couldn't load more. Tap to retry",

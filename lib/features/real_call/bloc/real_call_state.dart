@@ -29,6 +29,11 @@ class RealCallState extends Equatable {
     this.lastEndWasFreeTrial = false,
     this.continueCallNotice = 0,
     this.suppressPostCallContinue = false,
+    this.showTimer = true,
+    this.lowDiamondNotice = 0,
+    this.lowDiamondBalance = 20,
+    this.lowDiamondRequired = 20,
+    this.lowDiamondMessage,
   });
 
   final RealCallStatus status;
@@ -97,6 +102,23 @@ class RealCallState extends Equatable {
   /// prompt so Home does not show a duplicate post-call prompt immediately.
   final bool suppressPostCallContinue;
 
+  /// Whether the call duration timer should be visible on [RealCallScreen].
+  /// Hidden when `diamondBalance > 100` (`false`), shown when `<= 100` (`true`).
+  final bool showTimer;
+
+  /// Incremented once when the remaining balance drops to `<= 20` during a
+  /// real 2-way call (`call:low_diamonds` or `isLowDiamonds == true`).
+  final int lowDiamondNotice;
+
+  /// Remaining diamond balance reported by the low-diamond warning event.
+  final int lowDiamondBalance;
+
+  /// Per-minute required diamonds reported by `call:low_diamonds`.
+  final int lowDiamondRequired;
+
+  /// Optional server message sent with `call:low_diamonds`.
+  final String? lowDiamondMessage;
+
   bool get isCallActive => status != RealCallStatus.idle;
 
   RealCallState copyWith({
@@ -114,6 +136,11 @@ class RealCallState extends Equatable {
     int? freeTrialStartedNotice,
     int? continueCallNotice,
     bool? suppressPostCallContinue,
+    bool? showTimer,
+    int? lowDiamondNotice,
+    int? lowDiamondBalance,
+    int? lowDiamondRequired,
+    String? lowDiamondMessage,
   }) => RealCallState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
@@ -138,6 +165,11 @@ class RealCallState extends Equatable {
     continueCallNotice: continueCallNotice ?? this.continueCallNotice,
     suppressPostCallContinue:
         suppressPostCallContinue ?? this.suppressPostCallContinue,
+    showTimer: showTimer ?? this.showTimer,
+    lowDiamondNotice: lowDiamondNotice ?? this.lowDiamondNotice,
+    lowDiamondBalance: lowDiamondBalance ?? this.lowDiamondBalance,
+    lowDiamondRequired: lowDiamondRequired ?? this.lowDiamondRequired,
+    lowDiamondMessage: lowDiamondMessage ?? this.lowDiamondMessage,
   );
 
   @override
@@ -163,5 +195,10 @@ class RealCallState extends Equatable {
     lastEndWasFreeTrial,
     continueCallNotice,
     suppressPostCallContinue,
+    showTimer,
+    lowDiamondNotice,
+    lowDiamondBalance,
+    lowDiamondRequired,
+    lowDiamondMessage,
   ];
 }

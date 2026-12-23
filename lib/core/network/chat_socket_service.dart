@@ -47,7 +47,13 @@ class CallSocketEvent {
   final String name;
   final Map<String, dynamic> data;
 
-  String get callId => '${data['callId'] ?? ''}';
+  String get callId {
+    final direct = data['callId'] ?? data['call_id'] ?? data['id'];
+    if (direct != null && '$direct'.isNotEmpty) return '$direct';
+    final call = data['call'];
+    if (call is Map) return '${call['_id'] ?? call['id'] ?? ''}';
+    return '';
+  }
 }
 
 /// `partner:status_changed {partnerId, status: "online" | "offline",
@@ -90,6 +96,8 @@ class CallStartAck {
     this.isReal,
     this.intervalSeconds,
     this.freeCallSeconds = 0,
+    this.showTimer,
+    this.diamondBalance,
   });
 
   final String callId;
@@ -112,6 +120,12 @@ class CallStartAck {
 
   /// Non-zero (e.g. 30) when this call activates the first-call free trial.
   final int freeCallSeconds;
+
+  /// Optional `showTimer` flag returned by the server (`false` when balance > 100).
+  final bool? showTimer;
+
+  /// Optional diamond balance returned by the server.
+  final int? diamondBalance;
 }
 
 /// Who is calling, from `call:incoming`'s `caller` object.
@@ -135,30 +149,41 @@ class IncomingCall {
     required this.channel,
     required this.caller,
     this.freeCallSeconds = 0,
+    this.showTimer,
+    this.diamondBalance,
   });
 
   final String callId;
   final String channel;
   final IncomingCallCaller caller;
   final int freeCallSeconds;
+  final bool? showTimer;
+  final int? diamondBalance;
 
   /// Null when the payload is not a usable `call:incoming`.
   static IncomingCall? fromPayload(Object? data) {
-    if (data is! Map) return null;
-    final callId = '${data['callId'] ?? ''}';
-    final channel = '${data['channel'] ?? ''}';
-    final caller = data['caller'];
+    final raw = (data is List && data.isNotEmpty) ? data.first : data;
+    if (raw is! Map) return null;
+    final callObj = raw['call'];
+    final callId =
+        '${raw['callId'] ?? raw['call_id'] ?? raw['id'] ?? (callObj is Map ? (callObj['_id'] ?? callObj['id']) : null) ?? ''}';
+    final channel = '${raw['channel'] ?? ''}';
+    final caller = raw['caller'];
     if (callId.isEmpty || channel.isEmpty || caller is! Map) return null;
     final callerId = '${caller['id'] ?? caller['_id'] ?? ''}';
     if (callerId.isEmpty) return null;
-    final rawFreeSeconds = data['freeCallSeconds'];
+    final rawFreeSeconds = raw['freeCallSeconds'];
     final freeCallSeconds = rawFreeSeconds is num
         ? rawFreeSeconds.toInt()
         : (int.tryParse('$rawFreeSeconds') ?? 0);
+    final rawShowTimer = raw['showTimer'];
+    final rawBalance = raw['diamondBalance'];
     return IncomingCall(
       callId: callId,
       channel: channel,
       freeCallSeconds: freeCallSeconds,
+      showTimer: rawShowTimer is bool ? rawShowTimer : null,
+      diamondBalance: rawBalance is num ? rawBalance.toInt() : null,
       caller: IncomingCallCaller(
         id: callerId,
         name: '${caller['name'] ?? ''}',
@@ -171,9 +196,23 @@ class IncomingCall {
 /// Ack of `call:respond`: `{token}` when accepting (the Agora RTC token for
 /// this call's channel); empty when declining.
 class CallRespondAck {
-  const CallRespondAck({this.token});
+  const CallRespondAck({
+    this.token,
+    this.callId,
+    this.channel,
+    this.uid,
+    this.intervalSeconds,
+    this.showTimer,
+    this.diamondBalance,
+  });
 
   final String? token;
+  final String? callId;
+  final String? channel;
+  final int? uid;
+  final int? intervalSeconds;
+  final bool? showTimer;
+  final int? diamondBalance;
 }
 
 /// The few socket operations the chat needs (lets tests use a fake).
@@ -314,6 +353,7 @@ class ChatSocketService {
     'call:ended',
     'call:diamonds_deducted',
     'call:free_trial_started',
+    'call:low_diamonds',
   ];
 
   /// `call:start {partnerId}`: rings the partner. Ack
@@ -347,6 +387,8 @@ class ChatSocketService {
     final freeCallSeconds = rawFreeSeconds is num
         ? rawFreeSeconds.toInt()
         : (int.tryParse('$rawFreeSeconds') ?? 0);
+    final rawShowTimer = res['showTimer'];
+    final rawBalance = res['diamondBalance'];
     return CallStartAck(
       callId: callId,
       channel: channel,
@@ -356,6 +398,8 @@ class ChatSocketService {
       isReal: isReal,
       intervalSeconds: intervalSeconds,
       freeCallSeconds: freeCallSeconds,
+      showTimer: rawShowTimer is bool ? rawShowTimer : null,
+      diamondBalance: rawBalance is num ? rawBalance.toInt() : null,
     );
   }
 
@@ -377,7 +421,24 @@ class ChatSocketService {
       'accept': accept,
     });
     final token = res['token'];
-    return CallRespondAck(token: token is String ? token : null);
+    final rawCall = res['call'];
+    final ackCallId =
+        '${res['callId'] ?? (rawCall is Map ? (rawCall['_id'] ?? rawCall['id']) : null) ?? ''}'
+            .trim();
+    final ackChannel = '${res['channel'] ?? ''}'.trim();
+    final rawUid = res['uid'];
+    final rawInterval = res['intervalSeconds'];
+    final rawShowTimer = res['showTimer'];
+    final rawBalance = res['diamondBalance'];
+    return CallRespondAck(
+      token: token is String ? token : null,
+      callId: ackCallId.isEmpty ? null : ackCallId,
+      channel: ackChannel.isEmpty ? null : ackChannel,
+      uid: rawUid is num ? rawUid.toInt() : null,
+      intervalSeconds: rawInterval is num ? rawInterval.toInt() : null,
+      showTimer: rawShowTimer is bool ? rawShowTimer : null,
+      diamondBalance: rawBalance is num ? rawBalance.toInt() : null,
+    );
   }
 
   /// `call:joined {callId, intervalSeconds?}`: tells the server this device's
@@ -393,6 +454,17 @@ class ChatSocketService {
       });
     } catch (e, stack) {
       ChatLog.failure('call:joined failed', e, stack);
+    }
+  }
+
+  /// `call:decline_continue {callId}`: notifies the server when the user
+  /// closes (`×`) the low-diamond warning popup without cutting the current
+  /// minute early, so the server ends the call at the end of the minute.
+  Future<void> declineContinue(String callId) async {
+    try {
+      await _request('call:decline_continue', {'callId': callId});
+    } catch (e, stack) {
+      ChatLog.failure('call:decline_continue failed', e, stack);
     }
   }
 
@@ -478,11 +550,12 @@ class ChatSocketService {
 
   void _onCallEvent(ChatSocketTransport socket, String event, Object? data) {
     if (!identical(socket, _socket)) return;
-    ChatLog.log(ChatLog.socket, '$event received: $data');
+    final raw = (data is List && data.isNotEmpty) ? data.first : data;
+    ChatLog.log(ChatLog.socket, '$event received: $raw');
     _callEvents.add(
       CallSocketEvent(
         event,
-        data is Map ? Map<String, dynamic>.from(data) : const {},
+        raw is Map ? Map<String, dynamic>.from(raw) : const {},
       ),
     );
   }

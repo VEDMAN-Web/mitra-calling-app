@@ -731,29 +731,19 @@ void main() {
         expect(bloc.state.status, RealCallStatus.active);
       }
 
-      test('emits continueCallNotice at realCallDuration without ending immediately, '
-          'then ends after continuePromptTimeout expires', () async {
+      test('paid real call stays active past realCallDuration without local Continue popup or auto call:end', () async {
         await join();
-        await Future<void>.delayed(const Duration(milliseconds: 460));
+        await Future<void>.delayed(pastDuration);
         await _settle();
-        // At realCallDuration: prompt requested, Agora still active, no call:end yet.
-        expect(bloc.state.continueCallNotice, 1);
+        expect(bloc.state.continueCallNotice, 0);
         expect(bloc.state.status, RealCallStatus.active);
         expect(transport.emits.where((e) => e.$1 == 'call:end'), isEmpty);
 
-        // Once continuePromptTimeout passes without response: ends cleanly.
-        await Future<void>.delayed(const Duration(milliseconds: 300));
+        bloc.add(const RealCallEndPressed());
         await _settle();
-        expect(transport.emits.where((e) => e.$1 == 'call:end'), hasLength(1));
-        expect(transport.emits.last.$2, {'callId': 'call1'});
-        // The fake transport needs its ack completed, like every other
-        // call:end in this file, before the bloc can finish.
         transport.acks.last({'call': {}});
         await _settle();
         expect(bloc.state.status, RealCallStatus.idle);
-        expect(bloc.state.endNotice, 1);
-        expect(bloc.state.endMessage, startsWith('Call ended'));
-        expect(engine.log.last, 'leave');
       });
 
       test('the server ending it first (call:ended) is not followed by a '

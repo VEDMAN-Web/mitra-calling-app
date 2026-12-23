@@ -526,86 +526,14 @@ void main() {
     });
 
     testWidgets(
-      'normal RealCall opens Continue Call dialog once at 59s, keeps Agora active, and restarts timer on Continue',
+      'normal RealCall stays active at and past 59s without local Continue Call dialog or auto call:end',
       (tester) async {
         await pumpRealCall(tester);
 
-        await tester.pump(const Duration(seconds: 58));
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
-        expect(bloc.state.status, RealCallStatus.active);
-
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pump();
-
-        expect(bloc.state.continueCallNotice, 1);
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsOneWidget);
-        expect(bloc.state.status, RealCallStatus.active);
-        expect(engine.log.contains('leave'), isFalse);
-        expect(transport.emits.where((e) => e.$1 == 'call:end'), isEmpty);
-
-        // Even after extra ticks before timeout, duplicate dialog is never opened.
-        await tester.pump(const Duration(seconds: 5));
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsOneWidget);
-
-        await tester.tap(
-          find.byKey(const ValueKey('continue-call-confirm-button')),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-
-        expect(api.eligibilityChecks, 1);
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
-        expect(bloc.state.status, RealCallStatus.active);
-        expect(engine.log.contains('leave'), isFalse);
-
-        // Next 59s cycle prompts again once timer restarts.
-        await tester.pump(const Duration(seconds: 58));
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pump();
-        expect(bloc.state.continueCallNotice, 2);
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsOneWidget);
-
-        bloc.add(const RealCallEndPressed());
-        await tester.pump();
-        transport.acks.last({'call': {}});
-        await tester.pump();
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
-
-    testWidgets(
-      'RealCall Continue Call handles insufficient balance + Purchase Diamonds without premature timeout',
-      (tester) async {
-        api.hasEnoughDiamonds = false;
-        final purchaseCompleter = Completer<int?>();
-        await pumpRealCall(
-          tester,
-          continuePromptTimeout: const Duration(seconds: 15),
-          openPurchaseDialog: (_) => purchaseCompleter.future,
-        );
-
         await tester.pump(const Duration(seconds: 59));
-        await tester.pump();
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsOneWidget);
+        await tester.pump(const Duration(seconds: 30));
 
-        await tester.tap(
-          find.byKey(const ValueKey('continue-call-confirm-button')),
-        );
-        await tester.pump();
-        await tester.pump();
-
-        // Simulate user taking longer than the 15s dialog timeout to complete purchase.
-        await tester.pump(const Duration(seconds: 25));
-        expect(bloc.state.status, RealCallStatus.active);
-        expect(engine.log.contains('leave'), isFalse);
-        expect(transport.emits.where((e) => e.$1 == 'call:end'), isEmpty);
-
-        api.hasEnoughDiamonds = true;
-        purchaseCompleter.complete(300);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-
+        expect(bloc.state.continueCallNotice, 0);
         expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
         expect(bloc.state.status, RealCallStatus.active);
         expect(engine.log.contains('leave'), isFalse);
@@ -615,54 +543,6 @@ void main() {
         await tester.pump();
         transport.acks.last({'call': {}});
         await tester.pump();
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
-
-    testWidgets(
-      'RealCall End Call on Continue Call dialog disconnects Agora and suppresses duplicate post-call prompt',
-      (tester) async {
-        await pumpRealCall(tester);
-
-        await tester.pump(const Duration(seconds: 59));
-        await tester.pump();
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsOneWidget);
-
-        await tester.tap(find.byKey(const ValueKey('continue-call-end-button')));
-        await tester.pump();
-        transport.acks.last({'call': {}});
-        await tester.pump();
-
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
-        expect(bloc.state.status, RealCallStatus.idle);
-        expect(bloc.state.suppressPostCallContinue, isTrue);
-        expect(engine.log.last, 'leave');
-        expect(transport.emits.where((e) => e.$1 == 'call:end'), hasLength(1));
-
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
-
-    testWidgets(
-      'RealCall Continue Call dialog timeout automatically ends call cleanly',
-      (tester) async {
-        await pumpRealCall(tester);
-
-        await tester.pump(const Duration(seconds: 59));
-        await tester.pump();
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsOneWidget);
-
-        await tester.pump(const Duration(seconds: 15));
-        await tester.pump();
-        transport.acks.last({'call': {}});
-        await tester.pump();
-
-        expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
-        expect(bloc.state.status, RealCallStatus.idle);
-        expect(bloc.state.suppressPostCallContinue, isTrue);
-        expect(engine.log.last, 'leave');
-        expect(transport.emits.where((e) => e.$1 == 'call:end'), hasLength(1));
-
         await tester.pumpWidget(const SizedBox());
       },
     );
