@@ -44,8 +44,14 @@ const freeTrialTimers = new Map<string, NodeJS.Timeout>();
 // Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at 60s).
 const cloudBilledSeconds = new Map<string, number>();
 const maxDurationTimers = new Map<string, NodeJS.Timeout>();
+// Calls where the user dismissed/closed the low-diamond prompt: finish the current prepaid minute, then end.
+const stopAfterCurrentChunkCalls = new Set<string>();
 // Key format: `${role}:${id}|${callId}`
 const reconnectTimers = new Map<string, NodeJS.Timeout>();
+
+export function markStopAfterCurrentMinute(callId: string): void {
+  stopAfterCurrentChunkCalls.add(callId);
+}
 
 function clearBillingTimer(callId: string): void {
   const timer = billingTimers.get(callId);
@@ -67,6 +73,7 @@ function clearBillingTimer(callId: string): void {
   cloudBilledSeconds.delete(callId);
   rtcJoins.delete(callId);
   billingChunkSeconds.delete(callId);
+  stopAfterCurrentChunkCalls.delete(callId);
 }
 
 export function scheduleCloudVideoCap(io: Server, callId: string, delayMs: number): void {
@@ -140,6 +147,7 @@ export async function endOngoingCall(
   void stopPublisher(callId);
 
   const durationSeconds = Math.max(1, Math.round((endedAt.getTime() - acceptedAt.getTime()) / 1000));
+  console.log(`Calls: ended callId=${callId} reason=${reason} durationSeconds=${durationSeconds} isCloudVideo=${Boolean(claimed.isCloudVideo)}`);
 
   const caller = await User.findById(claimed.callerId).select("diamondBalance");
   const diamondBalance = caller?.diamondBalance;
@@ -256,6 +264,10 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
       await endOngoingCall(io, callId, "max_duration");
       return false;
     }
+  } else if (stopAfterCurrentChunkCalls.has(callId)) {
+    stopAfterCurrentChunkCalls.delete(callId);
+    await endOngoingCall(io, callId, "out_of_diamonds");
+    return false;
   }
 
   const { ratePerMinute, partnerInrPerCallDiamond } = await getCallRates();
@@ -282,6 +294,9 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     meta: { partnerId: call.partnerId, callId: call._id, diamondsForChunk, chunkSeconds },
   });
   await CallLog.updateOne({ _id: callId }, { $inc: { diamondsCharged: diamondsForChunk } });
+  console.log(
+    `Calls: billed callId=${callId} chunk=${chunkSeconds}s deducted=${diamondsForChunk} balanceAfter=${user.diamondBalance} isCloudVideo=${Boolean(call.isCloudVideo)}`
+  );
   if (call.isCloudVideo) {
     cloudBilledSeconds.set(callId, (cloudBilledSeconds.get(callId) ?? 0) + chunkSeconds);
   }

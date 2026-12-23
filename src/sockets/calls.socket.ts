@@ -10,6 +10,7 @@ import {
   FREE_FIRST_CALL_SECONDS,
   hasCallAccess,
   HIDE_TIMER_DIAMONDS_THRESHOLD,
+  markStopAfterCurrentMinute,
   postCallOutcomeMessage,
   registerCallJoin,
 } from "../shared/services/call.service";
@@ -22,6 +23,7 @@ import { generateAgoraToken, uidFromId } from "../common/utils/agora";
 import { toAbsoluteMediaUrl } from "../common/utils/storage";
 import { room } from "./rooms";
 import { clearFakeRingTimer, startFakeRingCall } from "../shared/services/fakePartnerCall.service";
+import { findActiveCallEmoji } from "../shared/services/callEmoji.service";
 
 type Actor = { id: string; role: ActorRole };
 type Ack = (response: Record<string, unknown>) => void;
@@ -203,7 +205,8 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         });
 
         const channel = String(call._id);
-        const partnerToken = generateAgoraToken(channel, uidFromId(String(partner._id)));
+        const partnerUid = uidFromId(String(partner._id));
+        const partnerToken = generateAgoraToken(channel, partnerUid);
 
         io.to(room("user", String(callee._id))).emit("call:incoming", {
           callId: call._id,
@@ -216,8 +219,10 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
         ack?.({
           call,
+          callId: channel,
           channel,
           token: partnerToken,
+          uid: partnerUid,
           freeCallSeconds: callee.freeCallAvailable ? FREE_FIRST_CALL_SECONDS : 0,
         });
         return;
@@ -245,6 +250,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         (call.initiatedBy === "partner" && actor.role === "user" && String(call.callerId) === actor.id);
       if (!isCallee) throw new HttpError(403, "Not the callee of this call");
       if (call.status !== "pending") throw new HttpError(400, "Call is not pending");
+      console.log(`Calls: call:end received callId=${call._id} status=${call.status} by=${actor.role} ${actor.id}`);
       clearRingTimer(String(call._id));
 
       const callerRoom = call.initiatedBy === "user" ? room("user", String(call.callerId)) : room("partner", String(call.partnerId));
@@ -262,7 +268,11 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         const showTimer = diamondBalance <= HIDE_TIMER_DIAMONDS_THRESHOLD;
 
         const channel = String(call._id);
-        const calleeToken = generateAgoraToken(channel, uidFromId(actor.id));
+        const calleeUid = uidFromId(actor.id);
+        const calleeToken = generateAgoraToken(channel, calleeUid);
+        console.log(
+          `Calls: call:respond accepted callId=${channel} by ${actor.role} ${actor.id} diamondBalance=${diamondBalance} showTimer=${showTimer}`
+        );
 
         io.to(callerRoom).emit("call:accepted", {
           callId: call._id,
@@ -273,8 +283,10 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         });
         ack?.({
           call,
+          callId: channel,
           channel,
           token: calleeToken,
+          uid: calleeUid,
           diamondBalance,
           showTimer,
           lowDiamondThreshold: ratePerMinute,
@@ -283,6 +295,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         call.status = "declined";
         call.endedAt = new Date();
         await call.save();
+        console.log(`Calls: call:respond declined callId=${call._id} by ${actor.role} ${actor.id}`);
         io.to(callerRoom).emit("call:declined", { callId: call._id, message: "Partner is Busy" });
         await postCallOutcomeMessage(io, String(call.callerId), String(call.partnerId), "declined", call.initiatedBy);
         ack?.({ call });
@@ -309,6 +322,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
       if (call.status !== "ongoing") throw new HttpError(400, "Call is not ongoing");
 
+      console.log(`Calls: call:joined received callId=${call._id} side=${actor.role} id=${actor.id} interval=${intervalSeconds ?? 60}`);
       await registerCallJoin(io, String(call._id), actor.role, intervalSeconds);
       ack?.({ ok: true });
     } catch (err) {
@@ -327,6 +341,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       const isCaller = actor.role === "user" && String(call.callerId) === actor.id;
       const isPartner = actor.role === "partner" && String(call.partnerId) === actor.id;
       if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
+      console.log(`Calls: call:end received callId=${call._id} status=${call.status} by=${actor.role} ${actor.id}`);
       clearRingTimer(String(call._id));
       clearFakeRingTimer(String(call._id));
 
@@ -355,4 +370,83 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       ack?.({ error: err instanceof HttpError ? err.message : "Failed to end call" });
     }
   });
+
+  // User dismissed/closed the low-diamond popup: let the current prepaid minute finish, then end cleanly.
+  socket.on("call:decline_continue", async (payload: { callId?: string }, ack?: Ack) => {
+    try {
+      if (actor.role !== "user") throw new HttpError(403, "Only the caller user can stop after current minute");
+
+      const { callId } = payload || {};
+      if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
+
+      const call = await CallLog.findById(callId).select("callerId status isCloudVideo");
+      if (!call) throw new HttpError(404, "Call not found");
+      if (String(call.callerId) !== actor.id) throw new HttpError(403, "Not the caller of this call");
+      if (call.status !== "ongoing") throw new HttpError(400, "Call is not ongoing");
+      if (call.isCloudVideo) {
+        ack?.({ ok: true, willStopAfterCurrentMinute: false });
+        return;
+      }
+
+      markStopAfterCurrentMinute(String(call._id));
+      console.log(`Calls: call:decline_continue callId=${call._id} user=${actor.id}`);
+      ack?.({ ok: true, willStopAfterCurrentMinute: true });
+    } catch (err) {
+      ack?.({ error: err instanceof HttpError ? err.message : "Failed to register call stop preference" });
+    }
+  });
+
+  // Free live emoji reactions during an ongoing video call (0 diamonds).
+  // Real calls allow both user and partner; fake/cloud calls allow only the user.
+  let lastEmojiAt = 0;
+  socket.on(
+    "call:emoji",
+    async (payload: { callId?: string; emojiId?: string; emoji?: string }, ack?: Ack) => {
+      try {
+        if (actor.role !== "user" && actor.role !== "partner") throw new HttpError(403, "Not allowed");
+
+        const nowMs = Date.now();
+        if (nowMs - lastEmojiAt < 300) {
+          throw new HttpError(429, "Slow down");
+        }
+        lastEmojiAt = nowMs;
+
+        const { callId, emojiId, emoji } = payload || {};
+        if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
+
+        const call = await CallLog.findById(callId).select("callerId partnerId status isCloudVideo");
+        if (!call) throw new HttpError(404, "Call not found");
+        if (call.status !== "ongoing") throw new HttpError(400, "Call is not ongoing");
+
+        const isCaller = actor.role === "user" && String(call.callerId) === actor.id;
+        const isPartner = actor.role === "partner" && String(call.partnerId) === actor.id;
+        if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
+        if (call.isCloudVideo && actor.role !== "user") {
+          throw new HttpError(403, "Only the user can send reactions in this call");
+        }
+
+        const matched = await findActiveCallEmoji({ emojiId, emoji });
+        if (!matched) throw new HttpError(400, "Emoji is not available");
+
+        const reaction = {
+          callId: String(call._id),
+          emojiId: matched.id,
+          emoji: matched.emoji,
+          label: matched.label,
+          senderRole: actor.role,
+          senderId: actor.id,
+          sentAt: new Date().toISOString(),
+        };
+
+        io.to(room("user", String(call.callerId))).emit("call:emoji", reaction);
+        if (!call.isCloudVideo) {
+          io.to(room("partner", String(call.partnerId))).emit("call:emoji", reaction);
+        }
+
+        ack?.({ ok: true, reaction });
+      } catch (err) {
+        ack?.({ error: err instanceof HttpError ? err.message : "Failed to send emoji" });
+      }
+    }
+  );
 }

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { listCallHistory } from "../../shared/controllers/calls.controller";
+import { listCallEmojis } from "../../shared/controllers/callEmoji.controller";
 import { checkCallEligibility, deductCallDiamonds, getAgoraToken, logCallOutcome, stopAgoraPublisher } from "../controllers/calls.controller";
 
 const router = Router();
@@ -197,5 +198,18 @@ router.post("/agora-publisher/stop", requireUserAuth, asyncHandler(stopAgoraPubl
  *         description: Partner not found
  */
 router.post("/outcome", requireUserAuth, asyncHandler(logCallOutcome));
+
+/**
+ * @openapi
+ * /calls/emojis:
+ *   get:
+ *     summary: List active free emojis for live video calls
+ *     description: Returns admin-configured free emojis available to send during a video call (0 diamonds).
+ *     tags: [Calls]
+ *     responses:
+ *       200:
+ *         description: Active call emojis
+ */
+router.get("/emojis", requireUserAuth, asyncHandler(listCallEmojis));
 
 export default router;
