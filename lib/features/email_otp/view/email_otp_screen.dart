@@ -73,7 +73,7 @@ class _EmailOtpView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AuthPanelScaffold(
-      title: "abcd",
+      title: AppStrings.otpTitle,
       subtitle: AppStrings.otpSubtitle(args.email),
       child: BlocBuilder<EmailOtpBloc, EmailOtpState>(
         buildWhen: (a, b) =>
