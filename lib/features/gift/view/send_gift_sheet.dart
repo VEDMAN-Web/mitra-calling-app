@@ -40,6 +40,7 @@ Future<void> showSendGiftSheet(
   final homeActions = _maybeRead<HomeActions>(context);
 
   void syncBalance(int balance) {
+    diamondRepo.publishBalance(balance);
     if (diamondBloc != null && !diamondBloc.isClosed) {
       diamondBloc.add(DiamondBalanceUpdated(balance));
     }
@@ -143,7 +144,14 @@ class _SendGiftSheetState extends State<_SendGiftSheet> {
         partnerId: widget.partnerId,
         giftId: gift.id,
       );
-      widget.syncBalance(result.diamondBalance);
+      if (result.hasDiamondBalance) {
+        widget.syncBalance(result.diamondBalance);
+      } else {
+        try {
+          final fresh = await widget.diamondRepo.getBalance();
+          widget.syncBalance(fresh.diamondBalance);
+        } catch (_) {}
+      }
       if (!mounted) return;
       FacebookEvents.instance.giftSent(
         giftId: gift.id,

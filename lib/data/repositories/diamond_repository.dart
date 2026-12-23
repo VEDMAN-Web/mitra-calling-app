@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_service.dart';
 import '../models/diamond_balance_response.dart';
@@ -9,12 +11,63 @@ class DiamondRepository {
   DiamondRepository({required ApiService apiService}) : _api = apiService;
 
   final ApiService _api;
+  final StreamController<int> _balanceController =
+      StreamController<int>.broadcast();
+
+  int? _latestBalance;
+  int _requestSeq = 0;
+  int _appliedSeq = 0;
+  int _mutationVersion = 0;
+
+  /// Latest server-confirmed diamond balance known to the app, or null before
+  /// the first balance response / after logout.
+  int? get latestBalance => _latestBalance;
+
+  /// Broadcasts every confirmed diamond balance update (API fetch, purchase,
+  /// gift deduction, live call deduction) so every screen updates instantly.
+  Stream<int> get balanceUpdates => _balanceController.stream;
+
+  /// Publishes an authoritative balance update (e.g. from socket deduction,
+  /// gift API, call:end ack, or purchase verify) to all listeners immediately.
+  /// Bumps [_mutationVersion] so any older in-flight GET response cannot
+  /// overwrite this newer value.
+  void publishBalance(int balance) {
+    _mutationVersion++;
+    _latestBalance = balance;
+    if (!_balanceController.isClosed) {
+      _balanceController.add(balance);
+    }
+  }
+
+  /// Clears the cached balance (logout / account deletion).
+  void resetBalance() {
+    _mutationVersion++;
+    _appliedSeq = _requestSeq;
+    _latestBalance = null;
+  }
+
+  /// Releases the internal stream controller.
+  void dispose() {
+    if (!_balanceController.isClosed) {
+      _balanceController.close();
+    }
+  }
 
   /// Throws `ApiException` on failure. The Bearer token is attached by the
   /// Dio interceptor.
   Future<DiamondBalanceResponse> getBalance() async {
+    final reqSeq = ++_requestSeq;
+    final mutVer = _mutationVersion;
     final response = await _api.get(ApiEndpoints.diamondBalance);
-    return DiamondBalanceResponse.fromJson(response.data);
+    final parsed = DiamondBalanceResponse.fromJson(response.data);
+    if (mutVer == _mutationVersion && reqSeq >= _appliedSeq) {
+      _appliedSeq = reqSeq;
+      _latestBalance = parsed.diamondBalance;
+      if (!_balanceController.isClosed) {
+        _balanceController.add(parsed.diamondBalance);
+      }
+    }
+    return parsed;
   }
 
   Future<DiamondPackagesResponse> getPackages() async {
@@ -28,7 +81,10 @@ class DiamondRepository {
       ApiEndpoints.diamondPurchase,
       data: {'packageId': packageId},
     );
-    return DiamondPurchaseResponse.fromJson(response.data);
+    final parsed = DiamondPurchaseResponse.fromJson(response.data);
+    final balance = parsed.diamondBalance;
+    if (balance != null) publishBalance(balance);
+    return parsed;
   }
 
   /// Creates a Razorpay order for [packageId]; the server sets the price.
@@ -55,6 +111,9 @@ class DiamondRepository {
         'razorpaySignature': signature,
       },
     );
-    return DiamondPurchaseResponse.fromJson(response.data);
+    final parsed = DiamondPurchaseResponse.fromJson(response.data);
+    final balance = parsed.diamondBalance;
+    if (balance != null) publishBalance(balance);
+    return parsed;
   }
 }

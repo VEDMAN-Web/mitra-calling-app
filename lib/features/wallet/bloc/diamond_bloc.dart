@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -18,16 +20,30 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     PaymentCheckout? checkout,
   }) : _repository = repository,
        _checkout = checkout ?? RazorpayPaymentCheckout(),
-       super(const DiamondState()) {
+       super(_initialState(repository)) {
     on<DiamondBalanceRequested>(_onBalanceRequested);
     on<DiamondPackagesRequested>(_onPackagesRequested);
     on<DiamondPackSelected>(_onPackSelected);
     on<DiamondPurchaseRequested>(_onPurchaseRequested);
     on<DiamondBalanceUpdated>(_onBalanceUpdated);
+    on<_DiamondBalanceSynced>(_onBalanceSynced);
+    _balanceSub = _repository.balanceUpdates.listen((balance) {
+      if (!isClosed) add(_DiamondBalanceSynced(balance));
+    });
+  }
+
+  static DiamondState _initialState(DiamondRepository repository) {
+    final cached = repository.latestBalance;
+    if (cached == null) return const DiamondState();
+    return DiamondState(
+      balance: cached,
+      balanceStatus: DiamondBalanceStatus.success,
+    );
   }
 
   final DiamondRepository _repository;
   final PaymentCheckout _checkout;
+  late final StreamSubscription<int> _balanceSub;
   int _noticeCounter = 0;
 
   static String _messageOf(Object e) =>
@@ -42,9 +58,10 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     }
     try {
       final response = await _repository.getBalance();
+      final latest = _repository.latestBalance ?? response.diamondBalance;
       emit(
         state.copyWith(
-          balance: response.diamondBalance,
+          balance: latest,
           balanceStatus: DiamondBalanceStatus.success,
         ),
       );
@@ -99,6 +116,28 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     DiamondBalanceUpdated event,
     Emitter<DiamondState> emit,
   ) {
+    if (_repository.latestBalance == event.balance &&
+        state.balance == event.balance &&
+        state.balanceStatus == DiamondBalanceStatus.success) {
+      return;
+    }
+    _repository.publishBalance(event.balance);
+    emit(
+      state.copyWith(
+        balance: event.balance,
+        balanceStatus: DiamondBalanceStatus.success,
+      ),
+    );
+  }
+
+  void _onBalanceSynced(
+    _DiamondBalanceSynced event,
+    Emitter<DiamondState> emit,
+  ) {
+    if (state.balance == event.balance &&
+        state.balanceStatus == DiamondBalanceStatus.success) {
+      return;
+    }
     emit(
       state.copyWith(
         balance: event.balance,
@@ -163,6 +202,7 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
           balance = (await _repository.getBalance()).diamondBalance;
         } catch (_) {
           balance = state.balance + (response.diamondsAdded ?? pack.diamonds);
+          _repository.publishBalance(balance);
         }
       }
       final added = response.diamondsAdded ?? pack.diamonds;
@@ -193,5 +233,11 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
         ),
       );
     }
+  }
+
+  @override
+  Future<void> close() async {
+    await _balanceSub.cancel();
+    return super.close();
   }
 }

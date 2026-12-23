@@ -9,6 +9,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/soft_button.dart';
 import '../../../data/repositories/auth_repository.dart';
+import '../../../data/repositories/diamond_repository.dart';
 import '../../wallet/bloc/wallet_bloc.dart';
 import '../bloc/logout_bloc.dart';
 
@@ -36,6 +37,9 @@ class _LogoutDialog extends StatelessWidget {
         if (state.status != LogoutStatus.success) return;
         // The previous user's app-wide data is forgotten.
         context.read<WalletBloc>().add(const WalletReset());
+        try {
+          context.read<DiamondRepository>().resetBalance();
+        } catch (_) {}
         Navigator.of(
           context,
           rootNavigator: true,

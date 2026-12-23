@@ -190,6 +190,7 @@ class _AppBody extends StatelessWidget {
         RepositoryProvider(
           create: (ctx) =>
               DiamondRepository(apiService: ctx.read<ApiService>()),
+          dispose: (repo) => repo.dispose(),
         ),
         RepositoryProvider<PaymentCheckout>(
           create: (_) => RazorpayPaymentCheckout(),

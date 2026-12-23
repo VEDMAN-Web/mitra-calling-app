@@ -159,10 +159,26 @@ class _FakeDiscover extends Fake implements DiscoverRepository {
 class _FakeDiamonds extends Fake implements DiamondRepository {
   int balance = 1250;
   bool fail = false;
+  int? _latestBalance;
+  final _balanceController = StreamController<int>.broadcast();
+
+  @override
+  int? get latestBalance => _latestBalance;
+
+  @override
+  Stream<int> get balanceUpdates => _balanceController.stream;
+
+  @override
+  void publishBalance(int value) {
+    _latestBalance = value;
+    _balanceController.add(value);
+  }
 
   @override
   Future<DiamondBalanceResponse> getBalance() async {
     if (fail) throw const ApiException('Server error');
+    _latestBalance = balance;
+    _balanceController.add(balance);
     return DiamondBalanceResponse(diamondBalance: balance);
   }
 }

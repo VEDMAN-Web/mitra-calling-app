@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import '../../data/models/chat_message.dart';
+import '../../data/models/diamond_balance_response.dart';
 import '../constants/app_strings.dart';
 import 'api_config.dart';
 import 'chat_log.dart';
@@ -177,13 +178,12 @@ class IncomingCall {
         ? rawFreeSeconds.toInt()
         : (int.tryParse('$rawFreeSeconds') ?? 0);
     final rawShowTimer = raw['showTimer'];
-    final rawBalance = raw['diamondBalance'];
     return IncomingCall(
       callId: callId,
       channel: channel,
       freeCallSeconds: freeCallSeconds,
       showTimer: rawShowTimer is bool ? rawShowTimer : null,
-      diamondBalance: rawBalance is num ? rawBalance.toInt() : null,
+      diamondBalance: readDiamondBalance(raw),
       caller: IncomingCallCaller(
         id: callerId,
         name: '${caller['name'] ?? ''}',
@@ -389,7 +389,6 @@ class ChatSocketService {
         ? rawFreeSeconds.toInt()
         : (int.tryParse('$rawFreeSeconds') ?? 0);
     final rawShowTimer = res['showTimer'];
-    final rawBalance = res['diamondBalance'];
     return CallStartAck(
       callId: callId,
       channel: channel,
@@ -400,7 +399,7 @@ class ChatSocketService {
       intervalSeconds: intervalSeconds,
       freeCallSeconds: freeCallSeconds,
       showTimer: rawShowTimer is bool ? rawShowTimer : null,
-      diamondBalance: rawBalance is num ? rawBalance.toInt() : null,
+      diamondBalance: readDiamondBalance(res),
     );
   }
 
@@ -409,8 +408,7 @@ class ChatSocketService {
   /// `{call, diamondBalance?}`; the balance when sent.
   Future<int?> endCall(String callId) async {
     final res = await _request('call:end', {'callId': callId});
-    final balance = res['diamondBalance'];
-    return balance is num ? balance.toInt() : null;
+    return readDiamondBalance(res);
   }
 
   /// `call:respond {callId, accept}`: answers a `call:incoming`. Ack
@@ -430,7 +428,6 @@ class ChatSocketService {
     final rawUid = res['uid'];
     final rawInterval = res['intervalSeconds'];
     final rawShowTimer = res['showTimer'];
-    final rawBalance = res['diamondBalance'];
     return CallRespondAck(
       token: token is String ? token : null,
       callId: ackCallId.isEmpty ? null : ackCallId,
@@ -438,7 +435,7 @@ class ChatSocketService {
       uid: rawUid is num ? rawUid.toInt() : null,
       intervalSeconds: rawInterval is num ? rawInterval.toInt() : null,
       showTimer: rawShowTimer is bool ? rawShowTimer : null,
-      diamondBalance: rawBalance is num ? rawBalance.toInt() : null,
+      diamondBalance: readDiamondBalance(res),
     );
   }
 

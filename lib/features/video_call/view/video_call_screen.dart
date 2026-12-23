@@ -22,7 +22,9 @@ import '../../../core/permissions/permission_service.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../data/models/call_emoji.dart';
 import '../../../data/models/call_token.dart';
+import '../../../data/models/diamond_balance_response.dart';
 import '../../../data/models/profile_model.dart';
+import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
@@ -630,8 +632,13 @@ class _VideoCallViewState extends State<VideoCallScreen>
         final reason = '${event.data['reason'] ?? ''}';
         final rawSeconds = event.data['durationSeconds'];
         final seconds = rawSeconds is num ? rawSeconds.toInt() : _elapsed;
+        final endedBalance = readDiamondBalance(event.data);
+        if (endedBalance != null) {
+          widget.onDiamondBalanceUpdated?.call(endedBalance);
+        }
         ChatLog.fakeCall(
-          'call:ended reason=$reason durationSeconds=$seconds',
+          'call:ended reason=$reason durationSeconds=$seconds'
+          '${endedBalance != null ? ' diamondBalance=$endedBalance' : ''}',
           partnerId: widget.profile.id,
         );
         if (_isFreeCall && reason == 'out_of_diamonds') {
@@ -666,9 +673,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
         _activateFreeTrial(freeSeconds > 0 ? freeSeconds : 30);
       case 'call:diamonds_deducted':
         if (_isFreeCall) break;
-        final balance = event.data['diamondBalance'];
-        if (balance is num) {
-          widget.onDiamondBalanceUpdated?.call(balance.toInt());
+        final balance = readDiamondBalance(event.data);
+        if (balance != null) {
+          widget.onDiamondBalanceUpdated?.call(balance);
         }
       case 'call:emoji':
         final reaction = CallEmojiReaction.fromPayload(event.data);
@@ -926,12 +933,33 @@ class _VideoCallViewState extends State<VideoCallScreen>
     final callId = _callId;
     if (sendCallEnd && callId != null && !_endedByServer && !_endSent) {
       _endSent = true;
-      unawaited(_calls.endCall(callId).catchError((_) => null));
+      unawaited(_endCallAndSync(callId));
     }
     if (leaveNow && callId != null && !_endedByServer) {
       _stopPublisher(callId, reason: 'endCallOnce(leaveNow)');
     }
     widget.onEnd();
+  }
+
+  Future<void> _endCallAndSync(String callId) async {
+    DiamondRepository? diamondRepo;
+    if (mounted) {
+      try {
+        diamondRepo = context.read<DiamondRepository>();
+      } catch (_) {}
+    }
+    try {
+      final balance = await _calls.endCall(callId);
+      if (balance != null) {
+        widget.onDiamondBalanceUpdated?.call(balance);
+        diamondRepo?.publishBalance(balance);
+      }
+    } catch (_) {}
+    if (diamondRepo != null) {
+      try {
+        await diamondRepo.getBalance();
+      } catch (_) {}
+    }
   }
 
   // ---------------------------------------------------------------- camera

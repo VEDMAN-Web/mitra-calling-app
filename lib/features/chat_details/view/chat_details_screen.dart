@@ -46,12 +46,15 @@ class ChatDetailsScreen extends StatelessWidget {
           )..add(const ChatDetailsLoaded()),
         ),
         // The header's diamond balance (this screen is opened above Home, so
-        // it reads the balance itself, like Discover does from Home).
+        // it seeds from DiamondRepository and silently refreshes from API).
         BlocProvider(
-          create: (ctx) => DiamondBloc(
-            repository: ctx.read<DiamondRepository>(),
-            checkout: ctx.read<PaymentCheckout>(),
-          )..add(const DiamondBalanceRequested()),
+          create: (ctx) {
+            final repo = ctx.read<DiamondRepository>();
+            return DiamondBloc(
+              repository: repo,
+              checkout: ctx.read<PaymentCheckout>(),
+            )..add(DiamondBalanceRequested(silent: repo.latestBalance != null));
+          },
         ),
         // The header's Online / Offline status of the partner.
         BlocProvider(

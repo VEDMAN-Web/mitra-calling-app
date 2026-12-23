@@ -10,6 +10,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/soft_button.dart';
 import '../../../data/repositories/auth_repository.dart';
+import '../../../data/repositories/diamond_repository.dart';
 import '../../wallet/bloc/wallet_bloc.dart';
 import '../bloc/delete_account_bloc.dart';
 
@@ -39,6 +40,9 @@ class _DeleteAccountDialog extends StatelessWidget {
         if (state.status != DeleteAccountStatus.success) return;
         // The deleted user's app-wide data is forgotten.
         context.read<WalletBloc>().add(const WalletReset());
+        try {
+          context.read<DiamondRepository>().resetBalance();
+        } catch (_) {}
         context.read<ChatSocketService>().disconnect();
         Navigator.of(
           context,

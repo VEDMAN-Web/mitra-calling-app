@@ -58,10 +58,13 @@ class ProfileDetailsScreen extends StatelessWidget {
           )..add(const ProfileDetailsRequested()),
         ),
         BlocProvider(
-          create: (ctx) => DiamondBloc(
-            repository: ctx.read<DiamondRepository>(),
-            checkout: ctx.read<PaymentCheckout>(),
-          )..add(const DiamondBalanceRequested()),
+          create: (ctx) {
+            final repo = ctx.read<DiamondRepository>();
+            return DiamondBloc(
+              repository: repo,
+              checkout: ctx.read<PaymentCheckout>(),
+            )..add(DiamondBalanceRequested(silent: repo.latestBalance != null));
+          },
         ),
       ],
       child: const _ProfileDetailsView(),

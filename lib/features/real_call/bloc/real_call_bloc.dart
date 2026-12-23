@@ -10,6 +10,7 @@ import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../data/models/call_emoji.dart';
+import '../../../data/models/diamond_balance_response.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
@@ -43,8 +44,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     this.continuePromptTimeout = const Duration(seconds: 15),
     bool Function()? isOtherCallActive,
     int? Function()? currentDiamondBalance,
+    void Function(int balance)? onDiamondBalanceUpdated,
+    void Function()? onBalanceRefreshRequested,
   }) : _isOtherCallActive = isOtherCallActive,
        _currentDiamondBalance = currentDiamondBalance,
+       _onDiamondBalanceUpdated = onDiamondBalanceUpdated,
+       _onBalanceRefreshRequested = onBalanceRefreshRequested,
        _freeCall = freeCall,
        _repository = repository,
        _engine = engine,
@@ -85,6 +90,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
 
   /// Latest loaded user diamond balance from the app's shared DiamondBloc.
   final int? Function()? _currentDiamondBalance;
+
+  /// Pushes every server-reported diamond balance immediately into the app's
+  /// shared balance store (even during `call:ended` or `call:end` ack).
+  final void Function(int balance)? _onDiamondBalanceUpdated;
+
+  /// Requests a silent `GET /api/diamonds/balance` refresh after `call:end`
+  /// completes on the server so final billing is reflected everywhere.
+  final void Function()? _onBalanceRefreshRequested;
 
   final RealCallRepository _repository;
   final RealCallEngine _engine;
@@ -263,6 +276,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         _isFreeCall = true;
         _freeCallSeconds = ack.freeCallSeconds;
       }
+      if (ack.diamondBalance != null) {
+        _onDiamondBalanceUpdated?.call(ack.diamondBalance!);
+      }
       if (ack.showTimer != null ||
           ack.diamondBalance != null ||
           _isFreeCall) {
@@ -427,8 +443,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         final channel = '${e.event.data['channel'] ?? ''}';
         final rawShowTimer = e.event.data['showTimer'];
         if (rawShowTimer is bool) _serverShowTimer = rawShowTimer;
-        final rawBalance = e.event.data['diamondBalance'];
-        final acceptedBalance = rawBalance is num ? rawBalance.toInt() : null;
+        final acceptedBalance = readDiamondBalance(e.event.data);
+        if (acceptedBalance != null) {
+          _onDiamondBalanceUpdated?.call(acceptedBalance);
+        }
         emit(
           state.copyWith(
             diamondBalance: acceptedBalance ?? state.diamondBalance,
@@ -467,9 +485,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       case 'call:ended':
         final seconds = e.event.data['durationSeconds'];
         final reason = '${e.event.data['reason'] ?? ''}';
+        final endedBalance = readDiamondBalance(e.event.data);
+        if (endedBalance != null) {
+          _onDiamondBalanceUpdated?.call(endedBalance);
+        }
         ChatLog.log(
           ChatLog.agora,
-          'call:ended callId=$id reason=$reason durationSeconds=$seconds',
+          'call:ended callId=$id reason=$reason durationSeconds=$seconds'
+          '${endedBalance != null ? ' diamondBalance=$endedBalance' : ''}',
         );
         // The caller hung up (or the ring timed out server-side) before we
         // responded: we never joined anything, so just dismiss.
@@ -520,10 +543,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         }
       case 'call:diamonds_deducted':
         if (_isFreeCall) break;
-        final balance = e.event.data['diamondBalance'];
         final rawShowTimer = e.event.data['showTimer'];
         if (rawShowTimer is bool) _serverShowTimer = rawShowTimer;
-        final parsedBalance = balance is num ? balance.toInt() : null;
+        final parsedBalance = readDiamondBalance(e.event.data);
+        if (parsedBalance != null) {
+          _onDiamondBalanceUpdated?.call(parsedBalance);
+        }
         final nextShowTimer = _computeShowTimer(balance: parsedBalance);
         final rawThreshold = e.event.data['lowDiamondThreshold'];
         if (rawThreshold is num && rawThreshold.toInt() > 0) {
@@ -567,10 +592,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       case 'call:low_diamonds':
         if (_isFreeCall || state.publisherUid != null) break;
         if (state.status != RealCallStatus.active) break;
-        final rawBalance = e.event.data['diamondBalance'];
         final rawRequired = e.event.data['requiredDiamonds'];
         final rawMessage = e.event.data['message'];
-        final parsedBalance = rawBalance is num ? rawBalance.toInt() : null;
+        final parsedBalance = readDiamondBalance(e.event.data);
+        if (parsedBalance != null) {
+          _onDiamondBalanceUpdated?.call(parsedBalance);
+        }
         final parsedRequired = rawRequired is num
             ? rawRequired.toInt()
             : _lowDiamondThreshold;
@@ -731,6 +758,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       'call:incoming -> callId=${call.callId} channel=${call.channel} '
       'callerId=${call.caller.id} callerName=${call.caller.name}',
     );
+    final incomingBalance = call.diamondBalance;
+    if (incomingBalance != null) {
+      _onDiamondBalanceUpdated?.call(incomingBalance);
+    }
     emit(
       RealCallState(
         status: RealCallStatus.incoming,
@@ -806,6 +837,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
               : freeCallDuration.inSeconds)
         : 0;
     if (ack.showTimer != null) _serverShowTimer = ack.showTimer;
+    if (ack.diamondBalance != null) {
+      _onDiamondBalanceUpdated?.call(ack.diamondBalance!);
+    }
     emit(
       state.copyWith(
         isFreeCall: _isFreeCall,
@@ -1006,9 +1040,14 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// stops billing and tells the partner.
   Future<void> _endOnServer(String callId) async {
     try {
-      await _repository.endCall(callId);
+      final balance = await _repository.endCall(callId);
+      if (balance != null) {
+        _onDiamondBalanceUpdated?.call(balance);
+      }
     } catch (e, stack) {
       ChatLog.failure('call:end failed', e, stack);
+    } finally {
+      _onBalanceRefreshRequested?.call();
     }
   }
 

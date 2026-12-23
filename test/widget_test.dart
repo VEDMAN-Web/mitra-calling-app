@@ -2241,12 +2241,12 @@ void main() {
           ),
           findsOneWidget,
         );
-        // The diamond balance (not coinBalance, a different number in the
-        // fixture) is shown.
+        // The live diamond balance from /api/diamonds/balance (120, not
+        // coinBalance 100 or stale me.diamondBalance 150) is shown.
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('stat-coins')),
-            matching: find.text('150'),
+            matching: find.text('120'),
           ),
           findsOneWidget,
         );

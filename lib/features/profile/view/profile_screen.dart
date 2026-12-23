@@ -24,6 +24,7 @@ import '../../discover/bloc/discover_bloc.dart';
 import '../../home/bloc/home_bloc.dart';
 import '../../locale/view/language_sheet.dart';
 import '../../logout/view/logout_dialog.dart';
+import '../../wallet/bloc/diamond_bloc.dart';
 import '../../web_view/view/web_view_screen.dart';
 import '../bloc/profile_bloc.dart';
 
@@ -238,11 +239,8 @@ class _AccountSection extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: _StatCard(
-                    key: const ValueKey('stat-coins'),
-                    leading: const CoinIcon(size: 26),
-                    value: '${user.diamondBalance}',
-                    label: AppStrings.coinBalanceLabel,
+                  child: _ProfileDiamondStatCard(
+                    fallbackBalance: user.diamondBalance,
                   ),
                 ),
                 const SizedBox(width: AppDimensions.md),
@@ -268,6 +266,49 @@ class _AccountSection extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The account's live diamond balance card. Uses Home's shared [DiamondBloc]
+/// when present so purchases, gifts, and live call deductions update here
+/// immediately; falls back to `user.diamondBalance` before the first load (or
+/// when mounted standalone in tests).
+class _ProfileDiamondStatCard extends StatelessWidget {
+  const _ProfileDiamondStatCard({required this.fallbackBalance});
+
+  final int fallbackBalance;
+
+  @override
+  Widget build(BuildContext context) {
+    DiamondBloc? diamondBloc;
+    try {
+      diamondBloc = context.read<DiamondBloc>();
+    } catch (_) {
+      diamondBloc = null;
+    }
+    if (diamondBloc == null) {
+      return _StatCard(
+        key: const ValueKey('stat-coins'),
+        leading: const CoinIcon(size: 26),
+        value: '$fallbackBalance',
+        label: AppStrings.coinBalanceLabel,
+      );
+    }
+    return BlocBuilder<DiamondBloc, DiamondState>(
+      buildWhen: (a, b) =>
+          a.balance != b.balance || a.balanceStatus != b.balanceStatus,
+      builder: (context, diamondState) {
+        final balance = diamondState.balanceStatus == DiamondBalanceStatus.success
+            ? diamondState.balance
+            : fallbackBalance;
+        return _StatCard(
+          key: const ValueKey('stat-coins'),
+          leading: const CoinIcon(size: 26),
+          value: '$balance',
+          label: AppStrings.coinBalanceLabel,
+        );
+      },
     );
   }
 }

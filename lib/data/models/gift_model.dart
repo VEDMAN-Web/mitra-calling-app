@@ -1,3 +1,5 @@
+import 'diamond_balance_response.dart';
+
 /// One hardcoded gift option selectable on Partner Profile and Chat Details.
 class GiftItem {
   const GiftItem({
@@ -31,23 +33,32 @@ const List<GiftItem> kPartnerGifts = [
 /// Response from `POST /api/discover/{partnerId}/gift` (201).
 /// `partnerBonus` is intentionally never exposed to the user.
 class SendGiftResponse {
-  const SendGiftResponse({required this.diamondBalance, this.gift});
+  const SendGiftResponse({
+    required this.diamondBalance,
+    this.gift,
+    this.hasDiamondBalance = true,
+  });
 
   final int diamondBalance;
   final GiftItem? gift;
 
+  /// False when the API response omitted the diamond balance field, so callers
+  /// should refresh `GET /api/diamonds/balance` instead of overwriting with 0.
+  final bool hasDiamondBalance;
+
   factory SendGiftResponse.fromJson(Object? json) {
     if (json is Map) {
       final rawGift = json['gift'];
+      final parsedBalance = readDiamondBalance(json);
       return SendGiftResponse(
-        diamondBalance:
-            _parseInt(json['diamondBalance'] ?? json['balance']) ?? 0,
+        diamondBalance: parsedBalance ?? 0,
+        hasDiamondBalance: parsedBalance != null,
         gift: rawGift is Map
             ? GiftItem.fromJson(Map<String, dynamic>.from(rawGift))
             : null,
       );
     }
-    return const SendGiftResponse(diamondBalance: 0);
+    return const SendGiftResponse(diamondBalance: 0, hasDiamondBalance: false);
   }
 }
 

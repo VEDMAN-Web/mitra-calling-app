@@ -120,6 +120,16 @@ class HomeScreen extends StatelessWidget {
                     ? s.balance
                     : null;
               },
+              onDiamondBalanceUpdated: (balance) {
+                if (!diamonds.isClosed) {
+                  diamonds.add(DiamondBalanceUpdated(balance));
+                }
+              },
+              onBalanceRefreshRequested: () {
+                if (!diamonds.isClosed) {
+                  diamonds.add(const DiamondBalanceRequested(silent: true));
+                }
+              },
             );
           },
         ),
@@ -690,13 +700,13 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         onEnd: () {
           send(DiscoverVideoCallEnded(allVideosWatched: allVideosWatched));
           if (!diamonds.isClosed) {
-            diamonds.add(const DiamondBalanceRequested());
+            diamonds.add(const DiamondBalanceRequested(silent: true));
           }
         },
         onServerEnded: (reason, seconds) {
           send(DiscoverVideoCallEnded(allVideosWatched: allVideosWatched));
           if (!diamonds.isClosed) {
-            diamonds.add(const DiamondBalanceRequested());
+            diamonds.add(const DiamondBalanceRequested(silent: true));
           }
           if (reason == 'out_of_diamonds') {
             if (wasFreeCall) {
@@ -808,6 +818,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         bloc.add(const MessageNotificationsAppResumed());
         // The OS may have dropped the socket in the background.
         _chatSocket.connect();
+        final diamonds = context.read<DiamondBloc>();
+        if (!diamonds.isClosed) {
+          diamonds.add(const DiamondBalanceRequested(silent: true));
+        }
       case AppLifecycleState.detached:
         // The app is being destroyed, not just backgrounded: drop every
         // notification already handed to the device for later.
@@ -1122,7 +1136,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
               state.endMessage ?? '',
               _lastCallPartner,
             );
-            context.read<DiamondBloc>().add(const DiamondBalanceRequested());
+            context.read<DiamondBloc>().add(
+              const DiamondBalanceRequested(silent: true),
+            );
             if (freeTrialOutOfDiamonds &&
                 context.read<DiscoverVideoCallBloc>().state.realCall == null &&
                 !_ranOutDialogOpen) {

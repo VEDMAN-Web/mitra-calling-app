@@ -49,3 +49,14 @@ class DiamondBalanceUpdated extends DiamondEvent {
   @override
   List<Object?> get props => [balance];
 }
+
+/// Internal event emitted when [DiamondRepository.balanceUpdates] broadcasts
+/// a confirmed balance change from another screen, dialog, or socket event.
+class _DiamondBalanceSynced extends DiamondEvent {
+  const _DiamondBalanceSynced(this.balance);
+
+  final int balance;
+
+  @override
+  List<Object?> get props => [balance];
+}
