@@ -5,6 +5,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
+import '../../../core/network/chat_log.dart';
 import '../../../core/notifications/message_notification_service.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
@@ -66,7 +67,7 @@ class MessageNotificationBloc
   static const int backgroundBatch = 60;
 
   /// Time between two notifications.
-  static const Duration interval = Duration(seconds: 60);
+  static const Duration interval = Duration(hours: 1);
 
   /// Messages a partner may send (picked at random), in the current
   /// language.
@@ -98,9 +99,36 @@ class MessageNotificationBloc
 
   /// Background messages are scheduled right now.
   bool _backgroundScheduled = false;
+  Future<void>? _quickMessagesLoad;
+  List<String> _apiMessages = const [];
   int _noticeId = 0;
   String? _lastPartnerId;
   String? _lastMessage;
+
+  Future<void> _loadQuickMessages() {
+    final inFlight = _quickMessagesLoad;
+    if (inFlight != null) return inFlight;
+    final chats = _chats;
+    if (chats == null) return Future.value();
+    late final Future<void> run;
+    run = () async {
+      try {
+        final fetched = await chats.getQuickMessages();
+        if (!isClosed) {
+          _apiMessages = fetched;
+        }
+      } catch (e, stack) {
+        ChatLog.failure('loading quick messages failed', e, stack);
+        // Keep the last fetched API messages (if any) and retry later.
+      } finally {
+        if (identical(_quickMessagesLoad, run)) {
+          _quickMessagesLoad = null;
+        }
+      }
+    }();
+    _quickMessagesLoad = run;
+    return run;
+  }
 
   void _onStarted(
     MessageNotificationsStarted event,
@@ -108,6 +136,7 @@ class MessageNotificationBloc
   ) {
     if (_started) return;
     _started = true;
+    unawaited(_loadQuickMessages());
     _resume();
   }
 
@@ -203,6 +232,7 @@ class MessageNotificationBloc
     if (!_inBackground) return;
     _inBackground = false;
     _cancelBackground();
+    unawaited(_loadQuickMessages());
     _resume();
   }
 
@@ -248,6 +278,9 @@ class MessageNotificationBloc
     // A call came up without a change event yet: skip; the next "no call"
     // change starts the 60 s again.
     if (_isCallActive()) return;
+    if (_apiMessages.isEmpty && _chats != null) {
+      unawaited(_loadQuickMessages());
+    }
     final next = _next();
     if (next != null) {
       // Saved once, with exactly the partner and text shown.
@@ -265,22 +298,40 @@ class MessageNotificationBloc
   }
 
   /// The next random partner and message (no back-to-back repeats), or
-  /// null when no Exclusive partner is loaded.
+  /// null when no Exclusive partner or message is available.
   FakeMessage? _next() {
     final partner = _pickPartner();
     if (partner == null) return null;
-    final message = _pick(messages, _lastMessage);
+    final pool = _apiMessages.isNotEmpty
+        ? _apiMessages
+        : (_chats == null ? messages : const <String>[]);
+    if (pool.isEmpty) return null;
+    final message = _pick(pool, _lastMessage);
     _lastPartnerId = partner.id;
     _lastMessage = message;
     return (partner: partner, message: message);
   }
 
-  /// A random Exclusive partner with a name, not the previous one when
-  /// another is available.
+  /// Fetches/reuses `GET /api/quick-messages` and returns one random API
+  /// message text (without repeating the last one when possible), or null
+  /// when the API returns none.
+  Future<String?> pickQuickMessage() async {
+    if (_apiMessages.isEmpty) {
+      await _loadQuickMessages();
+    }
+    if (_apiMessages.isEmpty) return null;
+    final message = _pick(_apiMessages, _lastMessage);
+    _lastMessage = message;
+    return message;
+  }
+
+  /// A random non-real (`isReal == false`), non-VIP partner with a name, not
+  /// the previous one when another is available.
   ProfileModel? _pickPartner() {
     final all = [
       for (final p in _partners())
-        if (!p.isVip && p.id.isNotEmpty && p.name.trim().isNotEmpty) p,
+        if (!p.isReal && !p.isVip && p.id.isNotEmpty && p.name.trim().isNotEmpty)
+          p,
     ];
     if (all.isEmpty) return null;
     final others = [

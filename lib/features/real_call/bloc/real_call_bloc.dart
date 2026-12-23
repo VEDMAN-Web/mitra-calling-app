@@ -113,6 +113,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   bool _isFreeCall = false;
   int _freeCallSeconds = 0;
   int _incomingFreeCallSeconds = 0;
+  bool _wasIncoming = false;
 
   /// How long a normal real call is kept up before it ends itself (59 s unless
   /// a test overrides it).
@@ -220,6 +221,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _isFreeCall = event.isFreeCall;
     _freeCallSeconds = event.isFreeCall ? freeCallDuration.inSeconds : 0;
     _incomingFreeCallSeconds = 0;
+    _wasIncoming = false;
     _callId = null;
     _uid = null;
     _intervalSeconds = null;
@@ -247,6 +249,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         emojiNotice: state.emojiNotice,
         lastEmoji: state.lastEmoji,
         lastEmojiFromPartner: state.lastEmojiFromPartner,
+        incomingCallFinishedNotice: state.incomingCallFinishedNotice,
+        lastIncomingProfile: state.lastIncomingProfile,
       ),
     );
 
@@ -744,6 +748,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
               : freeCallDuration.inSeconds)
         : 0;
     _incomingFreeCallSeconds = call.freeCallSeconds;
+    _wasIncoming = true;
     _callId = call.callId;
     _channel = call.channel;
     _token = '';
@@ -784,6 +789,8 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         emojiNotice: state.emojiNotice,
         lastEmoji: state.lastEmoji,
         lastEmojiFromPartner: state.lastEmojiFromPartner,
+        incomingCallFinishedNotice: state.incomingCallFinishedNotice,
+        lastIncomingProfile: state.lastIncomingProfile,
         profile: ProfileModel(
           id: call.caller.id,
           name: call.caller.name,
@@ -1196,6 +1203,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     final lastProfile = state.profile;
     final wasActive = _wasActive;
     final wasFree = endedWasFreeTrial ?? _isFreeCall;
+    final wasIncoming = _wasIncoming;
     _ticker?.cancel();
     _ticker = null;
     _autoEndTimer?.cancel();
@@ -1221,6 +1229,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _isFreeCall = false;
     _freeCallSeconds = 0;
     _incomingFreeCallSeconds = 0;
+    _wasIncoming = false;
     _callId = null;
     _uid = null;
     _intervalSeconds = null;
@@ -1257,6 +1266,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         emojiNotice: state.emojiNotice,
         lastEmoji: state.lastEmoji,
         lastEmojiFromPartner: state.lastEmojiFromPartner,
+        incomingCallFinishedNotice: wasIncoming && lastProfile != null
+            ? state.incomingCallFinishedNotice + 1
+            : state.incomingCallFinishedNotice,
+        lastIncomingProfile: wasIncoming && lastProfile != null
+            ? lastProfile
+            : state.lastIncomingProfile,
       ),
     );
   }

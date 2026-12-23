@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
@@ -39,7 +40,15 @@ class _FakeScheduler implements BackgroundMessageScheduler {
 /// Records `POST /api/chats/message` requests: (partnerId, message).
 class _FakeChats extends Fake implements ChatRepository {
   final List<(String, String)> sent = [];
+  List<String> quickMessages = MessageNotificationBloc.messages;
   bool fails = false;
+  bool quickMessagesFail = false;
+
+  @override
+  Future<List<String>> getQuickMessages() async {
+    if (quickMessagesFail) throw const ApiException('Server error.');
+    return quickMessages;
+  }
 
   @override
   Future<void> sendPartnerMessage({
@@ -106,12 +115,12 @@ void main() {
     run((async) {
       bloc.add(const MessageNotificationsStarted()); // no 2nd timer
       async.flushMicrotasks();
-      tick(async, 59);
+      tick(async, 3599);
       expect(shown, isEmpty);
       tick(async, 1);
       expect(shown, hasLength(1));
-      tick(async, 60);
-      tick(async, 60);
+      tick(async, 3600);
+      tick(async, 3600);
       expect(shown, hasLength(3));
       for (final s in shown) {
         expect(s.partner!.isVip, isFalse);
@@ -124,7 +133,7 @@ void main() {
   test('partner and message never repeat back to back', () {
     run((async) {
       for (var i = 0; i < 12; i++) {
-        tick(async, 60);
+        tick(async, 3600);
       }
       expect(shown, hasLength(12));
       for (var i = 1; i < shown.length; i++) {
@@ -135,21 +144,21 @@ void main() {
     });
   });
 
-  test('no notification during a call; a fresh 60 s once it ends', () {
+  test('no notification during a call; a fresh 1 h once it ends', () {
     run((async) {
       tick(async, 5);
       call(async, true); // a call rings
       tick(async, 20);
       expect(shown, isEmpty);
-      call(async, false); // call over: 60 s from now
-      tick(async, 59);
+      call(async, false); // call over: 1 h from now
+      tick(async, 3599);
       expect(shown, isEmpty);
       tick(async, 1);
       expect(shown, hasLength(1));
       // Repeated "no call" changes never add a second timer.
       call(async, false);
       call(async, false);
-      tick(async, 60);
+      tick(async, 3600);
       expect(shown, hasLength(2));
     });
   });
@@ -157,12 +166,12 @@ void main() {
   test('due while a call is on (no change seen yet): skipped', () {
     run((async) {
       callOn = true;
-      tick(async, 60);
+      tick(async, 3600);
       expect(shown, isEmpty);
       tick(async, 20);
       expect(shown, isEmpty);
       call(async, false);
-      tick(async, 60);
+      tick(async, 3600);
       expect(shown, hasLength(1));
     });
   });
@@ -170,10 +179,10 @@ void main() {
   test('no Exclusive partner loaded yet: nothing, tried again later', () {
     run((async) {
       list = const [ProfileModel(id: 'v', name: 'Vip', isVip: true)];
-      tick(async, 60);
+      tick(async, 3600);
       expect(shown, isEmpty);
       list = partners;
-      tick(async, 60);
+      tick(async, 3600);
       expect(shown, hasLength(1));
     });
   });
@@ -203,7 +212,7 @@ void main() {
         background(async);
         background(async); // repeated lifecycle event: one batch only
         expect(scheduler.batches, hasLength(1));
-        expect(scheduler.intervals.single, const Duration(seconds: 60));
+        expect(scheduler.intervals.single, const Duration(hours: 1));
         final batch = scheduler.batches.single;
         expect(batch, hasLength(MessageNotificationBloc.backgroundBatch));
         for (var i = 0; i < batch.length; i++) {
@@ -228,7 +237,7 @@ void main() {
         resume(async); // repeated: nothing more
         expect(scheduler.cancels, cancelsBefore + 1);
         expect(scheduler.pending, 0);
-        tick(async, 60);
+        tick(async, 3600);
         expect(shown, hasLength(1));
       });
     });
@@ -301,9 +310,9 @@ void main() {
     test('each in-app message is sent once, with the same partner and '
         'text', () {
       run((async) {
-        tick(async, 60);
-        tick(async, 60);
-        tick(async, 60);
+        tick(async, 3600);
+        tick(async, 3600);
+        tick(async, 3600);
         expect(shown, hasLength(3));
         expect(chats.sent, [for (final s in shown) (s.partner!.id, s.message)]);
       });
@@ -315,7 +324,7 @@ void main() {
         tick(async, 30);
         call(async, false);
         list = const [];
-        tick(async, 60);
+        tick(async, 3600);
         expect(chats.sent, isEmpty);
       });
     });
@@ -323,8 +332,8 @@ void main() {
     test('API errors do not stop the messages', () {
       run((async) {
         chats.fails = true;
-        tick(async, 60);
-        tick(async, 60);
+        tick(async, 3600);
+        tick(async, 3600);
         expect(shown, hasLength(2));
         expect(chats.sent, hasLength(2));
       });
@@ -335,7 +344,7 @@ void main() {
       run((async) {
         background(async);
         final batch = scheduler.batches.single;
-        tick(async, 185); // the device showed 3 (60 s, 120 s, 180 s)
+        tick(async, 10805); // the device showed 3 (1 h, 2 h, 3 h)
         expect(chats.sent, isEmpty, reason: 'the app is not running');
         resume(async);
         expect(chats.sent, [
@@ -350,7 +359,7 @@ void main() {
       run((async) {
         background(async);
         final batch = scheduler.batches.single;
-        tick(async, 65);
+        tick(async, 3605);
         call(async, true);
         expect(chats.sent, [(batch[0].partner.id, batch[0].message)]);
       });
@@ -361,10 +370,141 @@ void main() {
       run((async) {
         scheduler.allowed = false;
         background(async);
-        tick(async, 60);
+        tick(async, 3600);
         resume(async);
         expect(chats.sent, isEmpty);
       });
     });
+
+    test('uses only API quick messages and picks randomly without back-to-back repeats', () {
+      const apiTexts = [
+        'Hi! How are you?',
+        'Hey, free to talk right now?',
+        'Nice to meet you!',
+      ];
+      run((async) {
+        chats.quickMessages = apiTexts;
+        bloc.add(const MessageNotificationsAppBackgrounded());
+        async.flushMicrotasks();
+        bloc.add(const MessageNotificationsAppResumed());
+        async.flushMicrotasks();
+
+        tick(async, 3600);
+        tick(async, 3600);
+        tick(async, 3600);
+        tick(async, 3600);
+
+        expect(shown, hasLength(4));
+        for (var i = 0; i < shown.length; i++) {
+          expect(apiTexts, contains(shown[i].message));
+          if (i > 0) {
+            expect(shown[i].message, isNot(shown[i - 1].message));
+          }
+        }
+      });
+    });
+
+    test('skips notification when API returns no quick messages', () {
+      fakeAsync((async) {
+        final emptyChats = _FakeChats()..quickMessages = const [];
+        final localShown = <MessageNotificationState>[];
+        final localBloc = MessageNotificationBloc(
+          partners: () => partners,
+          isCallActive: () => false,
+          chats: emptyChats,
+          random: Random(1),
+        );
+        localBloc.stream.listen(localShown.add);
+        localBloc.add(const MessageNotificationsStarted());
+        async.flushMicrotasks();
+
+        tick(async, 3600);
+        expect(localShown, isEmpty);
+        expect(emptyChats.sent, isEmpty);
+
+        localBloc.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('never picks isReal == true partners for fake messages', () {
+      fakeAsync((async) {
+        final localChats = _FakeChats()
+          ..quickMessages = const ['Hello from API'];
+        final localShown = <MessageNotificationState>[];
+        final localBloc = MessageNotificationBloc(
+          partners: () => const [
+            ProfileModel(id: 'r1', name: 'Real Host', isReal: true),
+            ProfileModel(id: 'f1', name: 'Fake Host', isReal: false),
+          ],
+          isCallActive: () => false,
+          chats: localChats,
+          random: Random(2),
+        );
+        localBloc.stream.listen(localShown.add);
+        localBloc.add(const MessageNotificationsStarted());
+        async.flushMicrotasks();
+
+        tick(async, 3600);
+        tick(async, 3600);
+        expect(localShown, hasLength(2));
+        expect(localShown.every((s) => s.partner?.id == 'f1'), isTrue);
+
+        localBloc.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('pickQuickMessage returns an API text', () {
+      fakeAsync((async) {
+        final localChats = _FakeChats()
+          ..quickMessages = const ['One', 'Two'];
+        final localBloc = MessageNotificationBloc(
+          partners: () => partners,
+          isCallActive: () => false,
+          chats: localChats,
+          random: Random(0),
+        );
+        String? picked;
+        localBloc.pickQuickMessage().then((v) => picked = v);
+        async.flushMicrotasks();
+        expect(const ['One', 'Two'], contains(picked));
+        localBloc.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('pickQuickMessage waits for an in-flight API fetch', () {
+      fakeAsync((async) {
+        final slowChats = _SlowQuickMessageChats();
+        final localBloc = MessageNotificationBloc(
+          partners: () => partners,
+          isCallActive: () => false,
+          chats: slowChats,
+          random: Random(0),
+        );
+        localBloc.add(const MessageNotificationsStarted());
+        async.flushMicrotasks();
+
+        String? picked;
+        localBloc.pickQuickMessage().then((v) => picked = v);
+        async.flushMicrotasks();
+        expect(picked, isNull);
+
+        slowChats.gate.complete(const ['Delayed API msg']);
+        async.flushMicrotasks();
+        expect(picked, 'Delayed API msg');
+
+        localBloc.close();
+        async.flushMicrotasks();
+      });
+    });
   });
+}
+
+class _SlowQuickMessageChats extends Fake implements ChatRepository {
+  final Completer<List<String>> gate = Completer<List<String>>();
+
+  @override
+  Future<List<String>> getQuickMessages() => gate.future;
 }

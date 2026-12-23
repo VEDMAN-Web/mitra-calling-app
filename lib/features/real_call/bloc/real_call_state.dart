@@ -37,6 +37,8 @@ class RealCallState extends Equatable {
     this.emojiNotice = 0,
     this.lastEmoji,
     this.lastEmojiFromPartner = false,
+    this.incomingCallFinishedNotice = 0,
+    this.lastIncomingProfile,
   });
 
   final RealCallStatus status;
@@ -131,6 +133,13 @@ class RealCallState extends Equatable {
   /// True when [lastEmoji] arrived from the partner over `call:emoji`.
   final bool lastEmojiFromPartner;
 
+  /// Bumped whenever an incoming real call finishes (declined, missed/timeout,
+  /// or accepted and later ended), so Home can open that partner's chat.
+  final int incomingCallFinishedNotice;
+
+  /// Partner of the incoming real call that just finished.
+  final ProfileModel? lastIncomingProfile;
+
   bool get isCallActive => status != RealCallStatus.idle;
 
   RealCallState copyWith({
@@ -156,6 +165,8 @@ class RealCallState extends Equatable {
     int? emojiNotice,
     String? lastEmoji,
     bool? lastEmojiFromPartner,
+    int? incomingCallFinishedNotice,
+    ProfileModel? lastIncomingProfile,
   }) => RealCallState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
@@ -188,6 +199,9 @@ class RealCallState extends Equatable {
     emojiNotice: emojiNotice ?? this.emojiNotice,
     lastEmoji: lastEmoji ?? this.lastEmoji,
     lastEmojiFromPartner: lastEmojiFromPartner ?? this.lastEmojiFromPartner,
+    incomingCallFinishedNotice:
+        incomingCallFinishedNotice ?? this.incomingCallFinishedNotice,
+    lastIncomingProfile: lastIncomingProfile ?? this.lastIncomingProfile,
   );
 
   @override
@@ -221,5 +235,7 @@ class RealCallState extends Equatable {
     emojiNotice,
     lastEmoji,
     lastEmojiFromPartner,
+    incomingCallFinishedNotice,
+    lastIncomingProfile,
   ];
 }

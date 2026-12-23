@@ -191,6 +191,60 @@ class ChatRepository {
     return null;
   }
 
+  /// `GET /api/quick-messages`: returns non-empty `text` strings from the
+  /// server's `{messages: [{id, text, sortOrder}]}` response. Throws
+  /// `ApiException` on failure.
+  Future<List<String>> getQuickMessages() async {
+    final response = await _api.get(
+      ApiEndpoints.quickMessages,
+      options: Options(headers: {'Accept': '*/*'}),
+    );
+    final data = response.data;
+    final rawList = switch (data) {
+      Map() => data['messages'] ??
+          (data['data'] is Map ? (data['data'] as Map)['messages'] : data['data']),
+      List() => data,
+      _ => null,
+    };
+    if (rawList is! List) return const [];
+    final items = <String>[];
+    for (final item in rawList) {
+      if (item is Map) {
+        final text = '${item['text'] ?? ''}'.trim();
+        if (text.isNotEmpty) items.add(text);
+      } else if (item is String && item.trim().isNotEmpty) {
+        items.add(item.trim());
+      }
+    }
+    return items;
+  }
+
+  /// `POST /api/chats/message` with `{partnerId, message, chatRole: "partner"}`:
+  /// saves a message the partner sent and returns `{conversationId, message}`
+  /// when present in the response. Throws `ApiException` on failure.
+  Future<({String conversationId, ChatMessage? message})>
+  sendPartnerMessageWithResult({
+    required String partnerId,
+    required String message,
+  }) async {
+    final response = await _api.post(
+      ApiEndpoints.chatMessage,
+      data: {'partnerId': partnerId, 'message': message, 'chatRole': 'partner'},
+    );
+    final data = response.data;
+    if (data is Map) {
+      final rawMsg = data['message'];
+      final savedMsg = rawMsg is Map
+          ? ChatMessage.fromJson(Map<String, dynamic>.from(rawMsg))
+          : null;
+      final convId =
+          '${data['conversationId'] ?? (rawMsg is Map ? rawMsg['conversationId'] : null) ?? ''}'
+              .trim();
+      return (conversationId: convId, message: savedMsg);
+    }
+    return (conversationId: '', message: null);
+  }
+
   /// `POST /api/chats/message` with `{partnerId, message, chatRole}`: saves
   /// a message the partner sent ([chatRole] `partner`). Throws
   /// `ApiException` on failure.
@@ -198,9 +252,6 @@ class ChatRepository {
     required String partnerId,
     required String message,
   }) async {
-    await _api.post(
-      ApiEndpoints.chatMessage,
-      data: {'partnerId': partnerId, 'message': message, 'chatRole': 'partner'},
-    );
+    await sendPartnerMessageWithResult(partnerId: partnerId, message: message);
   }
 }

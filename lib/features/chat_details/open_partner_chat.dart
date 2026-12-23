@@ -24,6 +24,7 @@ Future<void> openPartnerChat(
   required String partnerId,
   required String name,
   String avatar = '',
+  String? conversationId,
   bool rootNavigator = false,
 }) async {
   if (partnerId.isEmpty) return;
@@ -39,20 +40,24 @@ Future<void> openPartnerChat(
       break;
     }
   }
-  try {
-    found ??= await chatRepo.findChatWithPartner(partnerId);
-  } catch (e, stack) {
-    ChatLog.failure('opening the chat with $partnerId failed', e, stack);
-    if (context.mounted) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(AppStrings.chatOpenFailed)));
+  final knownId = conversationId?.trim() ?? '';
+  if (knownId.isEmpty) {
+    try {
+      found ??= await chatRepo.findChatWithPartner(partnerId);
+    } catch (e, stack) {
+      ChatLog.failure('opening the chat with $partnerId failed', e, stack);
+      if (context.mounted) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(AppStrings.chatOpenFailed)));
+      }
+      return;
     }
-    return;
   }
   if (!context.mounted) return;
+  final resolvedId = knownId.isNotEmpty ? knownId : (found?.id ?? '');
   final chat = ChatPreview(
-    id: found?.id ?? '',
+    id: resolvedId,
     partnerId: partnerId,
     name: name.trim().isNotEmpty ? name : found?.name ?? '',
     avatar: avatar.trim().isNotEmpty ? avatar : found?.avatar ?? '',

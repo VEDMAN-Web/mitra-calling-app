@@ -195,6 +195,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// The video call (recorded video) screen.
   Route<void>? _videoCallRoute;
   bool _openingNotificationChat = false;
+  bool _openingIncomingCallChat = false;
 
   /// Who the last real call was with, read by the "Call ended" SnackBar's
   /// Report/Block action; set from the state just before it ends.
@@ -303,14 +304,20 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         onDecline: () {
           if (_dismissRecordedCall(route)) {
             unawaited(
-              _recordIncomingOutcome(partner, CallOutcomeStatus.declined),
+              _handleIncomingRecordedCallFinished(
+                partner,
+                outcome: CallOutcomeStatus.declined,
+              ),
             );
           }
         },
         onTimeout: () {
           if (_dismissRecordedCall(route)) {
             unawaited(
-              _recordIncomingOutcome(partner, CallOutcomeStatus.missed),
+              _handleIncomingRecordedCallFinished(
+                partner,
+                outcome: CallOutcomeStatus.missed,
+              ),
             );
           }
         },
@@ -327,6 +334,72 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       }
     });
     return true;
+  }
+
+  Future<void> _handleIncomingRecordedCallFinished(
+    ProfileModel partner, {
+    CallOutcomeStatus? outcome,
+  }) async {
+    if (outcome != null) {
+      await _recordIncomingOutcome(partner, outcome);
+    }
+    if (!mounted) return;
+    await _openIncomingCallChat(partner, sendFakeMessage: !partner.isReal);
+  }
+
+  Future<void> _openIncomingCallChat(
+    ProfileModel partner, {
+    required bool sendFakeMessage,
+  }) async {
+    if (!mounted || _openingIncomingCallChat || partner.id.isEmpty) return;
+    _openingIncomingCallChat = true;
+    try {
+      String? conversationId;
+      if (sendFakeMessage) {
+        final msgBloc = context.read<MessageNotificationBloc>();
+        final chatRepo = context.read<ChatRepository>();
+        final fakeMessage = await msgBloc.pickQuickMessage();
+        if (fakeMessage != null && fakeMessage.trim().isNotEmpty) {
+          try {
+            final saved = await chatRepo.sendPartnerMessageWithResult(
+              partnerId: partner.id,
+              message: fakeMessage,
+            );
+            if (saved.conversationId.isNotEmpty) {
+              conversationId = saved.conversationId;
+            }
+            ChatLog.log(
+              ChatLog.send,
+              'incoming call fake message saved partnerId=${partner.id} '
+              'conversationId=${conversationId ?? '(none)'} text="$fakeMessage"',
+            );
+            if (mounted) {
+              final chats = context.read<ChatsBloc>();
+              if (!chats.isClosed) chats.add(const ChatsRefreshed());
+            }
+          } catch (e, stack) {
+            ChatLog.failure('incoming call fake message failed', e, stack);
+          }
+        } else {
+          ChatLog.log(
+            ChatLog.send,
+            'incoming call fake message skipped: no quick message from API '
+            '(partnerId=${partner.id})',
+          );
+        }
+      }
+      if (!mounted) return;
+      await openPartnerChat(
+        context,
+        partnerId: partner.id,
+        name: partner.name,
+        avatar: partner.imageUrl ?? '',
+        conversationId: conversationId,
+        rootNavigator: true,
+      );
+    } finally {
+      _openingIncomingCallChat = false;
+    }
   }
 
   Future<void> _recordIncomingOutcome(
@@ -418,7 +491,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           return;
         }
         final purchasedBalance = await showDiamondPurchaseDialog(context);
-        if (!mounted || purchasedBalance == null) return;
+        if (!mounted) return;
+        if (purchasedBalance == null) {
+          unawaited(_handleIncomingRecordedCallFinished(partner));
+          return;
+        }
         knownBalance = purchasedBalance;
         if (!diamonds.isClosed) {
           diamonds.add(DiamondBalanceUpdated(purchasedBalance));
@@ -669,6 +746,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final profileBloc = context.read<ProfileBloc>();
     final freeCall = context.read<FreeCallRepository>();
     final wasFreeCall = state.isFreeCall;
+    final wasIncomingRecordedCall = state.isAutomaticRecordedCall;
     void send(DiscoverVideoCallEvent event) {
       if (!bloc.isClosed) bloc.add(event);
     }
@@ -702,6 +780,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           if (!diamonds.isClosed) {
             diamonds.add(const DiamondBalanceRequested(silent: true));
           }
+          if (wasIncomingRecordedCall && mounted) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              unawaited(_handleIncomingRecordedCallFinished(profile));
+            });
+          }
         },
         onServerEnded: (reason, seconds) {
           send(DiscoverVideoCallEnded(allVideosWatched: allVideosWatched));
@@ -729,6 +813,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
               _ranOutDialogOpen = true;
               showDiamondPurchaseDialog(this.context).whenComplete(() {
                 _ranOutDialogOpen = false;
+                if (wasIncomingRecordedCall && mounted) {
+                  unawaited(_handleIncomingRecordedCallFinished(profile));
+                }
+              });
+            } else if (wasIncomingRecordedCall) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                unawaited(_handleIncomingRecordedCallFinished(profile));
               });
             }
           }
@@ -1115,6 +1207,24 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
               b.freeTrialStartedNotice != a.freeTrialStartedNotice,
           listener: (context, _) =>
               _consumeLocalFreeTrial(context.read<ProfileBloc>()),
+        ),
+        // An incoming real call (`isReal == true`) finished (declined,
+        // missed/timeout, or accepted and ended): open only that partner's
+        // chat details, with NO fake message.
+        BlocListener<RealCallBloc, RealCallState>(
+          listenWhen: (a, b) =>
+              b.incomingCallFinishedNotice != 0 &&
+              b.incomingCallFinishedNotice != a.incomingCallFinishedNotice &&
+              b.lastIncomingProfile != null,
+          listener: (context, state) {
+            final partner = state.lastIncomingProfile!;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              unawaited(
+                _openIncomingCallChat(partner, sendFakeMessage: false),
+              );
+            });
+          },
         ),
         // Real call over (declined, no answer, ended, failed): say how, and
         // refresh the diamond balance (the server billed the call).

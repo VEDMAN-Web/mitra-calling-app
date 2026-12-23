@@ -38,6 +38,10 @@ class ApiEndpoints {
   /// that partner.
   static const String chatMessage = '$chats/message';
 
+  /// GET: returns quick-message texts for simulated partner notifications
+  /// (`{messages: [{id, text, sortOrder}]}`).
+  static const String quickMessages = '/api/quick-messages';
+
   /// POST `{status, callerRole, durationSeconds}`: logs one call's outcome.
   static String callLog(String partnerId) =>
       '$chats/${Uri.encodeComponent(partnerId)}/call-log';
