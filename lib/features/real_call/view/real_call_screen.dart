@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/call/real_call_engine.dart';
+import '../../../core/call/ringtone_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
@@ -52,10 +53,16 @@ class _RealCallScreenState extends State<RealCallScreen> {
   bool _emojiPickerOpen = false;
   Timer? _emojiAutoHideTimer;
 
+  bool _startedRingtone = false;
+
   @override
   void initState() {
     super.initState();
     unawaited(_loadEmojis());
+    if (context.read<RealCallBloc>().state.status == RealCallStatus.incoming) {
+      _startedRingtone = true;
+      unawaited(RingtoneService.instance.start());
+    }
   }
 
   Future<void> _loadEmojis() async {
@@ -95,6 +102,10 @@ class _RealCallScreenState extends State<RealCallScreen> {
 
   @override
   void dispose() {
+    if (_startedRingtone) {
+      _startedRingtone = false;
+      unawaited(RingtoneService.instance.stop());
+    }
     _continueCancelSignal?.dispose();
     _continueCancelSignal = null;
     _lowDiamondCancelSignal?.dispose();
@@ -230,6 +241,18 @@ class _RealCallScreenState extends State<RealCallScreen> {
         backgroundColor: AppColors.vipDark,
         body: MultiBlocListener(
           listeners: [
+            BlocListener<RealCallBloc, RealCallState>(
+              listenWhen: (a, b) => a.status != b.status,
+              listener: (_, state) {
+                if (state.status == RealCallStatus.incoming) {
+                  _startedRingtone = true;
+                  unawaited(RingtoneService.instance.start());
+                } else if (_startedRingtone) {
+                  _startedRingtone = false;
+                  unawaited(RingtoneService.instance.stop());
+                }
+              },
+            ),
             BlocListener<RealCallBloc, RealCallState>(
               listenWhen: (a, b) =>
                   b.continueCallNotice != a.continueCallNotice &&

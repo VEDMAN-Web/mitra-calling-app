@@ -199,6 +199,9 @@ class MessageNotificationService implements BackgroundMessageScheduler {
           channelDescription: 'New chat messages',
           importance: Importance.high,
           priority: Priority.high,
+          playSound: true,
+          enableVibration: true,
+          audioAttributesUsage: AudioAttributesUsage.notification,
           category: AndroidNotificationCategory.message,
           largeIcon: withPhoto && photo != null
               ? FilePathAndroidBitmap(photo)
@@ -206,6 +209,10 @@ class MessageNotificationService implements BackgroundMessageScheduler {
         ),
         iOS: DarwinNotificationDetails(
           threadIdentifier: _channelId,
+          presentAlert: true,
+          presentSound: true,
+          presentBanner: true,
+          presentList: true,
           attachments: withPhoto && photo != null
               ? [DarwinNotificationAttachment(photo)]
               : null,

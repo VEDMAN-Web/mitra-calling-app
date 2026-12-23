@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/call/ringtone_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
@@ -56,6 +57,7 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
     if (_handled) return;
     _handled = true;
     _timeout.cancel();
+    unawaited(RingtoneService.instance.stop());
     widget.onAccept();
   }
 
@@ -63,6 +65,7 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
     if (_handled) return;
     _handled = true;
     _timeout.cancel();
+    unawaited(RingtoneService.instance.stop());
     widget.onDecline();
   }
 
@@ -70,6 +73,7 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
     if (_handled) return;
     _handled = true;
     _timeout.cancel();
+    unawaited(RingtoneService.instance.stop());
     (widget.onTimeout ?? widget.onDecline)();
   }
 
@@ -77,11 +81,13 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
   void initState() {
     super.initState();
     _timeout;
+    unawaited(RingtoneService.instance.start());
   }
 
   @override
   void dispose() {
     _timeout.cancel();
+    unawaited(RingtoneService.instance.stop());
     _pulse.dispose();
     super.dispose();
   }

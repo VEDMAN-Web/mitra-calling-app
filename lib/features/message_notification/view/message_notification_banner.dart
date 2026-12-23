@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/call/ringtone_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_typography.dart';
@@ -41,8 +44,8 @@ class MessageNotificationBanner {
     );
     _current = entry;
     overlay.insert(entry);
-    // Notification sound / vibration where the device supports it.
-    SystemSound.play(SystemSoundType.alert);
+    // Notification sound / vibration (audioplayers works on both Android & iOS).
+    unawaited(RingtoneService.instance.playNotificationTone());
     HapticFeedback.mediumImpact();
   }
 

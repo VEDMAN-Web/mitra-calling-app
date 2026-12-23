@@ -115,12 +115,12 @@ void main() {
     run((async) {
       bloc.add(const MessageNotificationsStarted()); // no 2nd timer
       async.flushMicrotasks();
-      tick(async, 3599);
+      tick(async, 119);
       expect(shown, isEmpty);
       tick(async, 1);
       expect(shown, hasLength(1));
-      tick(async, 3600);
-      tick(async, 3600);
+      tick(async, 120);
+      tick(async, 120);
       expect(shown, hasLength(3));
       for (final s in shown) {
         expect(s.partner!.isVip, isFalse);
@@ -133,7 +133,7 @@ void main() {
   test('partner and message never repeat back to back', () {
     run((async) {
       for (var i = 0; i < 12; i++) {
-        tick(async, 3600);
+        tick(async, 120);
       }
       expect(shown, hasLength(12));
       for (var i = 1; i < shown.length; i++) {
@@ -151,14 +151,14 @@ void main() {
       tick(async, 20);
       expect(shown, isEmpty);
       call(async, false); // call over: 1 h from now
-      tick(async, 3599);
+      tick(async, 119);
       expect(shown, isEmpty);
       tick(async, 1);
       expect(shown, hasLength(1));
       // Repeated "no call" changes never add a second timer.
       call(async, false);
       call(async, false);
-      tick(async, 3600);
+      tick(async, 120);
       expect(shown, hasLength(2));
     });
   });
@@ -166,12 +166,12 @@ void main() {
   test('due while a call is on (no change seen yet): skipped', () {
     run((async) {
       callOn = true;
-      tick(async, 3600);
+      tick(async, 120);
       expect(shown, isEmpty);
       tick(async, 20);
       expect(shown, isEmpty);
       call(async, false);
-      tick(async, 3600);
+      tick(async, 120);
       expect(shown, hasLength(1));
     });
   });
@@ -179,10 +179,10 @@ void main() {
   test('no Exclusive partner loaded yet: nothing, tried again later', () {
     run((async) {
       list = const [ProfileModel(id: 'v', name: 'Vip', isVip: true)];
-      tick(async, 3600);
+      tick(async, 120);
       expect(shown, isEmpty);
       list = partners;
-      tick(async, 3600);
+      tick(async, 120);
       expect(shown, hasLength(1));
     });
   });
@@ -212,7 +212,7 @@ void main() {
         background(async);
         background(async); // repeated lifecycle event: one batch only
         expect(scheduler.batches, hasLength(1));
-        expect(scheduler.intervals.single, const Duration(hours: 1));
+        expect(scheduler.intervals.single, const Duration(minutes: 2));
         final batch = scheduler.batches.single;
         expect(batch, hasLength(MessageNotificationBloc.backgroundBatch));
         for (var i = 0; i < batch.length; i++) {
@@ -237,7 +237,7 @@ void main() {
         resume(async); // repeated: nothing more
         expect(scheduler.cancels, cancelsBefore + 1);
         expect(scheduler.pending, 0);
-        tick(async, 3600);
+        tick(async, 120);
         expect(shown, hasLength(1));
       });
     });
@@ -310,9 +310,9 @@ void main() {
     test('each in-app message is sent once, with the same partner and '
         'text', () {
       run((async) {
-        tick(async, 3600);
-        tick(async, 3600);
-        tick(async, 3600);
+        tick(async, 120);
+        tick(async, 120);
+        tick(async, 120);
         expect(shown, hasLength(3));
         expect(chats.sent, [for (final s in shown) (s.partner!.id, s.message)]);
       });
@@ -324,7 +324,7 @@ void main() {
         tick(async, 30);
         call(async, false);
         list = const [];
-        tick(async, 3600);
+        tick(async, 120);
         expect(chats.sent, isEmpty);
       });
     });
@@ -332,8 +332,8 @@ void main() {
     test('API errors do not stop the messages', () {
       run((async) {
         chats.fails = true;
-        tick(async, 3600);
-        tick(async, 3600);
+        tick(async, 120);
+        tick(async, 120);
         expect(shown, hasLength(2));
         expect(chats.sent, hasLength(2));
       });
@@ -344,7 +344,7 @@ void main() {
       run((async) {
         background(async);
         final batch = scheduler.batches.single;
-        tick(async, 10805); // the device showed 3 (1 h, 2 h, 3 h)
+        tick(async, 365); // the device showed 3 (2 m, 4 m, 6 m)
         expect(chats.sent, isEmpty, reason: 'the app is not running');
         resume(async);
         expect(chats.sent, [
@@ -359,7 +359,7 @@ void main() {
       run((async) {
         background(async);
         final batch = scheduler.batches.single;
-        tick(async, 3605);
+        tick(async, 125);
         call(async, true);
         expect(chats.sent, [(batch[0].partner.id, batch[0].message)]);
       });
@@ -370,7 +370,7 @@ void main() {
       run((async) {
         scheduler.allowed = false;
         background(async);
-        tick(async, 3600);
+        tick(async, 120);
         resume(async);
         expect(chats.sent, isEmpty);
       });
@@ -389,10 +389,10 @@ void main() {
         bloc.add(const MessageNotificationsAppResumed());
         async.flushMicrotasks();
 
-        tick(async, 3600);
-        tick(async, 3600);
-        tick(async, 3600);
-        tick(async, 3600);
+        tick(async, 120);
+        tick(async, 120);
+        tick(async, 120);
+        tick(async, 120);
 
         expect(shown, hasLength(4));
         for (var i = 0; i < shown.length; i++) {
@@ -418,7 +418,7 @@ void main() {
         localBloc.add(const MessageNotificationsStarted());
         async.flushMicrotasks();
 
-        tick(async, 3600);
+        tick(async, 120);
         expect(localShown, isEmpty);
         expect(emptyChats.sent, isEmpty);
 
@@ -445,8 +445,8 @@ void main() {
         localBloc.add(const MessageNotificationsStarted());
         async.flushMicrotasks();
 
-        tick(async, 3600);
-        tick(async, 3600);
+        tick(async, 120);
+        tick(async, 120);
         expect(localShown, hasLength(2));
         expect(localShown.every((s) => s.partner?.id == 'f1'), isTrue);
 
