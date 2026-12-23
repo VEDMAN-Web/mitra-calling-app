@@ -302,11 +302,12 @@ class CallRouteObserver extends NavigatorObserver {
 }
 
 /// Opens and closes the call screens as the call moves through its phases,
-/// and shows call notices (missed, ended, errors).
+/// shows call notices (missed, ended, errors), and ends any active/ringing
+/// call when the app is backgrounded or killed.
 ///
 /// Only this widget pushes call routes, so a call can never open two
 /// screens.
-class CallScreensListener extends StatelessWidget {
+class CallScreensListener extends StatefulWidget {
   const CallScreensListener({
     super.key,
     required this.navigatorKey,
@@ -319,19 +320,53 @@ class CallScreensListener extends StatelessWidget {
   final CallRouteObserver? routeObserver;
 
   @override
+  State<CallScreensListener> createState() => _CallScreensListenerState();
+}
+
+class _CallScreensListenerState extends State<CallScreensListener>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached) {
+      return;
+    }
+    final bloc = context.read<CallBloc>();
+    final callState = bloc.state;
+    if (callState.isInCall) {
+      bloc.add(const CallHangUpRequested());
+    } else if (callState.phase == CallPhase.ringing &&
+        !callState.isResponding) {
+      bloc.add(const CallDeclineRequested());
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return MultiBlocListener(
       listeners: [
         BlocListener<CallBloc, CallState>(
           listenWhen: (p, c) => p.phase != c.phase,
           listener: (context, state) {
-            final navigator = navigatorKey.currentState;
+            final navigator = widget.navigatorKey.currentState;
             if (navigator == null) return;
             switch (state.phase) {
               case CallPhase.ringing:
                 navigator.pushNamed(AppRoutes.incomingCall);
               case CallPhase.connecting:
-                if (routeObserver?.hasDialogOverIncoming ?? false) {
+                if (widget.routeObserver?.hasDialogOverIncoming ?? false) {
                   navigator.popUntil(
                     (r) =>
                         r.settings.name == AppRoutes.incomingCall || r.isFirst,
@@ -341,7 +376,7 @@ class CallScreensListener extends StatelessWidget {
               case CallPhase.active:
                 break;
               case CallPhase.idle:
-                final observer = routeObserver;
+                final observer = widget.routeObserver;
                 if (observer != null) {
                   if (!observer.hasCallRoute) break;
                   final base = observer.baseRouteBeforeCall();
@@ -359,7 +394,7 @@ class CallScreensListener extends StatelessWidget {
         BlocListener<CallBloc, CallState>(
           listenWhen: (p, c) => p.noticeId != c.noticeId && c.notice != null,
           listener: (context, state) {
-            final target = navigatorKey.currentContext;
+            final target = widget.navigatorKey.currentContext;
             if (target == null || !target.mounted) return;
             AppSnackbar.show(
               target,
@@ -369,7 +404,7 @@ class CallScreensListener extends StatelessWidget {
           },
         ),
       ],
-      child: child,
+      child: widget.child,
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
+import '../network/api_config.dart';
 
 /// Circular photo with a soft lavender ring and an optional badge
 /// (camera button on Create profile).
@@ -21,7 +22,23 @@ class RingAvatar extends StatelessWidget {
     if (filePath != null && filePath.isNotEmpty) {
       return FileImage(File(filePath));
     }
-    if (url != null && url.startsWith('http')) return NetworkImage(url);
+    final resolved = resolveUrl(url);
+    if (resolved != null) return NetworkImage(resolved);
+    return null;
+  }
+
+  /// Resolves absolute `http(s)` or API-relative `/uploads/...` URLs.
+  static String? resolveUrl(String? url) {
+    if (url == null) return null;
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+      final base = Uri.parse(ApiConfig.baseUrl);
+      return base.resolve(trimmed).toString();
+    }
     return null;
   }
 
@@ -71,12 +88,13 @@ class RingAvatar extends StatelessWidget {
   );
 }
 
-/// Initial-letter avatar used for users (who have no photo in the partner
-/// app): circle in lists, rounded square on call screens.
+/// Circular user avatar that shows [imageUrl] when available and falls back
+/// to the user's initial letter.
 class LetterAvatar extends StatelessWidget {
   const LetterAvatar({
     super.key,
     required this.name,
+    this.imageUrl,
     this.size = 40,
     this.background = AppColors.iconTint,
     this.foreground = AppColors.avatarText,
@@ -84,6 +102,7 @@ class LetterAvatar extends StatelessWidget {
   });
 
   final String name;
+  final String? imageUrl;
   final double size;
   final Color background;
   final Color foreground;
@@ -91,7 +110,8 @@ class LetterAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final photo = RingAvatar.imageFor(url: imageUrl);
+    final fallback = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
@@ -102,6 +122,21 @@ class LetterAvatar extends StatelessWidget {
           fontSize: fontSize ?? size * 0.42,
           fontWeight: FontWeight.w800,
           color: foreground,
+        ),
+      ),
+    );
+    if (photo == null) return fallback;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: ClipOval(
+        child: Image(
+          image: photo,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.3),
+          errorBuilder: (_, _, _) => fallback,
         ),
       ),
     );

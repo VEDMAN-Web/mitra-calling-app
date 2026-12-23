@@ -94,7 +94,11 @@ class _ChatHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          LetterAvatar(name: chat.name, size: 36),
+          LetterAvatar(
+            name: chat.name,
+            imageUrl: chat.avatarUrl,
+            size: 36,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

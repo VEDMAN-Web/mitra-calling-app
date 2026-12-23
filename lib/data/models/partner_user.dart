@@ -7,7 +7,15 @@ class PartnerUser extends Equatable {
   const PartnerUser({required this.id, required this.name, this.avatarUrl});
 
   factory PartnerUser.fromJson(Map<String, dynamic> json) {
-    final avatar = Json.string(json['avatarUrl'] ?? json['photoUrl']);
+    final avatar = Json.string(
+      Json.pick(json, const [
+        'avatarUrl',
+        'photoUrl',
+        'avatar',
+        'profileImage',
+        'photo',
+      ]),
+    )?.trim();
     return PartnerUser(
       id: Json.id(json['_id'] ?? json['id']),
       name: Json.string(json['name']) ?? 'User',

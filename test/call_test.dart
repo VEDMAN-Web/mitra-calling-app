@@ -483,6 +483,55 @@ void main() {
       expect(c.socket.listenerCount(SocketEvents.callEnded), 1);
       await _teardown(tester);
     });
+
+    testWidgets(
+      'going to background (paused) ends an active call and leaves Agora',
+      (tester) async {
+        final c = await _signedIn(tester);
+        await _ring(tester, c);
+        await _accept(tester, c);
+        c.engine.emit(const EngineRemoteJoined(42));
+        await tester.pump(const Duration(seconds: 4));
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await _settle(tester);
+
+        expect(c.engine.inChannel, isFalse);
+        expect(c.emitted(SocketEvents.callEnd).single.$2, {'callId': 'call-1'});
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await _settle(tester);
+        expect(find.byType(VideoCallScreen), findsNothing);
+        await _teardown(tester);
+      },
+    );
+
+    testWidgets(
+      'app kill (detached) declines a ringing call and stops ringtone',
+      (tester) async {
+        final c = await _signedIn(tester);
+        await _ring(tester, c);
+        expect(find.byType(IncomingCallScreen), findsOneWidget);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.detached,
+        );
+        await _settle(tester);
+
+        expect(c.emitted(SocketEvents.callRespond).single.$2, {
+          'callId': 'call-1',
+          'accept': false,
+        });
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await _settle(tester);
+        expect(find.byType(IncomingCallScreen), findsNothing);
+        await _teardown(tester);
+      },
+    );
   });
 
   group('parsing', () {

@@ -23,6 +23,7 @@ class CallRecord extends Equatable {
     required this.callerName,
     required this.status,
     this.callerId = '',
+    this.callerAvatarUrl,
     this.requestedAt,
     this.durationSeconds = 0,
   });
@@ -30,6 +31,21 @@ class CallRecord extends Equatable {
   factory CallRecord.fromJson(Map<String, dynamic> json) {
     final caller = Json.pick(json, const ['caller', 'callerId', 'user']);
     final callerMap = Json.map(caller);
+    final rawAvatar = Json.string(
+      Json.pick(callerMap, const [
+            'avatarUrl',
+            'photoUrl',
+            'avatar',
+            'profileImage',
+            'photo',
+          ]) ??
+          Json.pick(json, const [
+            'callerAvatarUrl',
+            'avatarUrl',
+            'photoUrl',
+            'avatar',
+          ]),
+    )?.trim();
     return CallRecord(
       id: Json.id(json['_id'] ?? json['id']),
       callerId: Json.id(caller),
@@ -37,6 +53,9 @@ class CallRecord extends Equatable {
           Json.string(callerMap['name']) ??
           Json.string(json['callerName']) ??
           'User',
+      callerAvatarUrl: rawAvatar == null || rawAvatar.isEmpty
+          ? null
+          : rawAvatar,
       status: CallStatus.fromApi(json['status']),
       requestedAt: Json.date(json['requestedAt'] ?? json['createdAt']),
       durationSeconds: Json.integer(json['durationSeconds']) ?? 0,
@@ -46,6 +65,7 @@ class CallRecord extends Equatable {
   final String id;
   final String callerId;
   final String callerName;
+  final String? callerAvatarUrl;
   final CallStatus status;
   final DateTime? requestedAt;
   final int durationSeconds;
@@ -55,6 +75,7 @@ class CallRecord extends Equatable {
     id,
     callerId,
     callerName,
+    callerAvatarUrl,
     status,
     requestedAt,
     durationSeconds,

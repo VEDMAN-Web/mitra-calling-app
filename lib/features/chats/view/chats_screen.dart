@@ -208,7 +208,11 @@ class _CallRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 18),
       child: Row(
         children: [
-          LetterAvatar(name: call.callerName, size: 42),
+          LetterAvatar(
+            name: call.callerName,
+            imageUrl: call.callerAvatarUrl,
+            size: 42,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -345,7 +349,11 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 18),
         child: Row(
           children: [
-            LetterAvatar(name: chat.name, size: 42),
+            LetterAvatar(
+              name: chat.name,
+              imageUrl: chat.avatarUrl,
+              size: 42,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

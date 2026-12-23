@@ -12,6 +12,7 @@ class ChatPreview extends Equatable {
     required this.lastMessage,
     required this.time,
     this.userId = '',
+    this.avatarUrl,
     this.unreadCount = 0,
     this.isCallRequest = false,
     this.isOnline = false,
@@ -22,6 +23,11 @@ class ChatPreview extends Equatable {
   static String? _nameOf(Object? value) {
     final name = Json.string(value)?.trim();
     return name == null || name.isEmpty ? null : name;
+  }
+
+  static String? _avatarOf(Object? value) {
+    final s = Json.string(value)?.trim();
+    return s == null || s.isEmpty ? null : s;
   }
 
   factory ChatPreview.fromJson(Map<String, dynamic> json) {
@@ -46,10 +52,26 @@ class ChatPreview extends Equatable {
       Json.pick(json, const ['lastMessageAt', 'updatedAt']) ??
           lastMap['createdAt'],
     );
+    final avatar = _avatarOf(
+      Json.pick(user, const [
+            'avatarUrl',
+            'photoUrl',
+            'avatar',
+            'profileImage',
+            'photo',
+          ]) ??
+          Json.pick(json, const [
+            'avatarUrl',
+            'photoUrl',
+            'avatar',
+            'profileImage',
+          ]),
+    );
     return ChatPreview(
       id: Json.id(json['_id'] ?? json['id'] ?? json['conversationId']),
       userId: Json.id(user['_id'] ?? user['id'] ?? json['userId']),
       name: _nameOf(user['name']) ?? _nameOf(json['name']) ?? 'User',
+      avatarUrl: avatar,
       lastMessage: lastText,
       time: activity == null ? '' : Formatters.relative(activity),
       unreadCount: Json.integer(json['unreadCount']) ?? 0,
@@ -64,6 +86,7 @@ class ChatPreview extends Equatable {
   final String id;
   final String userId;
   final String name;
+  final String? avatarUrl;
   final String lastMessage;
   final String time;
   final int unreadCount;
@@ -81,6 +104,7 @@ class ChatPreview extends Equatable {
       id: id,
       userId: userId,
       name: name,
+      avatarUrl: avatarUrl,
       lastMessage: message.previewText,
       time: Formatters.relative(at),
       unreadCount: countUnread ? unreadCount + 1 : unreadCount,
@@ -94,6 +118,7 @@ class ChatPreview extends Equatable {
     id: id,
     userId: userId,
     name: name,
+    avatarUrl: avatarUrl,
     lastMessage: lastMessage,
     time: time,
     isCallRequest: isCallRequest,
@@ -106,6 +131,7 @@ class ChatPreview extends Equatable {
     id,
     userId,
     name,
+    avatarUrl,
     lastMessage,
     time,
     unreadCount,

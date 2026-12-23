@@ -11,6 +11,8 @@ import 'package:mitra_partner_app/core/network/api_exception.dart';
 import 'package:mitra_partner_app/core/network/socket_events.dart';
 import 'package:mitra_partner_app/core/router/app_router.dart';
 import 'package:mitra_partner_app/core/theme/app_theme.dart';
+import 'package:mitra_partner_app/core/widgets/avatars.dart';
+import 'package:mitra_partner_app/data/models/call_record.dart';
 import 'package:mitra_partner_app/data/models/chat_models.dart';
 import 'package:mitra_partner_app/data/repositories/chat_repository.dart';
 import 'package:mitra_partner_app/features/home/view/home_screen.dart';
@@ -463,6 +465,88 @@ void main() {
       });
       await _settle(tester);
       expect(find.text(AppStrings.imageMessagePreview), findsOneWidget);
+      await _teardown(tester);
+    });
+  });
+
+  group('chat user avatar', () {
+    test('ChatPreview & CallRecord parse user avatar fields and preserve across live messages', () {
+      final preview = ChatPreview.fromJson({
+        '_id': 'c1',
+        'user': {
+          '_id': 'u1',
+          'name': 'Rahul',
+          'avatarUrl': 'https://host/avatars/rahul.jpg',
+        },
+        'lastMessage': {'text': 'Hi'},
+      });
+      expect(preview.avatarUrl, 'https://host/avatars/rahul.jpg');
+
+      final updated = preview.withMessage(
+        const ChatMessage(text: 'New', time: '12:00', isMine: false),
+        countUnread: true,
+      );
+      expect(updated.avatarUrl, 'https://host/avatars/rahul.jpg');
+
+      final fromPhotoUrl = ChatPreview.fromJson({
+        '_id': 'c2',
+        'other': {'_id': 'u2', 'name': 'Karan', 'photoUrl': '/uploads/u2.jpg'},
+      });
+      expect(fromPhotoUrl.avatarUrl, '/uploads/u2.jpg');
+      expect(RingAvatar.resolveUrl('/uploads/u2.jpg'), endsWith('/uploads/u2.jpg'));
+
+      final call = CallRecord.fromJson({
+        '_id': 'call1',
+        'caller': {'_id': 'u1', 'name': 'Rahul', 'avatar': 'https://host/a.jpg'},
+        'status': 'completed',
+      });
+      expect(call.callerAvatarUrl, 'https://host/a.jpg');
+    });
+
+    testWidgets('ChatsScreen and ChatDetailsScreen render user profile image when avatarUrl is present', (
+      tester,
+    ) async {
+      _size(tester);
+      final api = FakeApi();
+      api.routes['GET /partners/chats'] = (_) => const FakeReply({
+        'page': 1,
+        'limit': 10,
+        'total': 1,
+        'maxImageMb': 3,
+        'conversations': [
+          {
+            '_id': 'c1',
+            'user': {
+              '_id': 'u1',
+              'name': 'Rahul',
+              'avatarUrl': 'https://host/avatars/rahul.jpg',
+              'isOnline': true,
+            },
+            'lastMessage': {'text': 'Hello!'},
+            'unreadCount': 1,
+          },
+        ],
+      });
+      final deps = await fakeDependencies(api);
+      await tester.pumpWidget(
+        _harness(deps, AppRoutes.home, HomeTab.chats.index),
+      );
+      await _settle(tester);
+
+      final listAvatar = tester.widget<LetterAvatar>(find.byType(LetterAvatar).first);
+      expect(listAvatar.imageUrl, 'https://host/avatars/rahul.jpg');
+      expect(find.byType(Image), findsWidgets);
+
+      await tester.tap(find.text('Rahul'));
+      await _settle(tester);
+
+      final headerAvatar = tester.widget<LetterAvatar>(
+        find.descendant(
+          of: find.byType(Scaffold),
+          matching: find.byType(LetterAvatar),
+        ).first,
+      );
+      expect(headerAvatar.imageUrl, 'https://host/avatars/rahul.jpg');
       await _teardown(tester);
     });
   });

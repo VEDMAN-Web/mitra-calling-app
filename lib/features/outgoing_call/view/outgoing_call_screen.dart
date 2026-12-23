@@ -46,10 +46,41 @@ class _OutgoingCallView extends StatefulWidget {
   State<_OutgoingCallView> createState() => _OutgoingCallViewState();
 }
 
-class _OutgoingCallViewState extends State<_OutgoingCallView> {
+class _OutgoingCallViewState extends State<_OutgoingCallView>
+    with WidgetsBindingObserver {
   /// The screen must be popped exactly once; a second pop would remove the
   /// page underneath and leave a black screen.
   bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached) {
+      return;
+    }
+    final bloc = context.read<OutgoingCallBloc>();
+    final phase = bloc.state.phase;
+    // Skip `paused` while `starting` so system camera/mic permission prompts
+    // don't abort the call; always end on `detached` (app kill).
+    final shouldEnd = state == AppLifecycleState.detached
+        ? (phase != OutgoingCallPhase.idle && phase != OutgoingCallPhase.ended)
+        : (phase == OutgoingCallPhase.ringing || bloc.state.isInCall);
+    if (shouldEnd) {
+      bloc.add(const OutgoingCallHangUpRequested());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

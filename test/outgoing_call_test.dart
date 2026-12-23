@@ -287,5 +287,39 @@ void main() {
         await _teardown(tester);
       },
     );
+
+    testWidgets(
+      'going to background (paused) ends an active outgoing call and sends call:end',
+      (tester) async {
+        final c = await _onUsersTab(tester);
+        await _callFirstUser(tester);
+
+        c.socket.serverEmit(SocketEvents.callAccepted, {
+          'callId': 'call-u1',
+          'channel': 'call_u1',
+        });
+        await _settle(tester);
+        c.engine.emit(const EngineRemoteJoined(77));
+        await _settle(tester);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await _settle(tester);
+
+        expect(c.engine.inChannel, isFalse);
+        expect(
+          c.socket.emitted.where((e) => e.$1 == SocketEvents.callEnd).single.$2,
+          {'callId': 'call-u1'},
+        );
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await _settle(tester);
+
+        expect(find.byType(OutgoingCallScreen), findsNothing);
+        expect(find.byType(UsersScreen), findsOneWidget);
+        await _teardown(tester);
+      },
+    );
   });
 }
