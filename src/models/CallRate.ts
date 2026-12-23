@@ -5,6 +5,7 @@ export interface ICallRate extends Document {
   partnerInrPerCallDiamond?: number;
   partnerInrPerGiftDiamond?: number;
   realPartnerUnarchiveHours?: number;
+  chatImageMaxMb?: number;
 }
 
 const callRateSchema = new Schema<ICallRate>({
@@ -12,6 +13,7 @@ const callRateSchema = new Schema<ICallRate>({
   partnerInrPerCallDiamond: { type: Number },
   partnerInrPerGiftDiamond: { type: Number },
   realPartnerUnarchiveHours: { type: Number },
+  chatImageMaxMb: { type: Number },
 });
 
 export const CallRate = model<ICallRate>("CallRate", callRateSchema);

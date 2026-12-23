@@ -15,6 +15,7 @@ import {
 import { blockedUserIdsOf } from "../services/block.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
 import { uploadedChatImageUrl, deleteChatImage, toAbsoluteMediaUrl } from "../../config/upload";
+import { getChatImageMaxMb } from "../services/callRate.service";
 
 function toClientMessage(message: IMessage) {
   const obj = message.toObject();
@@ -70,7 +71,8 @@ export async function listConversations(req: Request, res: Response) {
     })
   );
 
-  res.json({ page, limit, total, conversations: results });
+  const maxImageMb = await getChatImageMaxMb();
+  res.json({ page, limit, total, maxImageMb, conversations: results });
 }
 
 export async function getMessages(req: Request, res: Response) {

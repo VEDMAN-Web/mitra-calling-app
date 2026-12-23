@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { CallRate } from "../../models/CallRate";
 import { DIAMONDS_PER_MINUTE_CALL } from "../../config/diamondPackages";
-import { getCallRates } from "../../shared/services/callRate.service";
+import { getCallRates, MAX_CHAT_IMAGE_MAX_MB } from "../../shared/services/callRate.service";
 import { HttpError } from "../../common/utils/HttpError";
 
 function parseNonNegativeNumber(value: unknown, field: string): number | undefined {
@@ -22,6 +22,7 @@ export async function updateRates(req: Request, res: Response) {
     partnerInrPerCallDiamond?: unknown;
     partnerInrPerGiftDiamond?: unknown;
     realPartnerUnarchiveHours?: unknown;
+    chatImageMaxMb?: unknown;
   };
 
   const ratePerMinute = parseNonNegativeNumber(body.ratePerMinute, "ratePerMinute");
@@ -37,12 +38,17 @@ export async function updateRates(req: Request, res: Response) {
     body.realPartnerUnarchiveHours,
     "realPartnerUnarchiveHours"
   );
+  const chatImageMaxMb = parseNonNegativeNumber(body.chatImageMaxMb, "chatImageMaxMb");
+  if (chatImageMaxMb !== undefined && (chatImageMaxMb <= 0 || chatImageMaxMb > MAX_CHAT_IMAGE_MAX_MB)) {
+    throw new HttpError(400, `chatImageMaxMb must be between 0.1 and ${MAX_CHAT_IMAGE_MAX_MB}`);
+  }
 
   const $set: Record<string, number> = {};
   if (ratePerMinute !== undefined) $set.ratePerMinute = ratePerMinute;
   if (partnerInrPerCallDiamond !== undefined) $set.partnerInrPerCallDiamond = partnerInrPerCallDiamond;
   if (partnerInrPerGiftDiamond !== undefined) $set.partnerInrPerGiftDiamond = partnerInrPerGiftDiamond;
   if (realPartnerUnarchiveHours !== undefined) $set.realPartnerUnarchiveHours = realPartnerUnarchiveHours;
+  if (chatImageMaxMb !== undefined) $set.chatImageMaxMb = chatImageMaxMb;
 
   if (Object.keys($set).length === 0) {
     throw new HttpError(400, "Provide at least one setting to update");

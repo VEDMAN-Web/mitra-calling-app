@@ -5,7 +5,14 @@ import { User } from "../models/User";
 import { Partner } from "../models/Partner";
 import { getRatePerMinute } from "../shared/services/callRate.service";
 import { RING_TIMEOUT_MS } from "../config/presence";
-import { endOngoingCall, FREE_FIRST_CALL_SECONDS, hasCallAccess, postCallOutcomeMessage, registerCallJoin } from "../shared/services/call.service";
+import {
+  endOngoingCall,
+  FREE_FIRST_CALL_SECONDS,
+  hasCallAccess,
+  HIDE_TIMER_DIAMONDS_THRESHOLD,
+  postCallOutcomeMessage,
+  registerCallJoin,
+} from "../shared/services/call.service";
 import { notifyPartner } from "../shared/services/notification.service";
 import { isBlocked, isBlockedByUser } from "../shared/services/block.service";
 import { sendPushToPartner } from "../common/utils/onesignal";
@@ -247,11 +254,31 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         call.acceptedAt = new Date();
         await call.save();
 
+        const [callerUser, ratePerMinute] = await Promise.all([
+          User.findById(call.callerId).select("diamondBalance"),
+          getRatePerMinute(),
+        ]);
+        const diamondBalance = callerUser?.diamondBalance ?? 0;
+        const showTimer = diamondBalance <= HIDE_TIMER_DIAMONDS_THRESHOLD;
+
         const channel = String(call._id);
         const calleeToken = generateAgoraToken(channel, uidFromId(actor.id));
 
-        io.to(callerRoom).emit("call:accepted", { callId: call._id, channel });
-        ack?.({ call, channel, token: calleeToken });
+        io.to(callerRoom).emit("call:accepted", {
+          callId: call._id,
+          channel,
+          diamondBalance,
+          showTimer,
+          lowDiamondThreshold: ratePerMinute,
+        });
+        ack?.({
+          call,
+          channel,
+          token: calleeToken,
+          diamondBalance,
+          showTimer,
+          lowDiamondThreshold: ratePerMinute,
+        });
       } else {
         call.status = "declined";
         call.endedAt = new Date();

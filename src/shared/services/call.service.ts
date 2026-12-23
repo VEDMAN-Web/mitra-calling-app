@@ -18,6 +18,7 @@ import { stopPublisher } from "./agoraPublisher.service";
 export type CallEndReason = "hangup" | "connection_lost" | "out_of_diamonds" | "server_restart" | "max_duration";
 
 export const FREE_FIRST_CALL_SECONDS = 30;
+export const HIDE_TIMER_DIAMONDS_THRESHOLD = 100;
 
 export function hasCallAccess(
   user: { diamondBalance: number; freeCallAvailable?: boolean },
@@ -285,12 +286,27 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     cloudBilledSeconds.set(callId, (cloudBilledSeconds.get(callId) ?? 0) + chunkSeconds);
   }
 
+  const isLowDiamonds = !call.isCloudVideo && user.diamondBalance <= ratePerMinute;
+  const showTimer = user.diamondBalance <= HIDE_TIMER_DIAMONDS_THRESHOLD;
+
   io.to(room("user", String(call.callerId))).emit("call:diamonds_deducted", {
     callId: String(call._id),
     diamondsCharged: diamondsForChunk,
     diamondBalance: user.diamondBalance,
     chunkSeconds,
+    showTimer,
+    isLowDiamonds,
+    lowDiamondThreshold: ratePerMinute,
   });
+
+  if (isLowDiamonds) {
+    io.to(room("user", String(call.callerId))).emit("call:low_diamonds", {
+      callId: String(call._id),
+      diamondBalance: user.diamondBalance,
+      requiredDiamonds: ratePerMinute,
+      message: `Tamari pase ${user.diamondBalance} diamond baki che, continue karvu che?`,
+    });
+  }
 
   if (!call.isCloudVideo) {
     const amountInr = roundInr(diamondsForChunk * partnerInrPerCallDiamond);

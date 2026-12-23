@@ -1,8 +1,10 @@
 import fs from "fs";
 import path from "path";
 import multer from "multer";
+import { NextFunction, Request, Response } from "express";
 import { HttpError } from "../common/utils/HttpError";
 import { uploadToStorage, isStorageUrl, deleteFromStorage } from "../common/utils/storage";
+import { getChatImageMaxMb } from "../shared/services/callRate.service";
 
 export { toAbsoluteMediaUrl } from "../common/utils/storage";
 
@@ -120,18 +122,36 @@ export const uploadPartnerMedia = multer({
   },
 });
 
-// One chat image per message: multer's .single() already rejects more than one file for the field.
-export const uploadChatImage = multer({
-  storage: makeStorage(CHAT_IMAGES_DIR),
-  limits: { fileSize: 2 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (!file.mimetype.startsWith("image/")) {
-      cb(new HttpError(400, "image must be an image file"));
+// One chat image per message: enforces the admin-configured max MB limit dynamically per request (default 3 MB).
+export async function uploadChatImageDynamic(req: Request, res: Response, next: NextFunction): Promise<void> {
+  let maxMb = 3;
+  try {
+    maxMb = await getChatImageMaxMb();
+  } catch (err) {
+    next(err);
+    return;
+  }
+
+  const uploader = multer({
+    storage: makeStorage(CHAT_IMAGES_DIR),
+    limits: { fileSize: Math.round(maxMb * 1024 * 1024) },
+    fileFilter: (_req, file, cb) => {
+      if (!file.mimetype.startsWith("image/")) {
+        cb(new HttpError(400, "image must be an image file"));
+        return;
+      }
+      cb(null, true);
+    },
+  }).single("image");
+
+  uploader(req, res, (err) => {
+    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+      next(new HttpError(400, `Image size must not exceed ${maxMb} MB`));
       return;
     }
-    cb(null, true);
-  },
-});
+    next(err);
+  });
+}
 
 async function uploadAndCleanup(file: Express.Multer.File, remotePath: string): Promise<string> {
   try {
