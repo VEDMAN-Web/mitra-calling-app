@@ -205,3 +205,95 @@ class CallEarningCredited extends Equatable {
   @override
   List<Object?> get props => [callId, amountDiamonds, amountInr, chunkSeconds];
 }
+
+/// One free video-call emoji reaction (`GET /partners/calls/emojis`).
+class CallEmojiItem extends Equatable {
+  const CallEmojiItem({
+    required this.id,
+    required this.emoji,
+    this.label = '',
+    this.sortOrder = 0,
+  });
+
+  static CallEmojiItem? tryParse(Object? data) {
+    final json = Json.map(data);
+    final emoji = Json.string(json['emoji'])?.trim() ?? '';
+    if (emoji.isEmpty) return null;
+    return CallEmojiItem(
+      id: Json.id(json['id'] ?? json['_id']),
+      emoji: emoji,
+      label: Json.string(json['label']) ?? '',
+      sortOrder: Json.integer(json['sortOrder']) ?? 0,
+    );
+  }
+
+  static List<CallEmojiItem> listFrom(Object? data) {
+    final map = Json.map(data);
+    final raw = Json.list(map.containsKey('emojis') ? map['emojis'] : data);
+    final items = <CallEmojiItem>[];
+    for (final entry in raw) {
+      final parsed = tryParse(entry);
+      if (parsed != null) items.add(parsed);
+    }
+    items.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return items;
+  }
+
+  final String id;
+  final String emoji;
+  final String label;
+  final int sortOrder;
+
+  @override
+  List<Object?> get props => [id, emoji, label, sortOrder];
+}
+
+/// A live video-call reaction broadcast (`call:emoji`).
+class CallEmojiReaction extends Equatable {
+  const CallEmojiReaction({
+    required this.callId,
+    required this.emoji,
+    this.emojiId = '',
+    this.label = '',
+    this.senderRole = '',
+    this.senderId = '',
+    this.sentAt,
+  });
+
+  static CallEmojiReaction? tryParse(Object? data) {
+    final json = _asCallMap(data);
+    final emoji = Json.string(json['emoji'])?.trim() ?? '';
+    if (emoji.isEmpty) return null;
+    return CallEmojiReaction(
+      callId: extractCallId(json),
+      emojiId: Json.id(json['emojiId']),
+      emoji: emoji,
+      label: Json.string(json['label']) ?? '',
+      senderRole: Json.string(json['senderRole']) ?? '',
+      senderId: Json.id(json['senderId']),
+      sentAt: Json.date(json['sentAt']),
+    );
+  }
+
+  final String callId;
+  final String emojiId;
+  final String emoji;
+  final String label;
+  final String senderRole;
+  final String senderId;
+  final DateTime? sentAt;
+
+  bool isFromPartner(String partnerId) =>
+      senderRole == 'partner' && (senderId.isEmpty || senderId == partnerId);
+
+  @override
+  List<Object?> get props => [
+    callId,
+    emojiId,
+    emoji,
+    label,
+    senderRole,
+    senderId,
+    sentAt,
+  ];
+}

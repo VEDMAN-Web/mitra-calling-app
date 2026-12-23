@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -10,14 +11,48 @@ import '../../../core/services/video_call_engine.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/avatars.dart';
 import '../../../core/widgets/call_earning_badge.dart';
+import '../../../core/widgets/call_emoji_overlay.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../call/bloc/call_bloc.dart';
 
 /// The live call: the caller's video full screen, the partner's camera in a
-/// corner tile, the caller and timer top left, and Speaker / Flip / Mute /
-/// End along the bottom.
-class VideoCallScreen extends StatelessWidget {
+/// corner tile, the caller and timer top left, floating emoji reactions, and
+/// Speaker / Flip / Mute / React / End along the bottom.
+class VideoCallScreen extends StatefulWidget {
   const VideoCallScreen({super.key});
+
+  @override
+  State<VideoCallScreen> createState() => _VideoCallScreenState();
+}
+
+class _VideoCallScreenState extends State<VideoCallScreen> {
+  final _emojiController = CallEmojiController();
+  bool _showEmojiPicker = false;
+  Timer? _pickerTimer;
+
+  void _togglePicker() {
+    setState(() => _showEmojiPicker = !_showEmojiPicker);
+    if (_showEmojiPicker) {
+      _resetPickerTimer();
+    } else {
+      _pickerTimer?.cancel();
+    }
+  }
+
+  void _resetPickerTimer() {
+    _pickerTimer?.cancel();
+    _pickerTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _showEmojiPicker) {
+        setState(() => _showEmojiPicker = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pickerTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +64,14 @@ class VideoCallScreen extends StatelessWidget {
         canPop: false,
         child: Scaffold(
           backgroundColor: AppColors.callControl,
-          body: BlocBuilder<CallBloc, CallState>(
+          body: BlocConsumer<CallBloc, CallState>(
+            listenWhen: (p, c) =>
+                p.emojiSeq != c.emojiSeq && c.lastEmojiReaction != null,
+            listener: (context, state) {
+              setState(
+                () => _emojiController.addReaction(state.lastEmojiReaction!),
+              );
+            },
             builder: (context, state) {
               final call = state.call;
               if (call == null) return const SizedBox.expand();
@@ -69,6 +111,14 @@ class VideoCallScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  CallEmojiOverlay(
+                    items: _emojiController.items,
+                    onDone: (id) {
+                      if (mounted) {
+                        setState(() => _emojiController.removeById(id));
+                      }
+                    },
+                  ),
                   SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -107,7 +157,23 @@ class VideoCallScreen extends StatelessWidget {
                             ],
                           ),
                           const Spacer(),
-                          _ControlBar(state: state),
+                          if (state.emojis.isNotEmpty && _showEmojiPicker) ...[
+                            CallEmojiPickerBar(
+                              emojis: state.emojis,
+                              onEmojiSelected: (item) {
+                                _resetPickerTimer();
+                                context.read<CallBloc>().add(
+                                  CallEmojiSent(item),
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          _ControlBar(
+                            state: state,
+                            pickerOpen: _showEmojiPicker,
+                            onTogglePicker: _togglePicker,
+                          ),
                         ],
                       ),
                     ),
@@ -310,13 +376,21 @@ class _LocalPreview extends StatelessWidget {
 }
 
 class _ControlBar extends StatelessWidget {
-  const _ControlBar({required this.state});
+  const _ControlBar({
+    required this.state,
+    required this.pickerOpen,
+    required this.onTogglePicker,
+  });
 
   final CallState state;
+  final bool pickerOpen;
+  final VoidCallback onTogglePicker;
 
   @override
   Widget build(BuildContext context) {
     final bloc = context.read<CallBloc>();
+    final hasEmojis = state.emojis.isNotEmpty;
+    final buttonSize = hasEmojis ? 48.0 : 54.0;
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
       child: BackdropFilter(
@@ -334,12 +408,14 @@ class _ControlBar extends StatelessWidget {
                     : Icons.volume_off_rounded,
                 label: AppStrings.speaker,
                 isOn: state.isSpeakerOn,
+                size: buttonSize,
                 onTap: () => bloc.add(const CallSpeakerToggled()),
               ),
               _ControlButton(
                 key: const Key('call-flip'),
                 icon: Icons.cameraswitch_rounded,
                 label: AppStrings.flip,
+                size: buttonSize,
                 onTap: () => bloc.add(const CallCameraFlipped()),
               ),
               _ControlButton(
@@ -347,13 +423,24 @@ class _ControlBar extends StatelessWidget {
                 icon: state.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
                 label: AppStrings.mute,
                 isOn: state.isMuted,
+                size: buttonSize,
                 onTap: () => bloc.add(const CallMuteToggled()),
               ),
+              if (hasEmojis)
+                _ControlButton(
+                  key: const Key('call-react'),
+                  icon: Icons.emoji_emotions_rounded,
+                  label: AppStrings.react,
+                  isOn: pickerOpen,
+                  size: buttonSize,
+                  onTap: onTogglePicker,
+                ),
               _ControlButton(
                 key: const Key('call-end'),
                 icon: Icons.call_end_rounded,
                 label: AppStrings.end,
                 background: AppColors.callEnd,
+                size: buttonSize,
                 onTap: () => bloc.add(const CallHangUpRequested()),
               ),
             ],
@@ -372,6 +459,7 @@ class _ControlButton extends StatelessWidget {
     required this.onTap,
     this.isOn = false,
     this.background,
+    this.size = 54,
   });
 
   final IconData icon;
@@ -381,6 +469,7 @@ class _ControlButton extends StatelessWidget {
   /// Highlighted (white disc, dark icon), e.g. while muted.
   final bool isOn;
   final Color? background;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -398,10 +487,10 @@ class _ControlButton extends StatelessWidget {
         children: [
           AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            width: 54,
-            height: 54,
+            width: size,
+            height: size,
             decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
-            child: Icon(icon, size: 26, color: iconColor),
+            child: Icon(icon, size: size * 0.48, color: iconColor),
           ),
           const SizedBox(height: 8),
           Text(

@@ -51,6 +51,11 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     on<OutgoingCallMuteToggled>(_onMute);
     on<OutgoingCallSpeakerToggled>(_onSpeaker);
     on<OutgoingCallCameraFlipped>((e, emit) => _engine.switchCamera());
+    on<OutgoingCallEmojiSent>(_onEmojiSent);
+    on<_OutgoingEmojisLoaded>(
+      (e, emit) => emit(state.copyWith(emojis: e.emojis)),
+    );
+    on<_OutgoingEmojiReceived>(_onEmojiReceived);
 
     _subscriptions = [
       _repository.acceptedCalls.listen((c) => add(_OutgoingAccepted(c))),
@@ -60,6 +65,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
       _repository.earningCredits.listen(
         (e) => add(_OutgoingEarningCredited(e)),
       ),
+      _repository.emojiReactions.listen((e) => add(_OutgoingEmojiReceived(e))),
       _engine.events.listen((e) => add(_OutgoingEngineEvent(e))),
     ];
   }
@@ -82,6 +88,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
 
   late final List<StreamSubscription<Object?>> _subscriptions;
   bool _cancelRequested = false;
+  DateTime? _lastEmojiTapAt;
   Timer? _ringTimer;
   Timer? _graceTimer;
   Timer? _remoteGoneTimer;
@@ -236,6 +243,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
       '"$channel" uid=$uid',
     );
     emit(state.copyWith(phase: OutgoingCallPhase.connecting, channel: channel));
+    unawaited(_loadEmojis());
     try {
       await _engine.join(token: state.token!, channel: channel, uid: uid);
     } catch (e) {
@@ -493,6 +501,63 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     emit(
       state.copyWith(
         earnedPaise: state.earnedPaise + event.credit.amountPaise,
+      ),
+    );
+  }
+
+  Future<void> _loadEmojis() async {
+    final emojis = await _repository.fetchCallEmojis(forceRefresh: true);
+    if (!isClosed && state.phase != OutgoingCallPhase.ended) {
+      add(_OutgoingEmojisLoaded(emojis));
+    }
+  }
+
+  void _onEmojiSent(
+    OutgoingCallEmojiSent event,
+    Emitter<OutgoingCallState> emit,
+  ) {
+    final callId = state.callId;
+    if (callId == null || !state.isInCall) return;
+    final now = DateTime.now();
+    if (_lastEmojiTapAt != null &&
+        now.difference(_lastEmojiTapAt!) < const Duration(milliseconds: 300)) {
+      return;
+    }
+    _lastEmojiTapAt = now;
+    final optimistic = CallEmojiReaction(
+      callId: callId,
+      emojiId: event.emoji.id,
+      emoji: event.emoji.emoji,
+      label: event.emoji.label,
+      senderRole: 'partner',
+      senderId: _repository.partnerId,
+      sentAt: now,
+    );
+    emit(
+      state.copyWith(
+        lastEmojiReaction: optimistic,
+        emojiSeq: state.emojiSeq + 1,
+      ),
+    );
+    unawaited(_repository.sendEmoji(callId, event.emoji));
+  }
+
+  void _onEmojiReceived(
+    _OutgoingEmojiReceived event,
+    Emitter<OutgoingCallState> emit,
+  ) {
+    if (!state.isInCall || state.phase == OutgoingCallPhase.ended) return;
+    final reaction = event.reaction;
+    if (reaction.callId.isNotEmpty &&
+        state.callId != null &&
+        reaction.callId != state.callId) {
+      return;
+    }
+    if (reaction.isFromPartner(_repository.partnerId)) return;
+    emit(
+      state.copyWith(
+        lastEmojiReaction: reaction,
+        emojiSeq: state.emojiSeq + 1,
       ),
     );
   }

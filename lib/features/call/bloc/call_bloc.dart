@@ -49,6 +49,11 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     on<CallMuteToggled>(_onMute);
     on<CallSpeakerToggled>(_onSpeaker);
     on<CallCameraFlipped>((e, emit) => _engine.switchCamera());
+    on<CallEmojiSent>(_onEmojiSent);
+    on<_CallEmojisLoaded>(
+      (e, emit) => emit(state.copyWith(emojis: e.emojis)),
+    );
+    on<_CallEmojiReceived>(_onEmojiReceived);
 
     _subscriptions = [
       _repository.incomingCalls.listen((c) => add(_CallIncoming(c))),
@@ -61,6 +66,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         add(_CallEnded(c));
       }),
       _repository.earningCredits.listen((e) => add(_CallEarningCredited(e))),
+      _repository.emojiReactions.listen((e) => add(_CallEmojiReceived(e))),
       _engine.events.listen((e) => add(_CallEngineEvent(e))),
     ];
     logAgoraPartner(
@@ -85,6 +91,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
 
   late final List<StreamSubscription<Object?>> _subscriptions;
   final Set<String> _terminatedCallIds = {};
+  DateTime? _lastEmojiTapAt;
   Timer? _ringTimer;
   Timer? _remoteGoneTimer;
   StreamSubscription<void>? _clock;
@@ -261,6 +268,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         channel: join.channel,
       ),
     );
+    unawaited(_loadEmojis());
     logAgoraPartner(
       'joining Agora channel="${join.channel}" uid=$uid '
       'token=${join.token.length} chars',
@@ -508,6 +516,58 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     emit(
       state.copyWith(
         earnedPaise: state.earnedPaise + event.credit.amountPaise,
+      ),
+    );
+  }
+
+  Future<void> _loadEmojis() async {
+    final emojis = await _repository.fetchCallEmojis(forceRefresh: true);
+    if (!isClosed && state.isInCall) {
+      add(_CallEmojisLoaded(emojis));
+    }
+  }
+
+  void _onEmojiSent(CallEmojiSent event, Emitter<CallState> emit) {
+    final call = state.call;
+    if (call == null || !state.isInCall) return;
+    final now = DateTime.now();
+    if (_lastEmojiTapAt != null &&
+        now.difference(_lastEmojiTapAt!) < const Duration(milliseconds: 300)) {
+      return;
+    }
+    _lastEmojiTapAt = now;
+    final optimistic = CallEmojiReaction(
+      callId: call.callId,
+      emojiId: event.emoji.id,
+      emoji: event.emoji.emoji,
+      label: event.emoji.label,
+      senderRole: 'partner',
+      senderId: _repository.partnerId,
+      sentAt: now,
+    );
+    emit(
+      state.copyWith(
+        lastEmojiReaction: optimistic,
+        emojiSeq: state.emojiSeq + 1,
+      ),
+    );
+    unawaited(_repository.sendEmoji(call.callId, event.emoji));
+  }
+
+  void _onEmojiReceived(
+    _CallEmojiReceived event,
+    Emitter<CallState> emit,
+  ) {
+    final call = state.call;
+    if (call == null || !state.isInCall) return;
+    final reaction = event.reaction;
+    if (reaction.callId.isNotEmpty && reaction.callId != call.callId) return;
+    // Skip the echoed broadcast for our own tap (already animated optimistically).
+    if (reaction.isFromPartner(_repository.partnerId)) return;
+    emit(
+      state.copyWith(
+        lastEmojiReaction: reaction,
+        emojiSeq: state.emojiSeq + 1,
       ),
     );
   }

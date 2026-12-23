@@ -35,6 +35,9 @@ class OutgoingCallState extends Equatable {
     this.isMuted = false,
     this.isSpeakerOn = true,
     this.isReconnecting = false,
+    this.emojis = const [],
+    this.lastEmojiReaction,
+    this.emojiSeq = 0,
     this.notice,
     this.noticeIsError = false,
     this.noticeId = 0,
@@ -71,6 +74,11 @@ class OutgoingCallState extends Equatable {
   final bool isSpeakerOn;
   final bool isReconnecting;
 
+  /// Active free emoji options loaded from `/partners/calls/emojis`.
+  final List<CallEmojiItem> emojis;
+  final CallEmojiReaction? lastEmojiReaction;
+  final int emojiSeq;
+
   /// One-off message (ended, declined, missed, errors), keyed by [noticeId];
   /// the screen shows it once and then closes.
   final String? notice;
@@ -95,6 +103,9 @@ class OutgoingCallState extends Equatable {
     bool? isMuted,
     bool? isSpeakerOn,
     bool? isReconnecting,
+    List<CallEmojiItem>? emojis,
+    CallEmojiReaction? lastEmojiReaction,
+    int? emojiSeq,
   }) => OutgoingCallState(
     user: user,
     phase: phase ?? this.phase,
@@ -108,6 +119,9 @@ class OutgoingCallState extends Equatable {
     isMuted: isMuted ?? this.isMuted,
     isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
     isReconnecting: isReconnecting ?? this.isReconnecting,
+    emojis: emojis ?? this.emojis,
+    lastEmojiReaction: lastEmojiReaction ?? this.lastEmojiReaction,
+    emojiSeq: emojiSeq ?? this.emojiSeq,
     notice: notice,
     noticeIsError: noticeIsError,
     noticeId: noticeId,
@@ -133,6 +147,9 @@ class OutgoingCallState extends Equatable {
     isMuted: isMuted,
     isSpeakerOn: isSpeakerOn,
     isReconnecting: isReconnecting,
+    emojis: emojis,
+    lastEmojiReaction: lastEmojiReaction,
+    emojiSeq: emojiSeq,
     notice: message,
     noticeIsError: isError,
     noticeId: noticeId + 1,
@@ -152,6 +169,9 @@ class OutgoingCallState extends Equatable {
     isMuted,
     isSpeakerOn,
     isReconnecting,
+    emojis,
+    lastEmojiReaction,
+    emojiSeq,
     notice,
     noticeIsError,
     noticeId,

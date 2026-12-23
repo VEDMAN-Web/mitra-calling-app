@@ -51,6 +51,14 @@ class CallSocketService {
         return data;
       });
 
+  /// Server → client: `{callId, emojiId, emoji, label, senderRole, senderId, sentAt}`.
+  Stream<dynamic> get emojiReceived => _socket.on(SocketEvents.callEmoji).map((
+    data,
+  ) {
+    logAgoraPartner('socket event "${SocketEvents.callEmoji}" raw=$data');
+    return data;
+  });
+
   /// `call:start`; ack `{call, channel, token}` or `{error}`.
   Future<dynamic> start(String userId) async {
     logAgoraPartner(
@@ -102,6 +110,25 @@ class CallSocketService {
       'callId': callId,
     });
     logAgoraPartner('ack "${SocketEvents.callEnd}" callId=$callId: $ack');
+    return ack;
+  }
+
+  /// `call:emoji`; ack `{ok: true, reaction}` or `{error}`.
+  Future<dynamic> sendEmoji(
+    String callId, {
+    String? emojiId,
+    required String emoji,
+  }) async {
+    logAgoraPartner(
+      'emit "${SocketEvents.callEmoji}" callId=$callId emoji=$emoji '
+      '(socket connected=${_socket.isConnected})',
+    );
+    final ack = await _socket.emitWithAck(SocketEvents.callEmoji, {
+      'callId': callId,
+      if (emojiId != null && emojiId.isNotEmpty) 'emojiId': emojiId,
+      'emoji': emoji,
+    });
+    logAgoraPartner('ack "${SocketEvents.callEmoji}" callId=$callId: $ack');
     return ack;
   }
 }

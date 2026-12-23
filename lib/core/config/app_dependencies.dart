@@ -25,7 +25,7 @@ class AppDependencies {
     required this.callEngine,
     this.callPermissions = const CallPermissions(),
   }) : auth = AuthRepository.fromClient(client, storage),
-       calls = CallRepository.fromSocket(socket, storage),
+       calls = CallRepository.fromSocket(socket, storage, client: client),
        partners = PartnerRepository.fromClient(client, storage),
        chats = ChatRepository.fromClient(client, socket),
        wallet = WalletRepository.fromClient(client, socket: socket);

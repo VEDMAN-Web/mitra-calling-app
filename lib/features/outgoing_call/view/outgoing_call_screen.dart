@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../../../core/services/video_call_engine.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/avatars.dart';
 import '../../../core/widgets/call_earning_badge.dart';
+import '../../../core/widgets/call_emoji_overlay.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../data/models/partner_user.dart';
 import '../../../data/repositories/call_repository.dart';
@@ -377,90 +379,156 @@ class _RoundCallButton extends StatelessWidget {
 }
 
 /// Connecting / active: the user's video full screen, the partner's camera
-/// in a corner tile, and Speaker / Flip / Mute / End along the bottom.
-class _LiveCallView extends StatelessWidget {
+/// The live call: the user's video full screen, this partner's camera
+/// in a corner tile, floating emoji reactions, and Speaker / Flip / Mute /
+/// React / End along the bottom.
+class _LiveCallView extends StatefulWidget {
   const _LiveCallView({required this.state});
 
   final OutgoingCallState state;
 
   @override
+  State<_LiveCallView> createState() => _LiveCallViewState();
+}
+
+class _LiveCallViewState extends State<_LiveCallView> {
+  final _emojiController = CallEmojiController();
+  bool _showEmojiPicker = false;
+  Timer? _pickerTimer;
+
+  void _togglePicker() {
+    setState(() => _showEmojiPicker = !_showEmojiPicker);
+    if (_showEmojiPicker) {
+      _resetPickerTimer();
+    } else {
+      _pickerTimer?.cancel();
+    }
+  }
+
+  void _resetPickerTimer() {
+    _pickerTimer?.cancel();
+    _pickerTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _showEmojiPicker) {
+        setState(() => _showEmojiPicker = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pickerTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final engine = context.read<VideoCallEngine>();
     final bloc = context.read<OutgoingCallBloc>();
+    final state = widget.state;
     final user = state.user;
     final photo = RingAvatar.imageFor(url: user.avatarUrl);
     final remoteUid = state.remoteUid;
     final channel = state.channel;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (remoteUid != null && channel != null)
-          engine.buildRemoteView(uid: remoteUid, channel: channel)
-        else
-          _WaitingBackdrop(
-            name: user.name,
-            photo: photo,
-            message: state.isReconnecting
-                ? AppStrings.callReconnecting
-                : AppStrings.callWaitingFor(user.name),
-          ),
-        const IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0x66000000),
-                  Color(0x00000000),
-                  Color(0x00000000),
-                  Color(0x59000000),
-                ],
-                stops: [0, 0.2, 0.75, 1],
+    return BlocListener<OutgoingCallBloc, OutgoingCallState>(
+      listenWhen: (p, c) =>
+          p.emojiSeq != c.emojiSeq && c.lastEmojiReaction != null,
+      listener: (context, s) {
+        setState(() => _emojiController.addReaction(s.lastEmojiReaction!));
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (remoteUid != null && channel != null)
+            engine.buildRemoteView(uid: remoteUid, channel: channel)
+          else
+            _WaitingBackdrop(
+              name: user.name,
+              photo: photo,
+              message: state.isReconnecting
+                  ? AppStrings.callReconnecting
+                  : AppStrings.callWaitingFor(user.name),
+            ),
+          const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0x66000000),
+                    Color(0x00000000),
+                    Color(0x00000000),
+                    Color(0x59000000),
+                  ],
+                  stops: [0, 0.2, 0.75, 1],
+                ),
               ),
             ),
           ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _CallHeader(
-                            name: user.name,
-                            photo: photo,
-                            status: state.isReconnecting
-                                ? AppStrings.callReconnecting
-                                : Formatters.duration(state.elapsedSeconds),
-                          ),
-                          CallEarningBadge(earnedPaise: state.earnedPaise),
-                        ],
+          CallEmojiOverlay(
+            items: _emojiController.items,
+            onDone: (id) {
+              if (mounted) {
+                setState(() => _emojiController.removeById(id));
+              }
+            },
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _CallHeader(
+                              name: user.name,
+                              photo: photo,
+                              status: state.isReconnecting
+                                  ? AppStrings.callReconnecting
+                                  : Formatters.duration(state.elapsedSeconds),
+                            ),
+                            CallEarningBadge(earnedPaise: state.earnedPaise),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 12),
+                      _LocalPreview(
+                        engine: engine,
+                        isMuted: state.isMuted,
+                        show: state.isInCall,
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  if (state.emojis.isNotEmpty && _showEmojiPicker) ...[
+                    CallEmojiPickerBar(
+                      emojis: state.emojis,
+                      onEmojiSelected: (item) {
+                        _resetPickerTimer();
+                        bloc.add(OutgoingCallEmojiSent(item));
+                      },
                     ),
-                    const SizedBox(width: 12),
-                    _LocalPreview(
-                      engine: engine,
-                      isMuted: state.isMuted,
-                      show: state.isInCall,
-                    ),
+                    const SizedBox(height: 12),
                   ],
-                ),
-                const Spacer(),
-                _ControlBar(state: state, bloc: bloc),
-              ],
+                  _ControlBar(
+                    state: state,
+                    bloc: bloc,
+                    pickerOpen: _showEmojiPicker,
+                    onTogglePicker: _togglePicker,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -650,13 +718,22 @@ class _LocalPreview extends StatelessWidget {
 }
 
 class _ControlBar extends StatelessWidget {
-  const _ControlBar({required this.state, required this.bloc});
+  const _ControlBar({
+    required this.state,
+    required this.bloc,
+    required this.pickerOpen,
+    required this.onTogglePicker,
+  });
 
   final OutgoingCallState state;
   final OutgoingCallBloc bloc;
+  final bool pickerOpen;
+  final VoidCallback onTogglePicker;
 
   @override
   Widget build(BuildContext context) {
+    final hasEmojis = state.emojis.isNotEmpty;
+    final buttonSize = hasEmojis ? 48.0 : 54.0;
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
       child: BackdropFilter(
@@ -674,12 +751,14 @@ class _ControlBar extends StatelessWidget {
                     : Icons.volume_off_rounded,
                 label: AppStrings.speaker,
                 isOn: state.isSpeakerOn,
+                size: buttonSize,
                 onTap: () => bloc.add(const OutgoingCallSpeakerToggled()),
               ),
               _ControlButton(
                 key: const Key('outgoing-call-flip'),
                 icon: Icons.cameraswitch_rounded,
                 label: AppStrings.flip,
+                size: buttonSize,
                 onTap: () => bloc.add(const OutgoingCallCameraFlipped()),
               ),
               _ControlButton(
@@ -687,13 +766,24 @@ class _ControlBar extends StatelessWidget {
                 icon: state.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
                 label: AppStrings.mute,
                 isOn: state.isMuted,
+                size: buttonSize,
                 onTap: () => bloc.add(const OutgoingCallMuteToggled()),
               ),
+              if (hasEmojis)
+                _ControlButton(
+                  key: const Key('outgoing-call-react'),
+                  icon: Icons.emoji_emotions_rounded,
+                  label: AppStrings.react,
+                  isOn: pickerOpen,
+                  size: buttonSize,
+                  onTap: onTogglePicker,
+                ),
               _ControlButton(
                 key: const Key('outgoing-call-end'),
                 icon: Icons.call_end_rounded,
                 label: AppStrings.end,
                 background: AppColors.callEnd,
+                size: buttonSize,
                 onTap: () => bloc.add(const OutgoingCallHangUpRequested()),
               ),
             ],
@@ -712,6 +802,7 @@ class _ControlButton extends StatelessWidget {
     required this.onTap,
     this.isOn = false,
     this.background,
+    this.size = 54,
   });
 
   final IconData icon;
@@ -719,6 +810,7 @@ class _ControlButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool isOn;
   final Color? background;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -736,10 +828,10 @@ class _ControlButton extends StatelessWidget {
         children: [
           AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            width: 54,
-            height: 54,
+            width: size,
+            height: size,
             decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
-            child: Icon(icon, size: 26, color: iconColor),
+            child: Icon(icon, size: size * 0.48, color: iconColor),
           ),
           const SizedBox(height: 8),
           Text(

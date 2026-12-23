@@ -53,6 +53,9 @@ class SocketEvents {
   /// Server → client: `{callId, amountDiamonds, amountInr, chunkSeconds}`.
   static const String callEarningCredited = 'call:earning_credited';
 
+  /// Client ↔ server: `{callId, emojiId?, emoji, label?, senderRole?, senderId?}`.
+  static const String callEmoji = 'call:emoji';
+
   /// Server → client: `{..., bonusInr}`.
   static const String giftReceived = 'gift:received';
 

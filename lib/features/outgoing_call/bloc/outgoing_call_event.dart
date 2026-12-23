@@ -29,6 +29,15 @@ class OutgoingCallCameraFlipped extends OutgoingCallEvent {
   const OutgoingCallCameraFlipped();
 }
 
+/// Sends a free floating emoji reaction during an ongoing call.
+class OutgoingCallEmojiSent extends OutgoingCallEvent {
+  const OutgoingCallEmojiSent(this.emoji);
+  final CallEmojiItem emoji;
+
+  @override
+  List<Object?> get props => [emoji];
+}
+
 // Internal: socket events, engine events and timers.
 
 class _OutgoingAccepted extends OutgoingCallEvent {
@@ -99,4 +108,20 @@ class _OutgoingEarningCredited extends OutgoingCallEvent {
 
   @override
   List<Object?> get props => [credit];
+}
+
+class _OutgoingEmojisLoaded extends OutgoingCallEvent {
+  const _OutgoingEmojisLoaded(this.emojis);
+  final List<CallEmojiItem> emojis;
+
+  @override
+  List<Object?> get props => [emojis];
+}
+
+class _OutgoingEmojiReceived extends OutgoingCallEvent {
+  const _OutgoingEmojiReceived(this.reaction);
+  final CallEmojiReaction reaction;
+
+  @override
+  List<Object?> get props => [reaction];
 }

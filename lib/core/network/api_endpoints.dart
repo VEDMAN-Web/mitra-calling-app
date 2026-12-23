@@ -34,6 +34,7 @@ class ApiEndpoints {
 
   // Partner Calls
   static const String callHistory = '/partners/calls/history';
+  static const String callEmojis = '/partners/calls/emojis';
 
   // Partner Users (callable users grid)
   static const String users = '/partners/users';

@@ -1,3 +1,5 @@
+import '../../core/network/api_client.dart';
+import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/socket_service.dart';
 import '../../core/storage/session_storage.dart';
@@ -9,15 +11,26 @@ import '../services/call_socket_service.dart';
 /// Video calls for the partner: answering calls from users, and — from the
 /// Users tab — starting calls to them.
 class CallRepository {
-  CallRepository({required this._realtime, required this._storage});
+  CallRepository({
+    required this._realtime,
+    required this._storage,
+    this._client,
+  });
 
   factory CallRepository.fromSocket(
     SocketService socket,
-    SessionStorage storage,
-  ) => CallRepository(realtime: CallSocketService(socket), storage: storage);
+    SessionStorage storage, {
+    ApiClient? client,
+  }) => CallRepository(
+    realtime: CallSocketService(socket),
+    storage: storage,
+    client: client,
+  );
 
   final CallSocketService _realtime;
   final SessionStorage _storage;
+  final ApiClient? _client;
+  List<CallEmojiItem>? _cachedEmojis;
 
   Stream<IncomingCall> get incomingCalls => _realtime.incoming
       .map((data) {
@@ -101,6 +114,52 @@ class CallRepository {
       .map(CallEarningCredited.tryParse)
       .where((e) => e != null)
       .cast<CallEarningCredited>();
+
+  /// Live floating emoji reactions during an active call (`call:emoji`).
+  Stream<CallEmojiReaction> get emojiReactions => _realtime.emojiReceived
+      .map(CallEmojiReaction.tryParse)
+      .where((e) => e != null)
+      .cast<CallEmojiReaction>();
+
+  /// Stored partner id (used to skip echoed own emoji broadcasts when
+  /// animating optimistically).
+  String get partnerId =>
+      Json.id(_storage.partnerJson?['_id'] ?? _storage.partnerJson?['id']);
+
+  /// Fetches active free video-call emojis (`GET /partners/calls/emojis`).
+  /// Cached per session; failures safely return cached/empty so calls never break.
+  Future<List<CallEmojiItem>> fetchCallEmojis({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedEmojis != null) return _cachedEmojis!;
+    final client = _client;
+    if (client == null) return _cachedEmojis ?? const [];
+    try {
+      final raw = await client.get(ApiEndpoints.callEmojis);
+      final parsed = CallEmojiItem.listFrom(raw);
+      _cachedEmojis = parsed;
+      return parsed;
+    } catch (e) {
+      logAgoraPartner('fetchCallEmojis() failed (ignored): $e');
+      return _cachedEmojis ?? const [];
+    }
+  }
+
+  /// Emits a free (`0` diamonds) live emoji reaction over the socket.
+  /// Cooldown (`Slow down`) and post-end errors are ignored safely.
+  Future<void> sendEmoji(String callId, CallEmojiItem item) async {
+    try {
+      final ack = await _realtime.sendEmoji(
+        callId,
+        emojiId: item.id,
+        emoji: item.emoji,
+      );
+      final error = Json.string(Json.map(ack)['error']);
+      if (error != null && error.isNotEmpty) {
+        logAgoraPartner('call:emoji ack notice: "$error"');
+      }
+    } catch (e) {
+      logAgoraPartner('sendEmoji() failed (ignored): $e');
+    }
+  }
 
   /// The Agora uid for this partner: the last 8 hex digits of their id,
   /// the same formula as the server's `uidFromId()`, so both sides agree.

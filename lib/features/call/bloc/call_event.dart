@@ -34,6 +34,15 @@ class CallCameraFlipped extends CallEvent {
   const CallCameraFlipped();
 }
 
+/// Sends a free floating emoji reaction during an ongoing call.
+class CallEmojiSent extends CallEvent {
+  const CallEmojiSent(this.emoji);
+  final CallEmojiItem emoji;
+
+  @override
+  List<Object?> get props => [emoji];
+}
+
 // Internal: socket events, engine events and timers.
 
 class _CallIncoming extends CallEvent {
@@ -97,4 +106,20 @@ class _CallEarningCredited extends CallEvent {
 
   @override
   List<Object?> get props => [credit];
+}
+
+class _CallEmojisLoaded extends CallEvent {
+  const _CallEmojisLoaded(this.emojis);
+  final List<CallEmojiItem> emojis;
+
+  @override
+  List<Object?> get props => [emojis];
+}
+
+class _CallEmojiReceived extends CallEvent {
+  const _CallEmojiReceived(this.reaction);
+  final CallEmojiReaction reaction;
+
+  @override
+  List<Object?> get props => [reaction];
 }

@@ -26,6 +26,9 @@ class CallState extends Equatable {
     this.isMuted = false,
     this.isSpeakerOn = true,
     this.isReconnecting = false,
+    this.emojis = const [],
+    this.lastEmojiReaction,
+    this.emojiSeq = 0,
     this.notice,
     this.noticeIsError = false,
     this.noticeId = 0,
@@ -52,6 +55,11 @@ class CallState extends Equatable {
   final bool isSpeakerOn;
   final bool isReconnecting;
 
+  /// Active free emoji options loaded from `/partners/calls/emojis`.
+  final List<CallEmojiItem> emojis;
+  final CallEmojiReaction? lastEmojiReaction;
+  final int emojiSeq;
+
   /// One-off message for the partner (call ended, missed, errors), keyed by
   /// [noticeId].
   final String? notice;
@@ -74,6 +82,9 @@ class CallState extends Equatable {
     bool? isMuted,
     bool? isSpeakerOn,
     bool? isReconnecting,
+    List<CallEmojiItem>? emojis,
+    CallEmojiReaction? lastEmojiReaction,
+    int? emojiSeq,
   }) => CallState(
     phase: phase ?? this.phase,
     call: identical(call, _keep) ? this.call : call as IncomingCall?,
@@ -85,6 +96,9 @@ class CallState extends Equatable {
     isMuted: isMuted ?? this.isMuted,
     isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
     isReconnecting: isReconnecting ?? this.isReconnecting,
+    emojis: emojis ?? this.emojis,
+    lastEmojiReaction: lastEmojiReaction ?? this.lastEmojiReaction,
+    emojiSeq: emojiSeq ?? this.emojiSeq,
     notice: notice,
     noticeIsError: noticeIsError,
     noticeId: noticeId,
@@ -102,6 +116,9 @@ class CallState extends Equatable {
     isMuted: isMuted,
     isSpeakerOn: isSpeakerOn,
     isReconnecting: isReconnecting,
+    emojis: emojis,
+    lastEmojiReaction: lastEmojiReaction,
+    emojiSeq: emojiSeq,
     notice: message,
     noticeIsError: isError,
     noticeId: noticeId + 1,
@@ -126,6 +143,9 @@ class CallState extends Equatable {
     isMuted,
     isSpeakerOn,
     isReconnecting,
+    emojis,
+    lastEmojiReaction,
+    emojiSeq,
     notice,
     noticeIsError,
     noticeId,
