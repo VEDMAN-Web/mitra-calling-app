@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
-import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets, uploadPartnerReel } from "../../config/upload";
+import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets, uploadPartnerReel, uploadPartnerAvatar } from "../../config/upload";
 import { moderateAppUploads } from "../../common/middleware/moderateUploads";
 import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideo, uploadAsset, deleteAsset, uploadReel, deleteReel, submitVerification, getVideos, deletePreviewVideo, deleteVideo } from "../controllers/profile.controller";
 
@@ -58,7 +58,7 @@ router.get("/me", asyncHandler(getMe));
  *       409:
  *         description: Phone or email already in use
  */
-router.patch("/me", uploadPartnerDocs.single("avatar"), moderateAppUploads, asyncHandler(updateMe));
+router.patch("/me", uploadPartnerAvatar.single("avatar"), moderateAppUploads, asyncHandler(updateMe));
 
 /**
  * @openapi
@@ -150,7 +150,7 @@ router.get("/me/videos", asyncHandler(getVideos));
  * /partners/me/videos:
  *   post:
  *     summary: Upload one profile video
- *     description: Uploads one video to cloud storage (up to 100MB) and adds it to the partner's videos list. Existing videos are kept. Partners can upload any number of videos, one at a time.
+ *     description: Uploads one video to cloud storage (size limit set by admin, default 100MB) and adds it to the partner's videos list. Existing videos are kept. Partners can upload any number of videos, one at a time.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -160,12 +160,12 @@ router.get("/me/videos", asyncHandler(getVideos));
  *             type: object
  *             required: [video]
  *             properties:
- *               video: { type: string, format: binary, description: "Profile video clip, up to 100MB." }
+ *               video: { type: string, format: binary, description: "Profile video clip, size limit set by admin, default 100MB." }
  *     responses:
  *       201:
  *         description: Video added
  *       400:
- *         description: video file is required, is not a video, or exceeds 100MB
+ *         description: video file is required, is not a video, or exceeds the size limit
  */
 router.post("/me/videos", uploadPartnerVideos.single("video"), moderateAppUploads, asyncHandler(uploadVideo));
 
@@ -196,7 +196,7 @@ router.delete("/me/videos/:index", asyncHandler(deleteVideo));
  * /partners/me/assets:
  *   post:
  *     summary: Upload one gallery image
- *     description: Adds one image to the partner's gallery (up to 5 total, each up to 2MB). Upload one at a time; call this repeatedly to build up the gallery.
+ *     description: Adds one image to the partner's gallery (up to 5 total, size limit set by admin, default 2MB). Upload one at a time; call this repeatedly to build up the gallery.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -206,12 +206,12 @@ router.delete("/me/videos/:index", asyncHandler(deleteVideo));
  *             type: object
  *             required: [asset]
  *             properties:
- *               asset: { type: string, format: binary, description: "One gallery image, up to 2MB." }
+ *               asset: { type: string, format: binary, description: "One gallery image, size limit set by admin, default 2MB." }
  *     responses:
  *       201:
  *         description: Gallery image added
  *       400:
- *         description: asset file is required, already has 5 gallery images, is not an image, or exceeds 2MB
+ *         description: asset file is required, already has 5 gallery images, is not an image, or exceeds the size limit
  */
 router.post("/me/assets", uploadPartnerAssets.single("asset"), moderateAppUploads, asyncHandler(uploadAsset));
 
@@ -242,7 +242,7 @@ router.delete("/me/assets/:index", asyncHandler(deleteAsset));
  * /partners/me/reels:
  *   post:
  *     summary: Upload a reel
- *     description: Uploads one short reel video to cloud storage (up to 50MB) and adds it to the partner's reels list. The local temp file is removed once the upload to cloud storage completes. Partners can upload any number of reels, one at a time.
+ *     description: Uploads one short reel video to cloud storage (size limit set by admin, default 50MB) and adds it to the partner's reels list. The local temp file is removed once the upload to cloud storage completes. Partners can upload any number of reels, one at a time.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -252,12 +252,12 @@ router.delete("/me/assets/:index", asyncHandler(deleteAsset));
  *             type: object
  *             required: [reel]
  *             properties:
- *               reel: { type: string, format: binary, description: "Reel video clip, up to 50MB." }
+ *               reel: { type: string, format: binary, description: "Reel video clip, size limit set by admin, default 50MB." }
  *     responses:
  *       201:
  *         description: Reel added
  *       400:
- *         description: reel file is required, is not a video, or exceeds 50MB
+ *         description: reel file is required, is not a video, or exceeds the size limit
  */
 router.post("/me/reels", uploadPartnerReel.single("reel"), moderateAppUploads, asyncHandler(uploadReel));
 

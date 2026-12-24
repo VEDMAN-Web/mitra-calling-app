@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { HttpError } from "../utils/HttpError";
 import { moderationConfig } from "./config";
 import { classifyImage, preloadNsfwModel } from "./nsfwModel";
+import { createLimiter } from "./limiter";
 import { cachedScore, hashFile, rememberScore } from "./scoreCache";
 import { openVideoFrames } from "./videoFrames";
 import { videoDecidedAlready, videoRisk } from "./videoRisk";
@@ -17,28 +18,22 @@ export interface ScanResult {
 
 const SKIPPED: ScanResult = { kind: "skipped", score: 0, flagged: false };
 
-// Runs at most `moderationConfig().concurrency` checks at once; the rest wait in line. A finished check hands its slot
-// straight to the next waiter so a new arrival cannot jump the queue.
-function createLimiter(max: number) {
-  let active = 0;
-  const waiting: Array<() => void> = [];
-  return async function limit<T>(fn: () => Promise<T>): Promise<T> {
-    if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve));
-    else active++;
-    try {
-      return await fn();
-    } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else active--;
-    }
-  };
+// Photos and videos wait in separate lines, so a photo (a second or two) never waits behind a video (about 15-20 s).
+// A line that is already full refuses new uploads with 429 so people get a quick "try again" and the server stays healthy.
+let imageLane: ReturnType<typeof createLimiter> | null = null;
+let videoLane: ReturnType<typeof createLimiter> | null = null;
+function limit<T>(kind: ScanKind, fn: () => Promise<T>): Promise<T> {
+  const cfg = moderationConfig();
+  if (kind === "video") {
+    videoLane ??= createLimiter(cfg.videoConcurrency, cfg.maxQueueVideos, () => busyError(60));
+    return videoLane(fn);
+  }
+  imageLane ??= createLimiter(cfg.concurrency, cfg.maxQueueImages, () => busyError(20));
+  return imageLane(fn);
 }
 
-let limiter: ReturnType<typeof createLimiter> | null = null;
-function limit<T>(fn: () => Promise<T>): Promise<T> {
-  if (!limiter) limiter = createLimiter(moderationConfig().concurrency);
-  return limiter(fn);
+function busyError(retryAfterSec: number): HttpError {
+  return new HttpError(429, "The server is busy checking other uploads. Please try again in a minute.", retryAfterSec);
 }
 
 // The client-sent mimetype is not trusted. A real video is always a video; everything else is decided by content: if sharp
@@ -92,11 +87,12 @@ export async function scanUploadedFile(file: { path: string; mimetype: string })
     const key = `${kind}:${await hashFile(file.path)}:${kind === "video" ? `${threshold}:${cfg.videoMinFrames}:${cfg.maxFrames}` : ""}`;
     let score = cachedScore(key);
     if (score === undefined) {
-      score = await limit(() => (kind === "video" ? scoreVideo(file.path, threshold, cfg.videoMinFrames) : classifyImage(file.path)));
+      score = await limit(kind, () => (kind === "video" ? scoreVideo(file.path, threshold, cfg.videoMinFrames) : classifyImage(file.path)));
       rememberScore(key, score);
     }
     return { kind, score, flagged: score >= threshold };
   } catch (err) {
+    if (err instanceof HttpError && err.status === 429) throw err; // line is full: ask the user to retry, do not let the upload through unchecked
     console.error(`[moderation] ${kind} check failed:`, err instanceof Error ? err.message : err);
     if (cfg.failOpen) return SKIPPED;
     throw new HttpError(503, "Upload check is temporarily unavailable, please try again");
@@ -114,7 +110,7 @@ export function logModerationStatus(): void {
   preloadNsfwModel()
     .then(() =>
       console.log(
-        `Upload moderation ready (image threshold ${cfg.threshold}, video threshold ${cfg.videoThreshold}, ${cfg.concurrency} check(s) at a time, admin uploads ${cfg.scanAdmin ? "scanned" : "not scanned"})`
+        `Upload moderation ready (image threshold ${cfg.threshold}, video threshold ${cfg.videoThreshold}, ${cfg.concurrency} image + ${cfg.videoConcurrency} video check(s) at a time, admin uploads ${cfg.scanAdmin ? "scanned" : "not scanned"})`
       )
     )
     .catch((err) =>

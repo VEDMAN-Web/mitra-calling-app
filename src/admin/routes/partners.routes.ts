@@ -3,7 +3,7 @@ import { requireAdmin } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { moderateAdminUploads } from "../../common/middleware/moderateUploads";
 import {
-  uploadPartnerMedia,
+  uploadPartnerAvatar,
   uploadPartnersCsv,
   uploadPartnerAssets,
   uploadPartnerPreviewVideo,
@@ -11,7 +11,7 @@ import {
   uploadPartnerReel,
 } from "../../config/upload";
 
-const partnerAvatarField = uploadPartnerMedia.fields([{ name: "avatar", maxCount: 1 }]);
+const partnerAvatarField = uploadPartnerAvatar.fields([{ name: "avatar", maxCount: 1 }]);
 import {
   listPendingPartners,
   approvePartner,
@@ -232,7 +232,7 @@ router.post("/partners/bulk", uploadPartnersCsv.single("file"), asyncHandler(bul
  * /admin/partners/{id}/assets:
  *   post:
  *     summary: Add one gallery image
- *     description: Adds one image to the partner's gallery (up to 5 total, each up to 2MB).
+ *     description: Adds one image to the partner's gallery (up to 5 total, size limit set by admin, default 2MB).
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -248,12 +248,12 @@ router.post("/partners/bulk", uploadPartnersCsv.single("file"), asyncHandler(bul
  *             type: object
  *             required: [asset]
  *             properties:
- *               asset: { type: string, format: binary, description: "One gallery image, up to 2MB." }
+ *               asset: { type: string, format: binary, description: "One gallery image, size limit set by admin, default 2MB." }
  *     responses:
  *       201:
  *         description: Gallery image added
  *       400:
- *         description: asset file is required, already has 5 gallery images, is not an image, or exceeds 2MB
+ *         description: asset file is required, already has 5 gallery images, is not an image, or exceeds the size limit
  *       404:
  *         description: Partner not found
  */
@@ -344,7 +344,7 @@ router.delete("/partners/:id/preview-video", asyncHandler(deletePartnerPreviewVi
  * /admin/partners/{id}/videos:
  *   post:
  *     summary: Add one profile video
- *     description: Adds one video to the partner's videos list (up to 100MB), stored in cloud storage. Partners can have any number of videos, added one at a time.
+ *     description: Adds one video to the partner's videos list (size limit set by admin, default 100MB), stored in cloud storage. Partners can have any number of videos, added one at a time.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -360,12 +360,12 @@ router.delete("/partners/:id/preview-video", asyncHandler(deletePartnerPreviewVi
  *             type: object
  *             required: [video]
  *             properties:
- *               video: { type: string, format: binary, description: "Profile video clip, up to 100MB." }
+ *               video: { type: string, format: binary, description: "Profile video clip, size limit set by admin, default 100MB." }
  *     responses:
  *       201:
  *         description: Video added
  *       400:
- *         description: video file is required, is not a video, or exceeds 100MB
+ *         description: video file is required, is not a video, or exceeds the size limit
  *       404:
  *         description: Partner not found
  */
@@ -403,7 +403,7 @@ router.delete("/partners/:id/videos/:index", asyncHandler(deletePartnerVideo));
  * /admin/partners/{id}/reels:
  *   post:
  *     summary: Add one reel
- *     description: Uploads one short reel video to cloud storage (up to 50MB) and adds it to the partner's reels list. Partners can have any number of reels, added one at a time.
+ *     description: Uploads one short reel video to cloud storage (size limit set by admin, default 50MB) and adds it to the partner's reels list. Partners can have any number of reels, added one at a time.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -419,12 +419,12 @@ router.delete("/partners/:id/videos/:index", asyncHandler(deletePartnerVideo));
  *             type: object
  *             required: [reel]
  *             properties:
- *               reel: { type: string, format: binary, description: "Reel video clip, up to 50MB." }
+ *               reel: { type: string, format: binary, description: "Reel video clip, size limit set by admin, default 50MB." }
  *     responses:
  *       201:
  *         description: Reel added
  *       400:
- *         description: reel file is required, is not a video, or exceeds 50MB
+ *         description: reel file is required, is not a video, or exceeds the size limit
  *       404:
  *         description: Partner not found
  */
