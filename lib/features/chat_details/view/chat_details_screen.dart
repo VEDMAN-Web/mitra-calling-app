@@ -22,6 +22,7 @@ import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../gift/view/send_gift_sheet.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
+import '../../video_call/view/call_limit_dialog.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/chat_details_bloc.dart';
@@ -263,6 +264,17 @@ class _Header extends StatelessWidget {
                   builder: (context, state) => CoinChip(
                     key: const ValueKey('chat-diamonds'),
                     coins: state.balance,
+                    onTap: () async {
+                      final diamonds = context.read<DiamondBloc>();
+                      final purchasedBalance = await showDiamondPurchaseDialog(
+                        context,
+                      );
+                      if (diamonds.isClosed) return;
+                      if (purchasedBalance != null) {
+                        diamonds.add(DiamondBalanceUpdated(purchasedBalance));
+                      }
+                      diamonds.add(const DiamondBalanceRequested(silent: true));
+                    },
                   ),
                 ),
                 const SizedBox(width: AppDimensions.sm),
