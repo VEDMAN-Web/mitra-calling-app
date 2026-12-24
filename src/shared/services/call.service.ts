@@ -28,6 +28,8 @@ export type CallEndReason =
   | "no_videos";
 
 export const FREE_FIRST_CALL_SECONDS = 30;
+// How many free calls a new user gets.
+export const FREE_CALLS_LIMIT = 3;
 export const HIDE_TIMER_DIAMONDS_THRESHOLD = 100;
 
 export function hasCallAccess(
@@ -233,13 +235,18 @@ export async function registerCallJoin(
       return;
     }
 
-    // Atomically consume the new user's one-time 30s free first call only once the call actually connects.
+    // Use up one of the new user's free calls only once the call actually connects.
     const claimedFreeUser = await User.findOneAndUpdate(
       { _id: ongoingCall.callerId, freeCallAvailable: true },
-      { $set: { freeCallAvailable: false } }
-    ).select("_id");
+      { $inc: { freeCallsUsed: 1 } },
+      { returnDocument: "after" }
+    ).select("_id freeCallsUsed");
 
     if (claimedFreeUser) {
+      if (claimedFreeUser.freeCallsUsed >= FREE_CALLS_LIMIT) {
+        await User.updateOne({ _id: ongoingCall.callerId }, { $set: { freeCallAvailable: false } });
+      }
+
       await CallLog.updateOne(
         { _id: callId },
         { $set: { isFreeTrial: true, freeTrialSeconds: FREE_FIRST_CALL_SECONDS } }

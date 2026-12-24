@@ -12,6 +12,7 @@ export interface IUser extends Document {
   imageUrl?: string;
   diamondBalance: number;
   freeCallAvailable: boolean;
+  freeCallsUsed: number;
   favorites: Types.ObjectId[];
   createdAt: Date;
 }
@@ -28,6 +29,8 @@ const userSchema = new Schema<IUser>(
     imageUrl: { type: String },
     diamondBalance: { type: Number, required: true, default: 100 },
     freeCallAvailable: { type: Boolean, required: true, default: false },
+    // Free calls that connected; freeCallAvailable turns false at FREE_CALLS_LIMIT.
+    freeCallsUsed: { type: Number, default: 0 },
     favorites: [{ type: Schema.Types.ObjectId, ref: "Partner", default: [] }],
   },
   { timestamps: { createdAt: true, updatedAt: false } }
