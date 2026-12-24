@@ -57,6 +57,22 @@ export type RazorpaySettlement = {
   utr?: string | null;
   created_at: number;
 };
+// One line of Razorpay's settlement reconciliation report. Amounts are in paise.
+// credit/debit are what actually moved to/from the bank (credit is after fees).
+export type RazorpayReconRow = {
+  type: string;
+  entity_id?: string | null;
+  payment_id?: string | null;
+  order_id?: string | null;
+  amount?: number;
+  fee?: number;
+  tax?: number;
+  credit?: number;
+  debit?: number;
+  settlement_id?: string | null;
+  settlement_utr?: string | null;
+  settled_at?: number | null;
+};
 type RazorpayList<T> = { entity: "collection"; count: number; items: T[] };
 
 // "test" or "live", read from the key prefix. null when no key is set.
@@ -81,6 +97,11 @@ export function listPayments(params: { from?: number; to?: number; count?: numbe
 
 export function listSettlements(params: { from?: number; to?: number; count?: number; skip?: number }) {
   return request<RazorpayList<RazorpaySettlement>>("GET", `/settlements${qs(params)}`);
+}
+
+// Every payment/refund line settled in one month, with the settlement it belongs to. count max is 1000.
+export function listReconCombined(params: { year: number; month: number; count?: number; skip?: number }) {
+  return request<RazorpayList<RazorpayReconRow>>("GET", `/settlements/recon/combined${qs(params)}`);
 }
 
 // RazorpayX balance of the account named in RAZORPAYX_ACCOUNT_NUMBER, in paise.

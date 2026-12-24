@@ -9,14 +9,19 @@ import {
   razorpayMode,
   listPayments,
   listSettlements,
+  listReconCombined,
   fetchRazorpayXBalance,
   RazorpayPaymentDetail,
+  RazorpayReconRow,
 } from "../../common/utils/razorpay";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100; // Razorpay's maximum per call
-const MAX_TODAY_PAGES = 5; // at most 500 payments are scanned for "today"
+const MAX_SCAN_PAGES = 30; // at most 3000 account payments are scanned per request
+const RECON_PAGE_SIZE = 1000; // Razorpay's maximum for the reconciliation report
+const MAX_RECON_PAGES = 5;
+const SETTLEMENT_MONTHS = 3; // settlements are rebuilt for this month and the 2 before
 const CACHE_TTL_MS = 60 * 1000;
 const WITHDRAWAL_STATUSES: WithdrawalStatus[] = ["requested", "processing", "paid", "rejected"];
 const PAYMENT_STATUSES = ["created", "authorized", "captured", "refunded", "failed"];
@@ -99,35 +104,48 @@ function toPaymentView(p: RazorpayPaymentDetail, orders: Map<string, OrderInfo>)
   };
 }
 
-async function paymentsSection() {
-  const todayStart = startOfTodayIstSeconds();
-
-  // First page is also the "recent" list. Keep paging only while every payment is still from today.
+// The Razorpay account can hold payments from other apps. Only payments whose order we created are Crush Call's.
+// Razorpay cannot filter by app, so this pages through the account and keeps our payments. Scanning stops once
+// `max` payments are found, when the account runs out, or at MAX_SCAN_PAGES.
+async function ourPayments(opts: { from?: number; to?: number; max?: number }) {
+  const items: RazorpayPaymentDetail[] = [];
+  const orders = new Map<string, OrderInfo>();
   let skip = 0;
   let pages = 0;
-  const all: RazorpayPaymentDetail[] = [];
-  let reachedOlder = false;
-  let more = true;
-  while (more && pages < MAX_TODAY_PAGES) {
-    const page = await listPayments({ count: PAGE_SIZE, skip });
+  let exhausted = false;
+  while (pages < MAX_SCAN_PAGES) {
+    const page = await listPayments({ from: opts.from, to: opts.to, count: PAGE_SIZE, skip });
     pages++;
     skip += PAGE_SIZE;
-    all.push(...page.items);
-    reachedOlder = page.items.some((p) => p.created_at < todayStart);
-    more = page.items.length === PAGE_SIZE && !reachedOlder;
+    const found = await orderInfoByRazorpayOrderId(page.items.map((p) => p.order_id ?? ""));
+    for (const [id, info] of found) orders.set(id, info);
+    items.push(...page.items.filter((p) => p.order_id && found.has(p.order_id)));
+    if (page.items.length < PAGE_SIZE) {
+      exhausted = true;
+      break;
+    }
+    if (opts.max !== undefined && items.length >= opts.max) break;
   }
-  const truncated = more && !reachedOlder;
+  const enough = opts.max !== undefined && items.length >= opts.max;
+  return { items, orders, truncated: !exhausted && !enough };
+}
 
-  const today = all.filter((p) => p.created_at >= todayStart);
+async function paymentsSection() {
+  const todayStart = startOfTodayIstSeconds();
+  const [todayScan, recentScan] = await Promise.all([
+    ourPayments({ from: todayStart }),
+    ourPayments({ max: 100 }),
+  ]);
+
+  const today = todayScan.items;
   const paid = today.filter((p) => p.status === "captured" || p.status === "refunded");
   const failed = today.filter((p) => p.status === "failed");
   const refunded = today.filter((p) => (p.amount_refunded ?? 0) > 0);
   const sum = (list: RazorpayPaymentDetail[], pick: (p: RazorpayPaymentDetail) => number) =>
     list.reduce((total, p) => total + pick(p), 0);
 
-  const recent = all.slice(0, 20);
-  const recentFailed = all.filter((p) => p.status === "failed").slice(0, 10);
-  const orders = await orderInfoByRazorpayOrderId([...recent, ...recentFailed].map((p) => p.order_id ?? ""));
+  const recent = recentScan.items.slice(0, 20);
+  const recentFailed = recentScan.items.filter((p) => p.status === "failed").slice(0, 10);
 
   return {
     today: {
@@ -135,26 +153,76 @@ async function paymentsSection() {
       failed: { count: failed.length, amountPaise: sum(failed, (p) => p.amount) },
       refunded: { count: refunded.length, amountPaise: sum(refunded, (p) => p.amount_refunded ?? 0) },
       feesPaise: sum(paid, (p) => p.fee ?? 0),
-      truncated,
+      truncated: todayScan.truncated,
     },
-    recent: recent.map((p) => toPaymentView(p, orders)),
-    recentFailed: recentFailed.map((p) => toPaymentView(p, orders)),
+    recent: recent.map((p) => toPaymentView(p, recentScan.orders)),
+    recentFailed: recentFailed.map((p) => toPaymentView(p, recentScan.orders)),
   };
 }
 
+// All reconciliation lines settled in one month (Razorpay returns at most 1000 per call).
+async function reconRowsForMonth(year: number, month: number): Promise<RazorpayReconRow[]> {
+  const rows: RazorpayReconRow[] = [];
+  for (let page = 0; page < MAX_RECON_PAGES; page++) {
+    const result = await listReconCombined({ year, month, count: RECON_PAGE_SIZE, skip: page * RECON_PAGE_SIZE });
+    rows.push(...result.items);
+    if (result.items.length < RECON_PAGE_SIZE) break;
+  }
+  return rows;
+}
+
+// Razorpay settles the whole account in one transfer, so the account's settlement list mixes other apps in.
+// Crush Call's share of each settlement is rebuilt from the reconciliation report, keeping only our payments.
 async function settlementsSection() {
-  const result = await listSettlements({ count: 5 });
-  return {
-    items: result.items.map((s) => ({
-      id: s.id,
-      amountPaise: s.amount,
-      feesPaise: s.fees,
-      taxPaise: s.tax,
-      status: s.status,
-      utr: s.utr ?? null,
-      createdAt: new Date(s.created_at * 1000).toISOString(),
-    })),
-  };
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  const months = Array.from({ length: SETTLEMENT_MONTHS }, (_, i) => {
+    const d = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth() - i, 1));
+    return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, startSeconds: Math.floor(d.getTime() / 1000) };
+  });
+  const rows = (await Promise.all(months.map((m) => reconRowsForMonth(m.year, m.month)))).flat();
+  const settled = rows.filter((r) => r.settlement_id);
+
+  const orderIds = settled.map((r) => r.order_id ?? "").filter(Boolean);
+  const paymentIds = settled.flatMap((r) => [r.payment_id ?? "", r.entity_id ?? ""]).filter(Boolean);
+  const mine = await PaymentOrder.find({
+    $or: [{ providerOrderId: { $in: orderIds } }, { providerPaymentId: { $in: paymentIds } }],
+  }).select("providerOrderId providerPaymentId");
+  const ourOrderIds = new Set(mine.map((o) => o.providerOrderId));
+  const ourPaymentIds = new Set(mine.map((o) => o.providerPaymentId).filter(Boolean) as string[]);
+
+  const bySettlement = new Map<string, { amountPaise: number; feesPaise: number; taxPaise: number }>();
+  for (const r of settled) {
+    const isOurs =
+      (r.order_id && ourOrderIds.has(r.order_id)) ||
+      (r.payment_id && ourPaymentIds.has(r.payment_id)) ||
+      (r.entity_id && ourPaymentIds.has(r.entity_id));
+    if (!isOurs) continue;
+    const total = bySettlement.get(r.settlement_id as string) ?? { amountPaise: 0, feesPaise: 0, taxPaise: 0 };
+    total.amountPaise += (r.credit ?? 0) - (r.debit ?? 0);
+    total.feesPaise += r.fee ?? 0;
+    total.taxPaise += r.tax ?? 0;
+    bySettlement.set(r.settlement_id as string, total);
+  }
+  if (!bySettlement.size) return { items: [] };
+
+  const oldest = Math.min(...months.map((m) => m.startSeconds));
+  const meta = new Map((await listSettlements({ from: oldest, count: PAGE_SIZE })).items.map((s) => [s.id, s]));
+
+  const items = [...bySettlement.entries()]
+    .map(([id, total]) => {
+      const s = meta.get(id);
+      const at = s?.created_at ?? settled.find((r) => r.settlement_id === id)?.settled_at ?? 0;
+      return {
+        id,
+        ...total,
+        status: s?.status ?? "processed",
+        utr: s?.utr ?? settled.find((r) => r.settlement_id === id)?.settlement_utr ?? null,
+        createdAt: new Date(at * 1000).toISOString(),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5);
+  return { items };
 }
 
 // Partner withdrawals come from our own database, so this part works without RazorpayX.
@@ -254,19 +322,18 @@ export async function listRazorpayPayments(req: Request, res: Response) {
   }
 
   try {
-    const result = await cached(`payments:${from}:${to}:${page}:${limit}`, () =>
-      listPayments({ from, to, count: limit, skip: (page - 1) * limit })
-    );
-    // Razorpay cannot filter by status, so the filter is applied to this page only.
-    const items = status ? result.items.filter((p) => p.status === status) : result.items;
-    const orders = await orderInfoByRazorpayOrderId(items.map((p) => p.order_id ?? ""));
+    // Only Crush Call's payments are listed, so the whole filtered list is built once (and cached) and then paged here.
+    const scan = await cached(`payments:${from}:${to}`, () => ourPayments({ from, to }));
+    const matching = status ? scan.items.filter((p) => p.status === status) : scan.items;
+    const start = (page - 1) * limit;
     res.json({
       configured: true,
       mode: razorpayMode(),
       page,
       limit,
-      hasMore: result.items.length === limit,
-      items: items.map((p) => toPaymentView(p, orders)),
+      hasMore: start + limit < matching.length,
+      truncated: scan.truncated,
+      items: matching.slice(start, start + limit).map((p) => toPaymentView(p, scan.orders)),
     });
   } catch (err) {
     res.json({
