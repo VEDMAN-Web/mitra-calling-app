@@ -280,6 +280,8 @@ class _VideoCallViewState extends State<VideoCallScreen>
 
   bool _closed = false;
   bool _requestingPermissions = false;
+  Timer? _backgroundEndTimer;
+  DateTime? _lastPermissionEndedAt;
   bool _continueDialogOpen = false;
   ValueNotifier<bool>? _continueCancelSignal;
   final CallEmojiOverlayController _emojiController =
@@ -976,6 +978,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
       mic = await permissions.request(AppPermission.microphone);
     } finally {
       _requestingPermissions = false;
+      _lastPermissionEndedAt = DateTime.now();
     }
     if (!mounted || _closed) return;
     setState(() {
@@ -1044,9 +1047,17 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _switchingCamera = false;
   }
 
+  bool get _recentlyRequestedPermission {
+    final last = _lastPermissionEndedAt;
+    if (last == null) return false;
+    return DateTime.now().difference(last) < const Duration(seconds: 2);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.detached) {
+      _backgroundEndTimer?.cancel();
+      _backgroundEndTimer = null;
       if (!_ended && !_closed) {
         ChatLog.fakeCall(
           'app detached — auto-ending video call',
@@ -1057,19 +1068,35 @@ class _VideoCallViewState extends State<VideoCallScreen>
       }
       return;
     }
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.resumed) {
+      _backgroundEndTimer?.cancel();
+      _backgroundEndTimer = null;
+    } else if (state == AppLifecycleState.paused) {
       if (!_requestingPermissions &&
+          !_recentlyRequestedPermission &&
           !RazorpayPaymentCheckout.isCheckoutOpen &&
           !_ended &&
           !_closed) {
-        ChatLog.fakeCall(
-          'app backgrounded (${state.name}) — auto-ending video call',
-          partnerId: widget.profile.id,
-          channel: _callId,
-        );
-        _endCallOnce(sendCallEnd: true, leaveNow: true);
-        return;
+        _backgroundEndTimer?.cancel();
+        _backgroundEndTimer = Timer(const Duration(milliseconds: 600), () {
+          if (_closed ||
+              _ended ||
+              _requestingPermissions ||
+              _recentlyRequestedPermission ||
+              RazorpayPaymentCheckout.isCheckoutOpen) {
+            return;
+          }
+          if (WidgetsBinding.instance.lifecycleState !=
+              AppLifecycleState.paused) {
+            return;
+          }
+          ChatLog.fakeCall(
+            'app backgrounded (paused > 600ms) — auto-ending video call',
+            partnerId: widget.profile.id,
+            channel: _callId,
+          );
+          _endCallOnce(sendCallEnd: true, leaveNow: true);
+        });
       }
     }
     // The camera must be released while the app is temporarily paused
@@ -1124,10 +1151,16 @@ class _VideoCallViewState extends State<VideoCallScreen>
         return;
       }
       if (!_micAllowed) {
-        final result = await context.read<PermissionRepository>().request(
-          AppPermission.microphone,
-        );
-        _micAllowed = result == PermissionResult.granted;
+        _requestingPermissions = true;
+        try {
+          final result = await context.read<PermissionRepository>().request(
+            AppPermission.microphone,
+          );
+          _micAllowed = result == PermissionResult.granted;
+        } finally {
+          _requestingPermissions = false;
+          _lastPermissionEndedAt = DateTime.now();
+        }
       }
       final opened = _micAllowed && !_closed && await _mic.start();
       unawaited(_agoraEngine.setMuted(!opened));
@@ -1167,6 +1200,8 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _endGuardTimer?.cancel();
     _maxDurationTimer?.cancel();
     _maxDurationTimer = null;
+    _backgroundEndTimer?.cancel();
+    _backgroundEndTimer = null;
     _continueCancelSignal?.dispose();
     _continueCancelSignal = null;
     _publisherTimer?.cancel();

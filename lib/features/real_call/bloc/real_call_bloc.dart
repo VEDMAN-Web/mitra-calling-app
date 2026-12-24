@@ -383,9 +383,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     }
 
     // Wait for `call:accepted`, `call:declined`, or `call:missed` (at 10 s).
-    // A slightly longer safety timer recovers if `call:missed` is ever lost.
+    // For fake partners (`ack.isReal == false`), trigger fallback at 10 s
+    // directly; for real partners keep a slightly longer safety timer.
     emit(state.copyWith(status: RealCallStatus.ringing));
-    final safetyTimeout = noAnswerTimeout < const Duration(seconds: 2)
+    final safetyTimeout =
+        ack.isReal == false || noAnswerTimeout < const Duration(seconds: 2)
         ? noAnswerTimeout
         : noAnswerTimeout + const Duration(seconds: 5);
     _noAnswerTimer?.cancel();
@@ -1048,10 +1050,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       return;
     }
     // Closed first, so the video call that replaces this one (and the next
-    // tap) never waits for the `call:end` ack.
+    // tap) never waits for the `call:end` ack. When event.upgraded is true,
+    // the backend upgraded this same callId inside /agora-token, so sending
+    // call:end here would immediately kill the live Direct Video call.
     final partnerCut = _partnerCut;
     _finish(emit, '', silent: true);
-    if (!partnerCut) await _endOnServer(id);
+    if (!partnerCut && !event.upgraded) await _endOnServer(id);
   }
 
   /// `call:end` must be sent even when the channel is left locally: it

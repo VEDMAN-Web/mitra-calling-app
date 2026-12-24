@@ -364,7 +364,12 @@ class DiscoverVideoCallBloc
           isFreeCall: state.isFreeCall || token.isFreeTrial,
         ),
       );
-      emit(state._copy(cancelRealCallNotice: ++_cancelRealCallNoticeId));
+      emit(
+        state._copy(
+          cancelRealCallNotice: ++_cancelRealCallNoticeId,
+          cancelRealCallUpgraded: true,
+        ),
+      );
     } catch (e, stack) {
       ChatLog.failure('agora-token fallback failed', e, stack);
       if (emit.isDone) return;
@@ -446,7 +451,12 @@ class DiscoverVideoCallBloc
           );
         }
       }
-      emit(state._copy(cancelRealCallNotice: ++_cancelRealCallNoticeId));
+      emit(
+        state._copy(
+          cancelRealCallNotice: ++_cancelRealCallNoticeId,
+          cancelRealCallUpgraded: false,
+        ),
+      );
     }
   }
 

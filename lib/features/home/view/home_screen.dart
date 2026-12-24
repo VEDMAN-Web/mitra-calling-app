@@ -217,6 +217,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   bool _appActive = true;
   bool _schedulerInitialized = false;
   bool _checkingIncomingRecordedCall = false;
+  Timer? _backgroundCallEndTimer;
 
   bool get _onDiscoverScreen =>
       context.read<HomeBloc>().state.tabIndex == 0 &&
@@ -638,8 +639,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       if (old != null) {
         if (old.isActive) {
           // Dismiss any stacked in-call dialogs (Low-Diamond / Continue /
-          // Purchase) before removing the call screen route itself.
-          navigator.popUntil((r) => r == old || r.isFirst);
+          // Purchase) before removing the call screen route itself, unless a
+          // fallback VideoCallScreen is already pushed on top.
+          if (_videoCallRoute == null) {
+            navigator.popUntil((r) => r == old || r.isFirst);
+          }
           if (old.isActive) navigator.removeRoute(old);
         }
         _realCallRoute = null;
@@ -909,22 +913,40 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
   }
 
-  /// Background: end active calls (so no extra diamonds are billed), drop
-  /// ringing calls, and move message notifications to the device's scheduler;
-  /// foreground: resume in-app banner & sync balance.
+  /// Background: end active calls only on real `paused` (> 600 ms debounce)
+  /// or `detached` (so no extra diamonds are billed and brief transitions
+  /// never cut a live call), drop ringing calls, and move message
+  /// notifications to the device's scheduler; foreground: resume in-app
+  /// banner & sync balance.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final bloc = context.read<MessageNotificationBloc>();
     switch (state) {
       case AppLifecycleState.hidden:
+        _appActive = false;
+        _dismissRecordedCall();
+        _syncRecordedCalls();
+        MessageNotificationBanner.hide();
+        bloc.add(const MessageNotificationsAppBackgrounded());
       case AppLifecycleState.paused:
         _appActive = false;
-        _endActiveCallsForBackground(isDetached: false);
+        _dismissRecordedCall();
+        _backgroundCallEndTimer?.cancel();
+        _backgroundCallEndTimer = Timer(const Duration(milliseconds: 600), () {
+          if (!mounted || _appActive) return;
+          if (WidgetsBinding.instance.lifecycleState !=
+              AppLifecycleState.paused) {
+            return;
+          }
+          _endActiveCallsForBackground(isDetached: false);
+        });
         _syncRecordedCalls();
         MessageNotificationBanner.hide();
         bloc.add(const MessageNotificationsAppBackgrounded());
       case AppLifecycleState.resumed:
         _appActive = true;
+        _backgroundCallEndTimer?.cancel();
+        _backgroundCallEndTimer = null;
         _syncRecordedCalls();
         bloc.add(const MessageNotificationsAppResumed());
         // The OS may have dropped the socket in the background.
@@ -934,6 +956,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           diamonds.add(const DiamondBalanceRequested(silent: true));
         }
       case AppLifecycleState.detached:
+        _backgroundCallEndTimer?.cancel();
+        _backgroundCallEndTimer = null;
         _endActiveCallsForBackground(isDetached: true);
         // The app is being destroyed, not just backgrounded: drop every
         // notification already handed to the device for later.
@@ -1047,6 +1071,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _backgroundCallEndTimer?.cancel();
+    _backgroundCallEndTimer = null;
     _homeActions.detach(this);
     _recordedCalls.dispose();
     _dismissRecordedCall(null, false);
@@ -1180,13 +1206,16 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         ),
         // The fallback above decided (a video, or "The Host is Busy"): the
         // still-ringing real call is ended quietly, with none of the usual
-        // "call ended" message or Continue Call dialog.
+        // "call ended" message or Continue Call dialog. When /agora-token
+        // succeeded, the backend upgraded the same callId — pass `upgraded`
+        // so RealCallBloc does NOT emit `call:end` for it.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) =>
               b.cancelRealCallNotice != 0 &&
               b.cancelRealCallNotice != a.cancelRealCallNotice,
-          listener: (context, _) =>
-              context.read<RealCallBloc>().add(const RealCallCancelSilently()),
+          listener: (context, state) => context.read<RealCallBloc>().add(
+            RealCallCancelSilently(upgraded: state.cancelRealCallUpgraded),
+          ),
         ),
         // Real call, billed minute by minute: push the new balance from
         // `call:diamonds_deducted` straight into the shared DiamondBloc, so

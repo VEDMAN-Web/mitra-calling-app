@@ -27,8 +27,17 @@ class RealCallEndPressed extends RealCallEvent {
 /// Busy") is being shown instead: ends the call quietly, with no "call
 /// ended" message and no Continue Call dialog (the fallback flow handles
 /// both on its own).
+///
+/// When [upgraded] is true, the backend upgraded this same `callId` into a
+/// live Direct Video call inside `POST /api/calls/agora-token`, so the client
+/// must NOT emit `call:end` for it.
 class RealCallCancelSilently extends RealCallEvent {
-  const RealCallCancelSilently();
+  const RealCallCancelSilently({this.upgraded = false});
+
+  final bool upgraded;
+
+  @override
+  List<Object?> get props => [upgraded];
 }
 
 /// Accept was pressed on an incoming call.

@@ -17,6 +17,7 @@ class DiscoverVideoCallState extends Equatable {
     this.continuePrompt,
     this.continueNotice = 0,
     this.cancelRealCallNotice = 0,
+    this.cancelRealCallUpgraded = false,
     this.hasEnoughDiamonds = false,
     this.busyPrompt,
     this.busyNotice = 0,
@@ -84,6 +85,10 @@ class DiscoverVideoCallState extends Equatable {
   /// quietly (the fallback video call or Busy dialog takes its place).
   final int cancelRealCallNotice;
 
+  /// True when `POST /api/calls/agora-token` succeeded and upgraded the same
+  /// `callId` into a live Direct Video call (skip emitting `call:end`).
+  final bool cancelRealCallUpgraded;
+
   /// No longer incremented (there is no more Discover video call to log);
   /// kept only so callers that still read it compile.
   final int callLogNotice;
@@ -134,6 +139,7 @@ class DiscoverVideoCallState extends Equatable {
     bool clearContinuePrompt = false,
     int? continueNotice,
     int? cancelRealCallNotice,
+    bool? cancelRealCallUpgraded,
     bool? hasEnoughDiamonds,
     ProfileModel? busyPrompt,
     int? busyNotice,
@@ -165,6 +171,8 @@ class DiscoverVideoCallState extends Equatable {
         : continuePrompt ?? this.continuePrompt,
     continueNotice: continueNotice ?? this.continueNotice,
     cancelRealCallNotice: cancelRealCallNotice ?? this.cancelRealCallNotice,
+    cancelRealCallUpgraded:
+        cancelRealCallUpgraded ?? this.cancelRealCallUpgraded,
     hasEnoughDiamonds: hasEnoughDiamonds ?? this.hasEnoughDiamonds,
     busyPrompt: busyPrompt ?? this.busyPrompt,
     busyNotice: busyNotice ?? this.busyNotice,
@@ -189,6 +197,7 @@ class DiscoverVideoCallState extends Equatable {
     continuePrompt,
     continueNotice,
     cancelRealCallNotice,
+    cancelRealCallUpgraded,
     hasEnoughDiamonds,
     busyPrompt,
     busyNotice,
