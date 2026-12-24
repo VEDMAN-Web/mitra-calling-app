@@ -10,7 +10,7 @@
     "start": "node dist/server.js",
     "test:e2e": "tsx tests/e2e-partner.ts",
     "moderation:score": "tsx tests/moderation-score.ts",
-    "test:unit": "tsx tests/push.unit.ts && tsx tests/google.unit.ts && tsx tests/razorpay.unit.ts && tsx tests/appLinks.unit.ts && tsx tests/moderation.unit.ts && tsx tests/moderationSettings.unit.ts && tsx tests/storage.unit.ts"
+    "test:unit": "tsx tests/push.unit.ts && tsx tests/google.unit.ts && tsx tests/razorpay.unit.ts && tsx tests/appLinks.unit.ts && tsx tests/moderation.unit.ts && tsx tests/moderationSettings.unit.ts && tsx tests/storage.unit.ts && tsx tests/freeCalls.unit.ts"
   },
   "keywords": [],
   "author": "",

@@ -9,6 +9,7 @@ import { broadcastNewMessage } from "../../sockets/chat.socket";
 import { HttpError } from "../../common/utils/HttpError";
 import { isBlocked, isBlockedByUser, blockedPartnerIdsOf } from "../../shared/services/block.service";
 import { toAbsoluteMediaUrl } from "../../config/upload";
+import { isPlaceholderReel, realPreviewUrl } from "../../common/utils/placeholderMedia";
 import {
   getExhaustedPartnerIds,
   recordPartnerVideoView,
@@ -92,7 +93,7 @@ export async function listDiscoverFeed(req: Request, res: Response) {
       avatarUrl: toAbsoluteMediaUrl(p.avatarUrl),
       assets: toAbsoluteUrls(p.assets),
       selfieImageUrl: toAbsoluteMediaUrl(p.selfieImageUrl),
-      previewUrl: p.previewUrl,
+      previewUrl: realPreviewUrl(p.previewUrl),
       languages: p.languages,
       isOnline: p.isOnline,
       isReal: p.isReal,
@@ -136,7 +137,7 @@ export async function getDiscoverProfile(req: Request, res: Response) {
       avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl),
       assets: toAbsoluteUrls(partner.assets),
       selfieImageUrl: toAbsoluteMediaUrl(partner.selfieImageUrl),
-      previewUrl: partner.previewUrl,
+      previewUrl: realPreviewUrl(partner.previewUrl),
       languages: partner.languages,
       isOnline: partner.isOnline,
       isReal: partner.isReal,
@@ -189,7 +190,7 @@ export async function listReelsFeed(req: Request, res: Response) {
     if (reels.length >= limit) break;
     const watched = watchedByPartner.get(String(partner._id));
     const partnerReels = partner.reels as string[];
-    const reelIndex = partnerReels.findIndex((url) => !watched?.has(url));
+    const reelIndex = partnerReels.findIndex((url) => !watched?.has(url) && !isPlaceholderReel(url));
     if (reelIndex === -1) continue;
 
     reels.push({
