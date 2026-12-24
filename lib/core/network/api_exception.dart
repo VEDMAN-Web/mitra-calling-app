@@ -9,6 +9,7 @@ enum ApiErrorType {
   forbidden,
   notFound,
   conflict,
+  rateLimited,
   server,
   unknown,
 }
@@ -20,17 +21,27 @@ class ApiException implements Exception {
     this.message, {
     this.type = ApiErrorType.unknown,
     this.statusCode,
+    this.retryAfterSeconds,
   });
 
   final String message;
   final ApiErrorType type;
   final int? statusCode;
 
+  /// Parsed `Retry-After` delay (seconds) when the server answers HTTP 429.
+  final int? retryAfterSeconds;
+
   /// True when the server rejected an uploaded photo or video (HTTP 422).
   bool get isContentRejected => statusCode == 422;
 
+  /// True when the server is temporarily busy checking uploads (HTTP 429).
+  bool get isRateLimited =>
+      statusCode == 429 || type == ApiErrorType.rateLimited;
+
   static const String contentRejectedFallbackMessage =
       'This photo/video is not allowed. Please choose another one.';
+  static const String serverBusyMessage =
+      'Server is busy, please try again in a minute.';
 
   static const String _networkMessage =
       'No internet connection. Check your network and try again.';
@@ -70,17 +81,27 @@ class ApiException implements Exception {
   factory ApiException.fromResponse(Response<dynamic>? response) {
     final code = response?.statusCode;
     final message = _messageFrom(response?.data);
+    final retryAfterRaw = response?.headers.value('retry-after')?.trim();
+    final retryAfterParsed = retryAfterRaw == null
+        ? null
+        : int.tryParse(retryAfterRaw);
+    final retryAfterSeconds =
+        (retryAfterParsed != null && retryAfterParsed >= 0)
+        ? retryAfterParsed
+        : null;
     final type = switch (code) {
       400 || 422 => ApiErrorType.badRequest,
       401 => ApiErrorType.unauthorized,
       403 => ApiErrorType.forbidden,
       404 => ApiErrorType.notFound,
       409 => ApiErrorType.conflict,
+      429 => ApiErrorType.rateLimited,
       final int c when c >= 500 => ApiErrorType.server,
       _ => ApiErrorType.unknown,
     };
     final fallback = switch (code) {
       422 => contentRejectedFallbackMessage,
+      429 => serverBusyMessage,
       _ => switch (type) {
         ApiErrorType.server => _serverMessage,
         ApiErrorType.unauthorized => sessionExpiredMessage,
@@ -88,9 +109,12 @@ class ApiException implements Exception {
       },
     };
     return ApiException(
-      type == ApiErrorType.server ? fallback : (message ?? fallback),
+      (type == ApiErrorType.server || code == 429)
+          ? fallback
+          : (message ?? fallback),
       type: type,
       statusCode: code,
+      retryAfterSeconds: retryAfterSeconds,
     );
   }
 

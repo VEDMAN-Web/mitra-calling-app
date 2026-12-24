@@ -277,6 +277,57 @@ void main() {
         hasLength(1),
       );
     });
+
+    test('HTTP 429 is mapped to rateLimited with Retry-After and not 422', () {
+      final ex = ApiException.fromResponse(
+        Response<dynamic>(
+          requestOptions: RequestOptions(path: '/partners/me/videos'),
+          statusCode: 429,
+          headers: Headers.fromMap({
+            'retry-after': ['45'],
+          }),
+          data: {
+            'message':
+                'The server is busy checking other uploads. Please try again in a minute.',
+          },
+        ),
+      );
+      expect(ex.isRateLimited, isTrue);
+      expect(ex.isContentRejected, isFalse);
+      expect(ex.type, ApiErrorType.rateLimited);
+      expect(ex.statusCode, 429);
+      expect(ex.retryAfterSeconds, 45);
+      expect(ex.message, ApiException.serverBusyMessage);
+    });
+
+    test('uploadProfileVideo surfaces 429 busy error without retry', () async {
+      final api = FakeApi();
+      api.routes['POST /partners/me/videos'] = (_) => const FakeReply(
+        {
+          'message':
+              'The server is busy checking other uploads. Please try again in a minute.',
+        },
+        status: 429,
+      );
+      final deps = await fakeDependencies(api);
+      final video = _tempMediaFile('busy.mp4');
+
+      await expectLater(
+        deps.partners.uploadProfileVideo(video.path),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.isRateLimited, 'isRateLimited', isTrue)
+              .having((e) => e.isContentRejected, 'isContentRejected', isFalse)
+              .having((e) => e.message, 'message', ApiException.serverBusyMessage),
+        ),
+      );
+      expect(
+        api.requests.where(
+          (r) => r.method == 'POST' && r.path == '/partners/me/videos',
+        ),
+        hasLength(1),
+      );
+    });
   });
 
   group('Edit profile avatar rejection keeps old avatar on screen', () {
