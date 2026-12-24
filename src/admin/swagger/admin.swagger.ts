@@ -48,4 +48,5 @@ export default keepTag(spec, [
   "Admin App Links",
   "Admin Moderation",
   "Admin Quick Messages",
+  "Admin Dashboard",
 ]);

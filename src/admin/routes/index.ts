@@ -13,6 +13,7 @@ import moderationSettingsRoutes from "./moderationSettings.routes";
 import callEmojisRoutes from "./callEmojis.routes";
 import quickMessagesRoutes from "./quickMessages.routes";
 import storageRoutes from "./storage.routes";
+import dashboardRoutes from "./dashboard.routes";
 
 const router = Router();
 
@@ -30,5 +31,6 @@ router.use("/", moderationSettingsRoutes);
 router.use("/", callEmojisRoutes);
 router.use("/", quickMessagesRoutes);
 router.use("/", storageRoutes);
+router.use("/", dashboardRoutes);
 
 export default router;

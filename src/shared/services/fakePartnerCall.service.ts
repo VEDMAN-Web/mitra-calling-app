@@ -22,7 +22,9 @@ import { room } from "../../sockets/rooms";
 import { recordPartnerVideoView, resolvePartnerArchiveState } from "./partnerArchive.service";
 
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
-// Tracks active 10s ring timeouts for non-real partner calls so connect/cancel can stop them cleanly.
+// Buffer above client ring duration (~10s) so backend does not emit call:missed right as Flutter upgrades via /agora-token.
+const FAKE_RING_TIMEOUT_MS = RING_TIMEOUT_MS + 15_000;
+// Tracks active ring safety timeouts for non-real partner calls so connect/cancel can stop them cleanly.
 const fakeRingTimers = new Map<string, NodeJS.Timeout>();
 
 export function clearFakeRingTimer(callId: string): void {
@@ -134,15 +136,16 @@ export async function startFakeRingCall(io: Server, callerId: string, partnerId:
         { new: true }
       );
       if (!missed) return;
+      console.log(`Calls: fake partner ring ${callId} missed (timeout ${FAKE_RING_TIMEOUT_MS}ms)`);
       io.to(room("user", callerId)).emit("call:missed", { callId });
       await postCallOutcomeMessage(io, callerId, String(prep.partner._id), "missed", "user");
     } catch (err) {
       console.error(`FakePartnerCall: failed to mark ring ${callId} as missed`, err);
     }
-  }, RING_TIMEOUT_MS);
+  }, FAKE_RING_TIMEOUT_MS);
   fakeRingTimers.set(callId, timer);
 
-  console.log(`Calls: fake partner ring ${callId} started (${RING_TIMEOUT_MS}ms) for user ${callerId} → partner ${prep.partner._id}`);
+  console.log(`Calls: fake partner ring ${callId} started (${FAKE_RING_TIMEOUT_MS}ms) for user ${callerId} → partner ${prep.partner._id}`);
 
   return {
     call,
@@ -240,7 +243,7 @@ export async function startCloudVideoCall(
   const freeCallSeconds = isFreeTrial ? FREE_FIRST_CALL_SECONDS : 0;
 
   console.log(
-    `FakePartnerCall: started direct-video callId=${channel} user=${caller._id} partner=${partner._id} remaining=${remainingVideos} freeTrial=${isFreeTrial}`
+    `FakePartnerCall: started direct-video callId=${channel} upgradedPending=${Boolean(pendingRing)} user=${caller._id} partner=${partner._id} remaining=${remainingVideos} freeTrial=${isFreeTrial} videoUrl=${resolvedVideoUrl}`
   );
 
   return {
