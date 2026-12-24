@@ -48,7 +48,14 @@ class _HomeTabStackState extends State<HomeTabStack>
           begin: Offset(_from, 0),
           end: Offset.zero,
         ).animate(_curve),
-        child: IndexedStack(index: widget.index, children: widget.children),
+        child: IndexedStack(
+          index: widget.index,
+          children: [
+            // Nothing moves in a tab that is not showing.
+            for (final (i, tab) in widget.children.indexed)
+              TickerMode(enabled: i == widget.index, child: tab),
+          ],
+        ),
       ),
     );
   }
