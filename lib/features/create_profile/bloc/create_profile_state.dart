@@ -71,6 +71,13 @@ class CreateProfileState extends Equatable {
     return null;
   }
 
+  bool get isLanguagesValid =>
+      profile != null && profile!.languages.isNotEmpty;
+
+  /// What to show under the Languages section, or null if it's fine.
+  String? get languageError =>
+      (showValidation && !isLanguagesValid) ? AppStrings.languageRequired : null;
+
   bool get hasPreviewVideo => previewVideoPath != null;
   int get videosPicked => videoPaths.whereType<String>().length;
   bool get videosComplete => videosPicked == requiredVideos;

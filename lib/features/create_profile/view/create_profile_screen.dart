@@ -123,6 +123,7 @@ class _FormState extends State<_Form> {
   late final _name = TextEditingController(text: widget.initial.displayName);
   late final _age = TextEditingController(text: '${widget.initial.age ?? ''}');
   late final _about = TextEditingController(text: widget.initial.about);
+  final _languagesKey = GlobalKey();
 
   Future<void> _pickPhoto() async {
     final bloc = context.read<CreateProfileBloc>();
@@ -247,27 +248,49 @@ class _FormState extends State<_Form> {
                   : _FieldError(state.ageError!),
             ),
             const SizedBox(height: 22),
-            const Text(AppStrings.languages, style: AppTypography.fieldLabel),
-            const SizedBox(height: AppDimensions.sm),
             BlocBuilder<CreateProfileBloc, CreateProfileState>(
-              buildWhen: (p, c) => p.profile?.languages != c.profile?.languages,
-              builder: (context, state) => Wrap(
-                spacing: 7,
-                runSpacing: 7,
-                children: [
-                  for (final language in {
-                    ...PartnerRepository.availableLanguages,
-                    ...widget.initial.languages,
-                  })
-                    _LanguageChip(
-                      label: language,
-                      selected:
-                          state.profile?.languages.contains(language) ?? false,
-                      onTap: () =>
-                          bloc.add(CreateProfileLanguageToggled(language)),
+              buildWhen: (p, c) =>
+                  p.profile?.languages != c.profile?.languages ||
+                  p.languageError != c.languageError,
+              builder: (context, state) {
+                final hasError = state.languageError != null;
+                return Column(
+                  key: _languagesKey,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      AppStrings.languages,
+                      style: AppTypography.fieldLabel,
                     ),
-                ],
-              ),
+                    const SizedBox(height: AppDimensions.sm),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: [
+                        for (final language in {
+                          ...PartnerRepository.availableLanguages,
+                          ...widget.initial.languages,
+                        })
+                          _LanguageChip(
+                            label: language,
+                            selected:
+                                state.profile?.languages.contains(language) ??
+                                false,
+                            hasError: hasError,
+                            onTap: () => bloc.add(
+                              CreateProfileLanguageToggled(language),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (hasError)
+                      _FieldError(
+                        state.languageError!,
+                        color: AppColors.decline,
+                      ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 22),
             LabeledTextField(
@@ -305,6 +328,21 @@ class _FormState extends State<_Form> {
                     : () {
                         FocusScope.of(context).unfocus();
                         bloc.add(const CreateProfileSubmitted());
+                        final langMissing = !state.isLanguagesValid;
+                        final ageOk = state.isEditing
+                            ? (state.ageText.trim().isEmpty || state.isAgeValid)
+                            : state.isAgeValid;
+                        if (langMissing && ageOk) {
+                          final ctx = _languagesKey.currentContext;
+                          if (ctx != null && ctx.mounted) {
+                            Scrollable.ensureVisible(
+                              ctx,
+                              alignment: 0.25,
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOutCubic,
+                            );
+                          }
+                        }
                       },
               ),
             ),
@@ -357,9 +395,10 @@ class _FormSkeleton extends StatelessWidget {
 
 /// Small red error line under a field, matching the login screen's style.
 class _FieldError extends StatelessWidget {
-  const _FieldError(this.message);
+  const _FieldError(this.message, {this.color = AppColors.pinkLight});
 
   final String message;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -367,19 +406,15 @@ class _FieldError extends StatelessWidget {
       padding: const EdgeInsets.only(top: 7, left: 4),
       child: Row(
         children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            size: 14,
-            color: AppColors.pinkLight,
-          ),
+          Icon(Icons.error_outline_rounded, size: 14, color: color),
           const SizedBox(width: 5),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.pinkLight,
+                color: color,
               ),
             ),
           ),
@@ -633,11 +668,13 @@ class _LanguageChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.hasError = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool hasError;
 
   @override
   Widget build(BuildContext context) {
@@ -653,6 +690,8 @@ class _LanguageChip extends StatelessWidget {
           border: Border.all(
             color: selected
                 ? AppColors.purpleBright.withValues(alpha: 0.35)
+                : hasError
+                ? AppColors.decline.withValues(alpha: 0.7)
                 : Colors.transparent,
           ),
         ),

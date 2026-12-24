@@ -64,6 +64,7 @@ class AppStrings {
   static const String ageRequired = 'Please enter your age';
   static const String ageMinimum = 'You must be 18 or older';
   static const String languages = 'Languages';
+  static const String languageRequired = 'Please select at least one language';
   static const String aboutYou = 'About you';
   static const String profileNote =
       'Keep your profile genuine. Real photos and clear bios help improve '

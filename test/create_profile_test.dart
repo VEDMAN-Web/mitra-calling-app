@@ -301,6 +301,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(AppStrings.ageRequired), findsOneWidget);
       expect(find.text(AppStrings.galleryPhotosRequired), findsOneWidget);
+      expect(find.text(AppStrings.languageRequired), findsNothing);
+      await teardown(tester);
+    });
+
+    testWidgets('Continue requires at least one language and clears on pick', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = FakeApi()
+        ..partner = {
+          '_id': 'p10',
+          'name': 'Riya',
+          'age': 24,
+          'languages': <String>[],
+        };
+      final deps = await fakeDependencies(api);
+      await tester.pumpWidget(harness(deps));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text(AppStrings.continueLabel));
+      await tester.tap(find.text(AppStrings.continueLabel));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.languageRequired), findsOneWidget);
+      expect(
+        api.requests.where((r) => r.method == 'PATCH' && r.path == '/partners/me'),
+        isEmpty,
+      );
+
+      await tester.tap(find.text('Hindi'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.languageRequired), findsNothing);
       await teardown(tester);
     });
   });
