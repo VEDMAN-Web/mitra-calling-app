@@ -329,7 +329,7 @@ Each of `user/`, `partner/` and `admin/` is a self-contained slice: `routes/` (E
 Set these in `.env`. Only the first block is required; the rest are optional and turn their feature off quietly when missing.
 
 - Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Cloudflare R2 media storage variables (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`)
-- Optional push: `ONESIGNAL_APP_ID`, `ONESIGNAL_REST_API_KEY` (without them, push is disabled and the server logs this once at startup)
+- Optional push: `ONESIGNAL_PARTNER_APP_ID` + `ONESIGNAL_PARTNER_REST_API_KEY` (partner app's OneSignal app) and `ONESIGNAL_USER_APP_ID` + `ONESIGNAL_USER_REST_API_KEY` (user app's OneSignal app). Set both values of a pair or neither; a missing pair turns push off for that app and the server logs this once at startup. The old `ONESIGNAL_APP_ID` / `ONESIGNAL_REST_API_KEY` still work for the partner app.
 - Optional Google login: `GOOGLE_PARTNER_CLIENT_IDS` (comma-separated OAuth client IDs; without it, `POST /partners/auth/google` returns 503)
 
 ## Upload moderation (18+ images and videos)
@@ -360,9 +360,13 @@ The partner app connects to Socket.io with its JWT and must handle these events:
 - `notification:new` — a new item for the bell (verification result, missed call, gift)
 - `message:new` — new chat message or call summary in a conversation
 
-## Partner app: push notifications (OneSignal)
+## Push notifications (OneSignal)
 
 After the partner logs in, the Flutter app must call `OneSignal.login(<partner _id>)`. The backend targets the device by that external ID. Without this call, push notifications do not reach the partner.
+
+The user app must do the same after login: `OneSignal.login(<user _id>)`. Without it, push does not reach the user.
+
+**Chat messages:** every new chat message (text or image, sent over the socket or over REST) is also pushed to the other side of the conversation, whether that is the user or the partner. The push is sent whether or not that side is online (socket connected); the app hides it while that chat is on screen. Nothing is sent when the receiver has blocked the sender (or been blocked). Title is the sender's name, body is the first 80 characters of the text, or "📷 Photo" for an image. `data` is `{ "type": "message", "conversationId": "<id>", "messageId": "<id>", "avatarUrl": "<sender picture, absolute url, omitted if none>" }`: the app opens that conversation when the push is tapped. Priority is high (10). Pushes to the user app also carry `existing_android_channel_id` `partner_messages_v2`, `android_sound` `message_tone` and `ios_sound` `message_tone.wav` (these must exist inside the app).
 
 ## Tests
 

@@ -159,7 +159,7 @@ router.post("/withdrawals/:id/pay-razorpay", asyncHandler(payViaRazorpayX));
  *         description: Current payout settings
  *   put:
  *     summary: Toggle partner withdrawal payout mode (Manual vs RazorpayX Auto)
- *     description: Not used any more: every request waits for an admin, who pays by hand or with pay-razorpay. The setting is only stored. Enabling requires RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAYX_ACCOUNT_NUMBER to be set.
+ *     description: "Not used any more: every request waits for an admin, who pays by hand or with pay-razorpay. The setting is only stored. Enabling requires RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAYX_ACCOUNT_NUMBER to be set."
  *     tags: [Admin Withdrawals]
  *     requestBody:
  *       required: true

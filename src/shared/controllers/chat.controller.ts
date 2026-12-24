@@ -14,6 +14,7 @@ import {
 } from "../services/chat.service";
 import { blockedUserIdsOf } from "../services/block.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
+import { pushNewChatMessage } from "../services/notification.service";
 import { uploadedChatImageUrl, deleteChatImage, toAbsoluteMediaUrl } from "../../config/upload";
 import { getChatImageMaxMb } from "../services/callRate.service";
 
@@ -149,6 +150,14 @@ export async function sendChatMessage(req: Request, res: Response) {
   const { message: saved } = await postMessageAs(String(conversation._id), actor, chatRole, message);
 
   broadcastNewMessage(String(conversation.userId), String(conversation.partnerId), String(conversation._id), saved);
+  void pushNewChatMessage(
+    String(conversation.userId),
+    String(conversation.partnerId),
+    String(conversation._id),
+    chatRole,
+    saved.text ?? "",
+    String(saved._id)
+  );
 
   res.status(201).json({ conversationId: conversation._id, message: saved });
 }
@@ -171,6 +180,7 @@ export async function sendChatImage(req: Request, res: Response) {
   const clientMessage = toClientMessage(message);
 
   broadcastNewMessage(String(conversation.userId), String(conversation.partnerId), String(conversation._id), clientMessage);
+  void pushNewChatMessage(String(conversation.userId), String(conversation.partnerId), String(conversation._id), actor.role, "📷 Photo", String(message._id));
 
   res.status(201).json({ conversationId: conversation._id, message: clientMessage });
 }

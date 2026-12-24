@@ -9,7 +9,7 @@ import { addConnection, removeConnection } from "./connections";
 import { onActorConnected, onActorLostConnection } from "../shared/services/call.service";
 import { partnerConnected, partnerDisconnected } from "../shared/services/presence.service";
 import { isBlocked, isBlockedByUser } from "../shared/services/block.service";
-import { pushNewMessageIfPartnerOffline } from "../shared/services/notification.service";
+import { pushNewChatMessage } from "../shared/services/notification.service";
 import { Conversation } from "../models/Conversation";
 
 let io: Server | undefined;
@@ -83,14 +83,14 @@ export function initChatSocket(httpServer: HttpServer): Server {
             conversationId: String(conversation._id),
             message,
           });
-          if (actor.role === "user") {
-            void pushNewMessageIfPartnerOffline(
-              String(conversation.partnerId),
-              actor.id,
-              String(conversation._id),
-              message.text ?? ""
-            );
-          }
+          void pushNewChatMessage(
+            String(conversation.userId),
+            String(conversation.partnerId),
+            String(conversation._id),
+            actor.role as "user" | "partner",
+            message.text ?? "",
+            String(message._id)
+          );
 
           ack?.({ message });
         } catch (err) {

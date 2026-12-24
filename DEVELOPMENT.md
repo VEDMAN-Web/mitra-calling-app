@@ -31,7 +31,7 @@ Flat file in `src/models/<Name>.ts`: export an `I<Name>` interface extending `Do
 
 Handlers live in `src/sockets/` (`chat.socket.ts`, `calls.socket.ts`), registered via `registerCallHandlers(...)` etc. inside `initChatSocket`'s `connection` callback. The socket's `socket.data.actor` (`{ id, role }`) is set once in the `io.use` auth middleware at the top of `chat.socket.ts` — don't re-verify the JWT per event. Document new events in README's "Real-time events" table (client→server and server→client are separate tables) — that table is the only reference the mobile apps have.
 
-Fire-and-forget work off the socket's main path (pushing a notification, a presence write) must catch its own errors and log, never let a rejection escape — see `pushNewMessageIfPartnerOffline`, `sendPushToPartner`, `onActorLostConnection` for the pattern. An unhandled rejection in one of these must not take down the process or block the socket handler.
+Fire-and-forget work off the socket's main path (pushing a notification, a presence write) must catch its own errors and log, never let a rejection escape — see `pushNewChatMessage`, `sendPushToPartner`, `onActorLostConnection` for the pattern. An unhandled rejection in one of these must not take down the process or block the socket handler.
 
 ## Error handling
 
