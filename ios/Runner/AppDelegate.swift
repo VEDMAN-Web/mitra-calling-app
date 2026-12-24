@@ -6,6 +6,7 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var ringtoneTimer: Timer?
   private var soundChannelRegistered = false
+  private var appChannelRegistered = false
 
   override func application(
     _ application: UIApplication,
@@ -33,6 +34,39 @@ import UIKit
         case "playNotificationTone":
           AudioServicesPlaySystemSound(1007)
           result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
+    if !appChannelRegistered {
+      appChannelRegistered = true
+      let appChannel = FlutterMethodChannel(
+        name: "com.crushcall.partner/app",
+        binaryMessenger: engineBridge.applicationRegistrar.messenger()
+      )
+      appChannel.setMethodCallHandler { call, result in
+        switch call.method {
+        case "getAppVersion":
+          let info = Bundle.main.infoDictionary
+          let versionName = info?["CFBundleShortVersionString"] as? String ?? ""
+          let buildString = info?["CFBundleVersion"] as? String ?? "0"
+          result([
+            "versionName": versionName,
+            "buildNumber": Int(buildString) ?? 0,
+          ])
+        case "openUrl":
+          let rawUrl = (call.arguments as? [String: Any])?["url"] as? String ?? ""
+          let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !trimmed.isEmpty, let url = URL(string: trimmed) else {
+            result(false)
+            return
+          }
+          DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:]) { ok in
+              result(ok)
+            }
+          }
         default:
           result(FlutterMethodNotImplemented)
         }

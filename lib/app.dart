@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'core/analytics/analytics_route_observer.dart';
+import 'core/analytics/analytics_service.dart';
 import 'core/config/app_dependencies.dart';
+import 'core/config/force_update_service.dart';
+import 'core/facebook/facebook_events.dart';
 import 'core/config/splash_duration.dart';
 import 'core/constants/app_colors.dart';
 import 'core/constants/app_dimensions.dart';
@@ -13,6 +16,7 @@ import 'core/router/app_router.dart';
 import 'core/services/sound_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/formatters.dart';
+import 'core/widgets/force_update_dialog.dart';
 import 'core/widgets/state_views.dart';
 import 'data/models/wallet_models.dart';
 import 'features/call/bloc/call_bloc.dart';
@@ -22,12 +26,16 @@ class MitraPartnerApp extends StatefulWidget {
     super.key,
     required this.dependencies,
     this.splashDuration = const Duration(seconds: 2),
+    this.forceUpdateCheck,
   });
 
   final AppDependencies dependencies;
 
   /// Minimum time the splash shows.
   final Duration splashDuration;
+
+  /// Optional override (used by tests) for startup force-update checks.
+  final Future<ForceUpdateRequirement?> Function()? forceUpdateCheck;
 
   @override
   State<MitraPartnerApp> createState() => _MitraPartnerAppState();
@@ -42,11 +50,13 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
   late final StreamSubscription<PartnerNotificationEvent> _notifications;
   OverlayEntry? _giftPopup;
   Timer? _giftPopupTimer;
+  ForceUpdateRequirement? _forceUpdate;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_checkForceUpdateOnce());
     // A rejected token anywhere sends the partner back to login.
     _unauthorized = widget.dependencies.client.onUnauthorized.listen((_) {
       final navigator = _navigatorKey.currentState;
@@ -65,6 +75,21 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
     );
   }
 
+  Future<void> _checkForceUpdateOnce() async {
+    final req = await (widget.forceUpdateCheck?.call() ??
+        ForceUpdateService.checkOnce());
+    if (!mounted || req == null) return;
+    AnalyticsService.instance.logEvent('force_update_shown', {
+      'installed_version': req.installedVersion,
+      'min_version': req.minVersion,
+    });
+    FacebookEvents.instance.log('force_update_shown', {
+      'installed_version': req.installedVersion,
+      'min_version': req.minVersion,
+    });
+    setState(() => _forceUpdate = req);
+  }
+
   void _dismissGiftPopup() {
     _giftPopupTimer?.cancel();
     _giftPopupTimer = null;
@@ -73,6 +98,16 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
   }
 
   void _showGiftPopup(GiftReceivedEvent gift) {
+    AnalyticsService.instance.logGiftReceived(
+      giftId: gift.giftId,
+      diamonds: gift.valueDiamonds,
+      bonusInr: gift.bonusInr,
+    );
+    FacebookEvents.instance.giftReceived(
+      giftId: gift.giftId,
+      diamonds: gift.valueDiamonds,
+      bonusInr: gift.bonusInr,
+    );
     final overlay = _navigatorKey.currentState?.overlay;
     if (overlay == null) return;
     _dismissGiftPopup();
@@ -239,6 +274,19 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
             initialRoute: AppRoutes.splash,
             onGenerateRoute: AppRouter.onGenerateRoute,
             navigatorObservers: [AnalyticsRouteObserver(), _callRouteObserver],
+            builder: (context, child) => ForceUpdateBarrier(
+              requirement: _forceUpdate,
+              onUpdatePressed: (req) async {
+                AnalyticsService.instance.logEvent('force_update_clicked', {
+                  'min_version': req.minVersion,
+                });
+                FacebookEvents.instance.log('force_update_clicked', {
+                  'min_version': req.minVersion,
+                });
+                await ForceUpdateService.openStore(req.playStoreUrl);
+              },
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

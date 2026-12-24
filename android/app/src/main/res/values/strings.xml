@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Inert placeholders; actual credentials come from Partner App Firebase Remote Config. -->
+    <string name="app_id">placeholder</string>
+    <string name="token_id">placeholder</string>
 </resources>

@@ -4,6 +4,7 @@ import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../crash/crash_reporter.dart';
 import '../utils/agora_debug_log.dart';
 import 'video_call_engine.dart';
 
@@ -80,9 +81,14 @@ class AgoraVideoCallEngine implements VideoCallEngine {
         'joinChannel() request sent for channel="$channel" — waiting for '
         'onJoinChannelSuccess/onError',
       );
-    } catch (e) {
+    } catch (e, s) {
       logAgoraPartner('join() THREW for channel="$channel": $e');
       _log('join failed: $e');
+      CrashReporter.instance.recordNonFatal(
+        e,
+        s,
+        reason: 'agora_join_failed',
+      );
       await leave();
       rethrow;
     }
@@ -131,6 +137,11 @@ class AgoraVideoCallEngine implements VideoCallEngine {
           logAgoraPartner(
             'connection FAILED — reason=$reason '
             'tokenProblem=${_isTokenProblem(reason)}',
+          );
+          CrashReporter.instance.recordNonFatal(
+            StateError('Agora connection failed: $reason'),
+            StackTrace.current,
+            reason: 'agora_connection_failed',
           );
           _add(
             EngineFailed(

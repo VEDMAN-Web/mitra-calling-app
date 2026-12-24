@@ -1,3 +1,4 @@
+import '../../core/analytics/analytics_service.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/session_storage.dart';
 import '../../core/utils/json_parsing.dart';
@@ -36,6 +37,7 @@ class AuthRepository {
   Future<void> logout() async {
     await _api.logout();
     await _storage.clear();
+    AnalyticsService.instance.setUserId(null);
   }
 
   /// Deletes the account on the server, then clears the saved session.
@@ -44,12 +46,14 @@ class AuthRepository {
   Future<void> deleteAccount() async {
     await _api.deleteAccount();
     await _storage.clear();
+    AnalyticsService.instance.setUserId(null);
   }
 
   Future<AuthSession> _saveSession(Object? body) async {
     final session = AuthSession.fromJson(Json.map(body));
     await _storage.saveToken(session.token);
     await _storage.savePartnerJson(session.partner.toJson());
+    AnalyticsService.instance.setUserId(session.partner.id);
     return session;
   }
 }
