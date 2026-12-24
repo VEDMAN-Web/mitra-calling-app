@@ -14,6 +14,7 @@ import callEmojisRoutes from "./callEmojis.routes";
 import quickMessagesRoutes from "./quickMessages.routes";
 import storageRoutes from "./storage.routes";
 import dashboardRoutes from "./dashboard.routes";
+import razorpayRoutes from "./razorpay.routes";
 
 const router = Router();
 
@@ -32,5 +33,6 @@ router.use("/", callEmojisRoutes);
 router.use("/", quickMessagesRoutes);
 router.use("/", storageRoutes);
 router.use("/", dashboardRoutes);
+router.use("/", razorpayRoutes);
 
 export default router;

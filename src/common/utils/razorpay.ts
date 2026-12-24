@@ -26,6 +26,68 @@ export type RazorpayPayout = {
   failure_reason?: string | null;
 };
 
+// Read-only shapes used by the admin Razorpay screen. Only the fields we show are listed.
+export type RazorpayPaymentDetail = {
+  id: string;
+  order_id: string | null;
+  amount: number;
+  currency: string;
+  status: "created" | "authorized" | "captured" | "refunded" | "failed" | string;
+  method?: string;
+  amount_refunded?: number;
+  refund_status?: string | null;
+  fee?: number | null;
+  tax?: number | null;
+  email?: string;
+  contact?: string;
+  vpa?: string | null;
+  card?: { last4?: string; network?: string } | null;
+  bank?: string | null;
+  wallet?: string | null;
+  error_code?: string | null;
+  error_description?: string | null;
+  created_at: number;
+};
+export type RazorpaySettlement = {
+  id: string;
+  amount: number;
+  fees: number;
+  tax: number;
+  status: string;
+  utr?: string | null;
+  created_at: number;
+};
+type RazorpayList<T> = { entity: "collection"; count: number; items: T[] };
+
+// "test" or "live", read from the key prefix. null when no key is set.
+export function razorpayMode(): "test" | "live" | null {
+  const keyId = process.env.RAZORPAY_KEY_ID || "";
+  if (keyId.startsWith("rzp_test_")) return "test";
+  if (keyId.startsWith("rzp_live_")) return "live";
+  return null;
+}
+
+function qs(params: Record<string, string | number | undefined>): string {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== "")
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+// from/to are unix seconds. count max is 100.
+export function listPayments(params: { from?: number; to?: number; count?: number; skip?: number }) {
+  return request<RazorpayList<RazorpayPaymentDetail>>("GET", `/payments${qs(params)}`);
+}
+
+export function listSettlements(params: { from?: number; to?: number; count?: number; skip?: number }) {
+  return request<RazorpayList<RazorpaySettlement>>("GET", `/settlements${qs(params)}`);
+}
+
+// RazorpayX balance of the account named in RAZORPAYX_ACCOUNT_NUMBER, in paise.
+export function fetchRazorpayXBalance(accountNumber: string) {
+  return request<{ balance: number; currency?: string }>("GET", `/banking_balances/${encodeURIComponent(accountNumber)}`);
+}
+
 export function razorpayConfigured(): boolean {
   return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
 }

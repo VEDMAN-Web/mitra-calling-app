@@ -49,4 +49,5 @@ export default keepTag(spec, [
   "Admin Moderation",
   "Admin Quick Messages",
   "Admin Dashboard",
+  "Admin Razorpay",
 ]);
