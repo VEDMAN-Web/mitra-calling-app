@@ -329,7 +329,7 @@ Each of `user/`, `partner/` and `admin/` is a self-contained slice: `routes/` (E
 Set these in `.env`. Only the first block is required; the rest are optional and turn their feature off quietly when missing.
 
 - Required: `PORT`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FILE_BASE_URL`, `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, Cloudflare R2 media storage variables (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`)
-- Optional push: `ONESIGNAL_APP_ID`, `ONESIGNAL_REST_API_KEY` (without them, push is disabled and the server logs this once at startup)
+- Optional push: `ONESIGNAL_PARTNER_APP_ID` + `ONESIGNAL_PARTNER_REST_API_KEY` (partner app's OneSignal app) and `ONESIGNAL_USER_APP_ID` + `ONESIGNAL_USER_REST_API_KEY` (user app's OneSignal app). Set both values of a pair or neither; a missing pair turns push off for that app and the server logs this once at startup. The old `ONESIGNAL_APP_ID` / `ONESIGNAL_REST_API_KEY` still work for the partner app.
 - Optional Google login: `GOOGLE_PARTNER_CLIENT_IDS` (comma-separated OAuth client IDs; without it, `POST /partners/auth/google` returns 503)
 
 ## Upload moderation (18+ images and videos)
@@ -339,11 +339,11 @@ Every image/video upload from the user app, the partner app (chat image, profile
 - How: the open-source model `Freepik/nsfw_image_detector` (MIT, EVA-02, int8 ONNX in `assets/nsfw/`, see `assets/nsfw/NOTICE.md`) runs through `onnxruntime-node`; `sharp` prepares images; for videos `ffmpeg-static` pulls up to 8 frames (each one fast-seeked) and every frame is checked. Code: `src/common/moderation/`, middleware `src/common/middleware/moderateUploads.ts`.
 - The model rates an image as `neutral < low < medium < high` (low = swimwear-type, medium = very revealing, high = explicit). **Risk = chance of medium + high.** An upload is rejected when risk >= `MODERATION_THRESHOLD` (default `0.8`); a video is rejected when at least `MODERATION_VIDEO_MIN_FRAMES` (default 2) checked frames reach it, or one frame is 97%+ sure (so a single odd frame cannot reject a normal video).
 - Not scanned: partner verification documents (`idImage`, `selfieImage`) and CSV imports. Admin-panel uploads are scanned only when `MODERATION_SCAN_ADMIN=true`.
-- Safe by default: if the model or ffmpeg breaks, uploads are allowed and the error is logged (`MODERATION_FAIL_OPEN=false` rejects with 503 instead). The startup log prints `Upload moderation ready ...` or the load error. One check runs at a time (`MODERATION_CONCURRENCY`), others wait.
+- Safe by default: if the model or ffmpeg breaks, uploads are allowed and the error is logged (`MODERATION_FAIL_OPEN=false` rejects with 503 instead). The startup log prints `Upload moderation ready ...` or the load error. Checks run `MODERATION_CONCURRENCY` at a time (default: 2 on a server with 4 or more cores, otherwise 1), others wait. The same file sent again is answered from a small in-memory cache.
 - **Admin panel control:** `GET` / `PUT /admin/moderation-settings` lets an admin switch the check on/off and set the image limit (`threshold`), the video limit (`videoThreshold`, follows the image limit if not set) and `scanAdmin`, as numbers like `0.8`. Values saved there beat `.env`; `null` clears one back to the `.env`/default value. They apply immediately on the server that saved them and within 30 s on other instances, no restart. Every change is written to the admin activity log (`moderation_settings_update`).
 - Tuning from `.env` (all optional, see `.env.example`): `MODERATION_ENABLED`, `MODERATION_THRESHOLD`, `MODERATION_VIDEO_THRESHOLD`, `MODERATION_CONCURRENCY`, `MODERATION_THREADS`, `MODERATION_MAX_FRAMES`.
 - Try a threshold on real files: `npm run moderation:score -- <image-video-or-folder>` (prints the four level percentages, the risk and allow/REJECT).
-- Cost: roughly 2-3 s per image/frame on one CPU thread, so a video upload adds ~15-20 s of checking. Needs about 1 GB of free RAM. Raise `MODERATION_THREADS` on a bigger server.
+- Cost: roughly 2-3 s per image/frame on one CPU thread, so a video upload adds ~15-20 s of checking. Needs about 1 GB of free RAM. Defaults follow the CPU: the model gets half of the cores (`MODERATION_THREADS`). Measured on 4 cores: 1 thread 2.8 s/image, 2 threads 1.4 s, 4 threads with 2 checks at once 1.2 s. Raising `MODERATION_CONCURRENCY` alone does not speed things up, raise both together.
 - Limits: AI is not perfect (a tight-t-shirt selfie can be rated medium); animated GIF/WebP only has its first frame checked; the int8 model file is ~99 MB in git. Keep a Report button for what slips through.
 
 ## Partner app: Socket.io events to handle
@@ -360,9 +360,13 @@ The partner app connects to Socket.io with its JWT and must handle these events:
 - `notification:new` — a new item for the bell (verification result, missed call, gift)
 - `message:new` — new chat message or call summary in a conversation
 
-## Partner app: push notifications (OneSignal)
+## Push notifications (OneSignal)
 
 After the partner logs in, the Flutter app must call `OneSignal.login(<partner _id>)`. The backend targets the device by that external ID. Without this call, push notifications do not reach the partner.
+
+The user app must do the same after login: `OneSignal.login(<user _id>)`. Without it, push does not reach the user.
+
+**Chat messages:** every new chat message (text or image, sent over the socket or over REST) is also pushed to the other side of the conversation, whether that is the user or the partner. The push is sent whether or not that side is online (socket connected); the app hides it while that chat is on screen. Nothing is sent when the receiver has blocked the sender (or been blocked). Title is the sender's name, body is the first 80 characters of the text, or "📷 Photo" for an image. `data` is `{ "type": "message", "conversationId": "<id>", "messageId": "<id>", "avatarUrl": "<sender picture, absolute url, omitted if none>" }`: the app opens that conversation when the push is tapped. Priority is high (10). Pushes to the user app also carry `existing_android_channel_id` `partner_messages_v2`, `android_sound` `message_tone` and `ios_sound` `message_tone.wav` (these must exist inside the app).
 
 ## Tests
 

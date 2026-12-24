@@ -77,6 +77,16 @@ export async function getPartner(req: Request, res: Response) {
   res.json({ partner });
 }
 
+export async function getPartnerVideos(req: Request, res: Response) {
+  const id = String(req.params.id);
+  requireValidPartnerId(id);
+
+  const partner = await Partner.findById(id).select("previewUrl videos reels");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  res.json({ previewUrl: partner.previewUrl ?? null, videos: partner.videos ?? [], reels: partner.reels ?? [] });
+}
+
 export async function createPartner(req: Request, res: Response) {
   const { name, phone, email, age, languages, bio } = req.body as {
     name?: string;
@@ -313,6 +323,46 @@ export async function deletePartnerAsset(req: Request, res: Response) {
   await partner.save();
 
   await deletePartnerFile(removedUrl);
+
+  res.json({ partner });
+}
+
+export async function deletePartnerPreviewVideo(req: Request, res: Response) {
+  const id = String(req.params.id);
+  requireValidPartnerId(id);
+
+  const partner = await Partner.findById(id).select("previewUrl");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  const removedUrl = partner.previewUrl;
+  if (!removedUrl) throw new HttpError(404, "Partner has no preview video");
+
+  partner.previewUrl = undefined;
+  await partner.save();
+
+  await deleteStreamUrl(removedUrl);
+
+  res.json({ partner });
+}
+
+export async function deletePartnerVideo(req: Request, res: Response) {
+  const id = String(req.params.id);
+  requireValidPartnerId(id);
+  const index = Number(req.params.index);
+
+  const partner = await Partner.findById(id).select("videos");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  const videos = partner.videos ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= videos.length) {
+    throw new HttpError(400, "Invalid video index");
+  }
+
+  const [removedUrl] = videos.splice(index, 1);
+  partner.videos = videos;
+  await partner.save();
+
+  await deleteStreamUrl(removedUrl);
 
   res.json({ partner });
 }

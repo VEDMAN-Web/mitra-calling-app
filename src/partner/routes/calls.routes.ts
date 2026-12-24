@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { listCallHistory } from "../../shared/controllers/calls.controller";
+import { listCallEmojis } from "../../shared/controllers/callEmoji.controller";
 
 const router = Router();
 router.use(requirePartnerAuth);
@@ -33,5 +34,18 @@ router.use(requirePartnerAuth);
  *         description: status is not one of the allowed values
  */
 router.get("/calls/history", asyncHandler(listCallHistory));
+
+/**
+ * @openapi
+ * /partners/calls/emojis:
+ *   get:
+ *     summary: List active free emojis for live video calls
+ *     description: Returns admin-configured free emojis available for partners to send during a real 2-way video call (0 diamonds).
+ *     tags: [Partner Calls]
+ *     responses:
+ *       200:
+ *         description: Active call emojis
+ */
+router.get("/calls/emojis", asyncHandler(listCallEmojis));
 
 export default router;

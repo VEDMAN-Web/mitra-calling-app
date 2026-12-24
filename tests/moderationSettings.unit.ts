@@ -6,6 +6,10 @@ import { moderationConfig, moderationEnvDefaults } from "../src/common/moderatio
 import { setModerationOverrides } from "../src/common/moderation/overrides";
 import { HttpError } from "../src/common/utils/HttpError";
 import { videoDecidedAlready, videoRisk } from "../src/common/moderation/videoRisk";
+import { cachedScore, clearScoreCache, hashFile, rememberScore } from "../src/common/moderation/scoreCache";
+import fs from "fs";
+import os from "os";
+import path from "path";
 
 function rejects(body: unknown, message: string, label: string) {
   assert.throws(
@@ -91,4 +95,34 @@ assert.strictEqual(videoDecidedAlready([0.9, 0.85], 2, T), true);
 assert.strictEqual(videoDecidedAlready([0.975], 2, T), true);
 assert.strictEqual(videoDecidedAlready([0.975], 2, 0.99), false, "the sure-frame line is never below the limit");
 console.log("PASS video rule: 2 frames over the limit, or one 97%+ frame, rejects; one odd frame does not");
-console.log("ALL MODERATION SETTINGS CHECKS PASSED");
+
+// --- score cache and machine-based defaults
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mod-cache-"));
+  const a = path.join(dir, "a.bin"), b = path.join(dir, "b.bin"), c = path.join(dir, "c.bin");
+  fs.writeFileSync(a, "same content"); fs.writeFileSync(b, "same content"); fs.writeFileSync(c, "other content");
+  assert.strictEqual(await hashFile(a), await hashFile(b), "same content, same hash (file name does not matter)");
+  assert.notStrictEqual(await hashFile(a), await hashFile(c));
+  clearScoreCache();
+  assert.strictEqual(cachedScore("k"), undefined);
+  rememberScore("k", 0.42);
+  assert.strictEqual(cachedScore("k"), 0.42);
+  for (let i = 0; i < 400; i++) rememberScore(`x${i}`, i / 1000);
+  assert.strictEqual(cachedScore("k"), undefined, "oldest entries are dropped past the size limit");
+  assert.strictEqual(cachedScore("x399"), 0.399);
+  clearScoreCache();
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Windows may keep the folder briefly */ }
+  console.log("PASS score cache: same content is remembered, old entries are dropped");
+
+  const savedEnv = { ...process.env };
+  delete process.env.MODERATION_THREADS; delete process.env.MODERATION_CONCURRENCY;
+  const auto = moderationConfig();
+  assert.ok(auto.threads >= 1 && auto.concurrency >= 1 && auto.concurrency <= 2, "automatic defaults are sane");
+  assert.ok(auto.threads <= Math.max(1, os.cpus().length), "never more threads than cores");
+  process.env.MODERATION_THREADS = "3"; process.env.MODERATION_CONCURRENCY = "5";
+  assert.strictEqual(moderationConfig().threads, 3, ".env overrides the automatic threads");
+  assert.strictEqual(moderationConfig().concurrency, 5, ".env overrides the automatic concurrency");
+  process.env = savedEnv;
+  console.log("PASS threads / concurrency: automatic from CPU cores, .env wins");
+  console.log("ALL MODERATION SETTINGS CHECKS PASSED");
+})().catch((e) => { console.error(e); process.exit(1); });

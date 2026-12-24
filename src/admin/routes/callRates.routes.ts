@@ -27,6 +27,8 @@ router.use(requireAdmin);
  *                     ratePerMinute: { type: number, description: "Diamonds charged per minute of a call." }
  *                     partnerInrPerCallDiamond: { type: number, description: "INR paid to partner per call diamond deducted." }
  *                     partnerInrPerGiftDiamond: { type: number, description: "INR paid to partner per gift diamond spent." }
+ *                     realPartnerUnarchiveHours: { type: number, description: "Hours after which an archived real partner (isReal: true) unarchives for a user." }
+ *                     chatImageMaxMb: { type: number, description: "Maximum chat image upload size in MB for both user and partner apps (default 3)." }
  */
 router.get("/call-rates", asyncHandler(getRates));
 
@@ -46,6 +48,8 @@ router.get("/call-rates", asyncHandler(getRates));
  *               ratePerMinute: { type: number, description: "New diamonds-per-minute rate for calls." }
  *               partnerInrPerCallDiamond: { type: number, description: "New INR paid to partner per call diamond." }
  *               partnerInrPerGiftDiamond: { type: number, description: "New INR paid to partner per gift diamond." }
+ *               realPartnerUnarchiveHours: { type: number, description: "Hours after which an archived real partner unarchives (default 4)." }
+ *               chatImageMaxMb: { type: number, description: "Max chat image upload size in MB (default 3, max 50)." }
  *     responses:
  *       200:
  *         description: Updated call rate

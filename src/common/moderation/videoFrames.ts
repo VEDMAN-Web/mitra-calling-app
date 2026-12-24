@@ -34,6 +34,17 @@ async function probeDurationSec(file: string, timeoutMs: number): Promise<number
   return Number.isFinite(sec) && sec > 0 ? sec : null;
 }
 
+// A video whose frames are pulled one at a time, so the next frame can be cut while the model looks at the current one,
+// and a video that is already decided does not cost the remaining frames.
+export interface FrameSource {
+  // How many frames are planned (some can still fail to be read).
+  count: number;
+  // Cuts frame i (memoised). Resolves to the JPEG path, or null if it could not be read. Never rejects.
+  get(i: number): Promise<string | null>;
+  lastError(): string;
+  cleanup: () => Promise<void>;
+}
+
 export interface ExtractedFrames {
   files: string[];
   cleanup: () => Promise<void>;
@@ -42,10 +53,9 @@ export interface ExtractedFrames {
 // Per-frame cap so one stuck seek cannot eat the whole budget.
 const PER_FRAME_TIMEOUT_MS = 30000;
 
-// Pulls up to `maxFrames` JPEG frames spread evenly over the video into a temp folder. Caller must call cleanup().
 // Each frame is fetched with its own fast seek (`-ss` before `-i`) instead of decoding the whole file, so a long or
 // large video costs about the same as a short one. MODERATION_FFMPEG_TIMEOUT_MS is the budget for the whole video.
-export async function extractFrames(videoPath: string): Promise<ExtractedFrames> {
+export async function openVideoFrames(videoPath: string): Promise<FrameSource> {
   const cfg = moderationConfig();
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "mitra-mod-"));
   const cleanup = async () => {
@@ -64,23 +74,52 @@ export async function extractFrames(videoPath: string): Promise<ExtractedFrames>
       times = Array.from({ length: cfg.maxFrames }, (_, i) => i * 3); // unknown length: first minute
     }
 
-    const files: string[] = [];
     let lastError = "";
-    for (let i = 0; i < times.length; i++) {
+    const cache = new Map<number, Promise<string | null>>();
+    const cut = async (i: number): Promise<string | null> => {
       const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
+      if (remaining <= 0) return null;
       const out = path.join(dir, `f_${String(i).padStart(3, "0")}.jpg`);
       const res = await run(
         ["-hide_banner", "-loglevel", "error", "-threads", "1", "-ss", times[i].toFixed(3), "-i", videoPath, "-an", "-sn", "-dn", "-frames:v", "1", "-q:v", "3", "-y", out],
         Math.min(PER_FRAME_TIMEOUT_MS, remaining)
       ).catch((err: Error) => ({ stdout: "", stderr: err.message, code: -1 as number | null }));
-      if (fs.existsSync(out)) files.push(out);
-      else lastError = res.stderr.trim().slice(0, 200);
-    }
-    if (files.length === 0) throw new Error(`no frames could be read from video: ${lastError || "ffmpeg time budget used up"}`);
-    return { files, cleanup };
+      if (fs.existsSync(out)) return out;
+      lastError = res.stderr.trim().slice(0, 200);
+      return null;
+    };
+
+    return {
+      count: times.length,
+      get: (i) => {
+        if (!cache.has(i)) cache.set(i, cut(i).catch(() => null));
+        return cache.get(i)!;
+      },
+      lastError: () => lastError,
+      cleanup: async () => {
+        await Promise.all([...cache.values()]); // let a frame that is still being cut finish before its folder goes
+        await cleanup();
+      },
+    };
   } catch (err) {
     await cleanup();
+    throw err;
+  }
+}
+
+// Pulls up to `maxFrames` JPEG frames spread evenly over the video into a temp folder. Caller must call cleanup().
+export async function extractFrames(videoPath: string): Promise<ExtractedFrames> {
+  const src = await openVideoFrames(videoPath);
+  try {
+    const files: string[] = [];
+    for (let i = 0; i < src.count; i++) {
+      const f = await src.get(i);
+      if (f) files.push(f);
+    }
+    if (files.length === 0) throw new Error(`no frames could be read from video: ${src.lastError() || "ffmpeg time budget used up"}`);
+    return { files, cleanup: src.cleanup };
+  } catch (err) {
+    await src.cleanup();
     throw err;
   }
 }

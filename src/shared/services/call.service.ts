@@ -1,10 +1,12 @@
 // NOTE: call timers live in process memory. Assumes one backend process (PM2 single instance).
 import { Server } from "socket.io";
 import { CallLog } from "../../models/CallLog";
+import { Partner } from "../../models/Partner";
+import { PartnerVideoView } from "../../models/PartnerVideoView";
 import { User } from "../../models/User";
 import { Transaction } from "../../models/Transaction";
 import { PartnerTransaction } from "../../models/PartnerTransaction";
-import { CALL_RECONNECT_GRACE_MS, MAX_CLOUD_VIDEO_DURATION_MS } from "../../config/presence";
+import { CALL_RECONNECT_GRACE_MS } from "../../config/presence";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
 import { isConnected } from "../../sockets/connections";
@@ -13,11 +15,20 @@ import { CallMessageStatus } from "../../models/Message";
 import { getCallRates } from "./callRate.service";
 import { nextIstDayStart } from "../../common/utils/istDay";
 import { roundInr } from "../../common/utils/giftBonus";
+import { toAbsoluteMediaUrl } from "../../common/utils/storage";
+import { recordPartnerVideoView, resolvePartnerArchiveState } from "./partnerArchive.service";
 import { stopPublisher } from "./agoraPublisher.service";
 
-export type CallEndReason = "hangup" | "connection_lost" | "out_of_diamonds" | "server_restart" | "max_duration";
+export type CallEndReason =
+  | "hangup"
+  | "connection_lost"
+  | "out_of_diamonds"
+  | "server_restart"
+  | "max_duration"
+  | "no_videos";
 
 export const FREE_FIRST_CALL_SECONDS = 30;
+export const HIDE_TIMER_DIAMONDS_THRESHOLD = 100;
 
 export function hasCallAccess(
   user: { diamondBalance: number; freeCallAvailable?: boolean },
@@ -43,8 +54,14 @@ const freeTrialTimers = new Map<string, NodeJS.Timeout>();
 // Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at 60s).
 const cloudBilledSeconds = new Map<string, number>();
 const maxDurationTimers = new Map<string, NodeJS.Timeout>();
+// Calls where the user dismissed/closed the low-diamond prompt: finish the current prepaid minute, then end.
+const stopAfterCurrentChunkCalls = new Set<string>();
 // Key format: `${role}:${id}|${callId}`
 const reconnectTimers = new Map<string, NodeJS.Timeout>();
+
+export function markStopAfterCurrentMinute(callId: string): void {
+  stopAfterCurrentChunkCalls.add(callId);
+}
 
 function clearBillingTimer(callId: string): void {
   const timer = billingTimers.get(callId);
@@ -66,6 +83,7 @@ function clearBillingTimer(callId: string): void {
   cloudBilledSeconds.delete(callId);
   rtcJoins.delete(callId);
   billingChunkSeconds.delete(callId);
+  stopAfterCurrentChunkCalls.delete(callId);
 }
 
 export function scheduleCloudVideoCap(io: Server, callId: string, delayMs: number): void {
@@ -139,6 +157,7 @@ export async function endOngoingCall(
   void stopPublisher(callId);
 
   const durationSeconds = Math.max(1, Math.round((endedAt.getTime() - acceptedAt.getTime()) / 1000));
+  console.log(`Calls: ended callId=${callId} reason=${reason} durationSeconds=${durationSeconds} isCloudVideo=${Boolean(claimed.isCloudVideo)}`);
 
   const caller = await User.findById(claimed.callerId).select("diamondBalance");
   const diamondBalance = caller?.diamondBalance;
@@ -149,7 +168,13 @@ export async function endOngoingCall(
   if (!claimed.isCloudVideo) {
     io.to(room("partner", String(claimed.partnerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
   }
-  io.to(room("user", String(claimed.callerId))).emit("call:ended", { callId: claimed._id, durationSeconds, reason });
+  io.to(room("user", String(claimed.callerId))).emit("call:ended", {
+    callId: claimed._id,
+    durationSeconds,
+    reason,
+    ...(diamondBalance !== undefined && { diamondBalance }),
+    ...(reason === "no_videos" && { allVideosWatched: true }),
+  });
   await postCallOutcomeMessage(io, String(claimed.callerId), String(claimed.partnerId), "answered", claimed.initiatedBy, durationSeconds);
 
   return { call, diamondBalance };
@@ -183,6 +208,12 @@ export async function registerCallJoin(
   const chunkSeconds = billingChunkSeconds.get(callId) ?? DEFAULT_CHUNK_SECONDS;
 
   const startPaidBilling = async (): Promise<void> => {
+    const preJoinCap = maxDurationTimers.get(callId);
+    if (preJoinCap) {
+      clearTimeout(preJoinCap);
+      maxDurationTimers.delete(callId);
+    }
+
     const stillOngoing = await billCallChunk(io, callId, chunkSeconds);
     if (!stillOngoing) {
       billingStarted.delete(callId);
@@ -193,10 +224,6 @@ export async function registerCallJoin(
       billCallChunk(io, callId, chunkSeconds).catch((err) => logError(`Calls: billing tick failed for ${callId}`, err));
     }, chunkSeconds * 1000);
     billingTimers.set(callId, timer);
-
-    if (cloudBilledSeconds.has(callId)) {
-      scheduleCloudVideoCap(io, callId, MAX_CLOUD_VIDEO_DURATION_MS);
-    }
   };
 
   try {
@@ -249,12 +276,49 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     return false;
   }
 
-  if (call.isCloudVideo) {
-    const alreadyBilled = cloudBilledSeconds.get(callId) ?? 0;
-    if (alreadyBilled >= MAX_CLOUD_VIDEO_DURATION_MS / 1000) {
-      await endOngoingCall(io, callId, "max_duration");
+  if (stopAfterCurrentChunkCalls.has(callId)) {
+    stopAfterCurrentChunkCalls.delete(callId);
+    await endOngoingCall(io, callId, "out_of_diamonds");
+    return false;
+  }
+
+  let nextCloudVideo: {
+    videoUrl: string;
+    rawUrl: string;
+    partnerVideos: string[];
+    allVideosWatched: boolean;
+    remainingVideos: number;
+    isRealPartner: boolean;
+  } | null = null;
+
+  if (call.isCloudVideo && (cloudBilledSeconds.get(callId) ?? 0) > 0) {
+    const [partner, view] = await Promise.all([
+      Partner.findById(call.partnerId).select("_id videos isReal"),
+      PartnerVideoView.findOne({ userId: call.callerId, partnerId: call.partnerId }).select(
+        "watchedUrls videosExhaustedAt updatedAt"
+      ),
+    ]);
+    const videos = partner?.videos ?? [];
+    if (!partner || videos.length === 0) {
+      await endOngoingCall(io, callId, "no_videos");
       return false;
     }
+    const { watchedSet } = await resolvePartnerArchiveState(view, partner);
+    const unwatched = videos.filter((url) => !watchedSet.has(url));
+    if (unwatched.length === 0) {
+      await endOngoingCall(io, callId, "no_videos");
+      return false;
+    }
+    const rawUrl = unwatched[0];
+    const remainingVideos = unwatched.length - 1;
+    nextCloudVideo = {
+      videoUrl: toAbsoluteMediaUrl(rawUrl) ?? rawUrl,
+      rawUrl,
+      partnerVideos: videos,
+      allVideosWatched: remainingVideos === 0,
+      remainingVideos,
+      isRealPartner: Boolean(partner.isReal),
+    };
   }
 
   const { ratePerMinute, partnerInrPerCallDiamond } = await getCallRates();
@@ -280,17 +344,54 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     balanceAfter: user.diamondBalance,
     meta: { partnerId: call.partnerId, callId: call._id, diamondsForChunk, chunkSeconds },
   });
-  await CallLog.updateOne({ _id: callId }, { $inc: { diamondsCharged: diamondsForChunk } });
+  await CallLog.updateOne(
+    { _id: callId },
+    {
+      $inc: { diamondsCharged: diamondsForChunk },
+      ...(nextCloudVideo && { $set: { videoUrl: nextCloudVideo.videoUrl } }),
+    }
+  );
+  console.log(
+    `Calls: billed callId=${callId} chunk=${chunkSeconds}s deducted=${diamondsForChunk} balanceAfter=${user.diamondBalance} isCloudVideo=${Boolean(call.isCloudVideo)}`
+  );
   if (call.isCloudVideo) {
     cloudBilledSeconds.set(callId, (cloudBilledSeconds.get(callId) ?? 0) + chunkSeconds);
   }
+
+  if (nextCloudVideo) {
+    await recordPartnerVideoView(call.callerId, call.partnerId, nextCloudVideo.rawUrl, nextCloudVideo.partnerVideos);
+    if (nextCloudVideo.allVideosWatched && !nextCloudVideo.isRealPartner) {
+      await User.updateOne({ _id: call.callerId }, { $pull: { favorites: call.partnerId } });
+    }
+    io.to(room("user", String(call.callerId))).emit("call:next_video", {
+      callId: String(call._id),
+      videoUrl: nextCloudVideo.videoUrl,
+      allVideosWatched: nextCloudVideo.allVideosWatched,
+      remainingVideos: nextCloudVideo.remainingVideos,
+    });
+  }
+
+  const isLowDiamonds = user.diamondBalance <= ratePerMinute;
+  const showTimer = user.diamondBalance <= HIDE_TIMER_DIAMONDS_THRESHOLD;
 
   io.to(room("user", String(call.callerId))).emit("call:diamonds_deducted", {
     callId: String(call._id),
     diamondsCharged: diamondsForChunk,
     diamondBalance: user.diamondBalance,
     chunkSeconds,
+    showTimer,
+    isLowDiamonds,
+    lowDiamondThreshold: ratePerMinute,
   });
+
+  if (isLowDiamonds) {
+    io.to(room("user", String(call.callerId))).emit("call:low_diamonds", {
+      callId: String(call._id),
+      diamondBalance: user.diamondBalance,
+      requiredDiamonds: ratePerMinute,
+      message: `Tamari pase ${user.diamondBalance} diamond baki che, continue karvu che?`,
+    });
+  }
 
   if (!call.isCloudVideo) {
     const amountInr = roundInr(diamondsForChunk * partnerInrPerCallDiamond);

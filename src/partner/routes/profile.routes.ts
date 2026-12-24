@@ -3,7 +3,7 @@ import { requirePartnerAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadPartnerDocs, uploadPartnerPreviewVideo, uploadPartnerVideos, uploadPartnerAssets, uploadPartnerReel } from "../../config/upload";
 import { moderateAppUploads } from "../../common/middleware/moderateUploads";
-import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideos, uploadAsset, deleteAsset, uploadReel, deleteReel, submitVerification } from "../controllers/profile.controller";
+import { getMe, updateMe, deleteMe, uploadPreviewVideo, uploadVideo, uploadAsset, deleteAsset, uploadReel, deleteReel, submitVerification, getVideos, deletePreviewVideo, deleteVideo } from "../controllers/profile.controller";
 
 const router = Router();
 router.use(requirePartnerAuth);
@@ -107,10 +107,50 @@ router.post("/me/preview-video", uploadPartnerPreviewVideo.single("previewVideo"
 
 /**
  * @openapi
+ * /partners/me/preview-video:
+ *   delete:
+ *     summary: Delete my preview video
+ *     description: Clears previewUrl and deletes the file from cloud storage.
+ *     tags: [Partner Profile]
+ *     responses:
+ *       200:
+ *         description: Preview video deleted
+ *       404:
+ *         description: Partner not found, or has no preview video
+ */
+router.delete("/me/preview-video", asyncHandler(deletePreviewVideo));
+
+/**
+ * @openapi
+ * /partners/me/videos:
+ *   get:
+ *     summary: Get my videos
+ *     description: >
+ *       Returns the preview video, profile videos and reels. The position of an item in videos or reels (0-based) is
+ *       the index used by the matching DELETE endpoint.
+ *     tags: [Partner Profile]
+ *     responses:
+ *       200:
+ *         description: My videos
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 previewUrl: { type: string, nullable: true }
+ *                 videos: { type: array, items: { type: string } }
+ *                 reels: { type: array, items: { type: string } }
+ *       404:
+ *         description: Partner not found
+ */
+router.get("/me/videos", asyncHandler(getVideos));
+
+/**
+ * @openapi
  * /partners/me/videos:
  *   post:
- *     summary: Upload my profile videos (exactly 3)
- *     description: Replaces the partner's videos list with the uploaded clips, stored in cloud storage. Requires exactly 3 videos, each up to 100MB. Any previously uploaded videos are deleted from cloud storage.
+ *     summary: Upload one profile video
+ *     description: Uploads one video to cloud storage (up to 100MB) and adds it to the partner's videos list. Existing videos are kept. Partners can upload any number of videos, one at a time.
  *     tags: [Partner Profile]
  *     requestBody:
  *       required: true
@@ -118,20 +158,38 @@ router.post("/me/preview-video", uploadPartnerPreviewVideo.single("previewVideo"
  *         multipart/form-data:
  *           schema:
  *             type: object
- *             required: [videos]
+ *             required: [video]
  *             properties:
- *               videos:
- *                 type: array
- *                 items: { type: string, format: binary }
- *                 minItems: 3
- *                 maxItems: 3
+ *               video: { type: string, format: binary, description: "Profile video clip, up to 100MB." }
  *     responses:
  *       201:
- *         description: Videos uploaded
+ *         description: Video added
  *       400:
- *         description: Exactly 3 videos are required, or a file is not a video, or exceeds 100MB
+ *         description: video file is required, is not a video, or exceeds 100MB
  */
-router.post("/me/videos", uploadPartnerVideos.array("videos", 3), moderateAppUploads, asyncHandler(uploadVideos));
+router.post("/me/videos", uploadPartnerVideos.single("video"), moderateAppUploads, asyncHandler(uploadVideo));
+
+/**
+ * @openapi
+ * /partners/me/videos/{index}:
+ *   delete:
+ *     summary: Delete one profile video
+ *     description: Removes the video at the given position (0-based, in upload order) and deletes it from cloud storage.
+ *     tags: [Partner Profile]
+ *     parameters:
+ *       - in: path
+ *         name: index
+ *         required: true
+ *         schema: { type: integer, minimum: 0 }
+ *     responses:
+ *       200:
+ *         description: Video deleted
+ *       400:
+ *         description: Invalid video index
+ *       404:
+ *         description: Partner not found
+ */
+router.delete("/me/videos/:index", asyncHandler(deleteVideo));
 
 /**
  * @openapi

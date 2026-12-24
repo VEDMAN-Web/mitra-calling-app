@@ -7,6 +7,7 @@ import giftRoutes from "./gift.routes";
 import chatRoutes from "./chat.routes";
 import diamondsRoutes from "./diamonds.routes";
 import callsRoutes from "./calls.routes";
+import quickMessagesRoutes from "./quickMessages.routes";
 import appLinksRoutes from "./appLinks.routes";
 
 const router = Router();
@@ -19,6 +20,7 @@ router.use("/discover", giftRoutes);
 router.use("/chats", chatRoutes);
 router.use("/diamonds", diamondsRoutes);
 router.use("/calls", callsRoutes);
+router.use("/quick-messages", quickMessagesRoutes);
 router.use("/app-links", appLinksRoutes);
 
 export default router;

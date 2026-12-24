@@ -12,6 +12,7 @@ import { MAX_CLOUD_VIDEO_DURATION_MS, RING_TIMEOUT_MS } from "../../config/prese
 import {
   FREE_FIRST_CALL_SECONDS,
   hasCallAccess,
+  HIDE_TIMER_DIAMONDS_THRESHOLD,
   postCallOutcomeMessage,
   registerCallJoin,
   scheduleCloudVideoCap,
@@ -19,9 +20,12 @@ import {
 import { stopPublisher, stopAllPublishers } from "./agoraPublisher.service";
 import { toAbsoluteMediaUrl } from "../../common/utils/storage";
 import { room } from "../../sockets/rooms";
+import { recordPartnerVideoView, resolvePartnerArchiveState } from "./partnerArchive.service";
 
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
-// Tracks active 10s ring timeouts for non-real partner calls so connect/cancel can stop them cleanly.
+// Buffer above client ring duration (~10s) so backend does not emit call:missed right as Flutter upgrades via /agora-token.
+const FAKE_RING_TIMEOUT_MS = RING_TIMEOUT_MS + 15_000;
+// Tracks active ring safety timeouts for non-real partner calls so connect/cancel can stop them cleanly.
 const fakeRingTimers = new Map<string, NodeJS.Timeout>();
 
 export function clearFakeRingTimer(callId: string): void {
@@ -43,6 +47,9 @@ export interface CloudVideoCallResult {
   isDirectVideo: boolean;
   isFreeTrial: boolean;
   freeCallSeconds: number;
+  diamondBalance: number;
+  showTimer: boolean;
+  lowDiamondThreshold: number;
   allVideosWatched: boolean;
   remainingVideos: number;
 }
@@ -58,7 +65,7 @@ export async function prepareCloudVideoCall(
 ) {
   if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
 
-  const partner = await Partner.findById(partnerId).select("_id verificationStatus videos");
+  const partner = await Partner.findById(partnerId).select("_id verificationStatus videos isReal");
   if (!partner) throw new HttpError(404, "Partner not found");
   if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
 
@@ -89,8 +96,8 @@ export async function prepareCloudVideoCall(
   const view = await PartnerVideoView.findOne({
     userId: caller._id,
     partnerId: partner._id,
-  }).select("watchedUrls");
-  const watched = new Set(view?.watchedUrls ?? []);
+  }).select("watchedUrls videosExhaustedAt updatedAt");
+  const { watchedSet: watched } = await resolvePartnerArchiveState(view, partner);
   const unwatched = videos.filter((url) => !watched.has(url));
   if (unwatched.length === 0) {
     throw new HttpError(404, "No unwatched videos remaining");
@@ -98,7 +105,7 @@ export async function prepareCloudVideoCall(
 
   const videoUrl = unwatched[0];
   const remainingVideos = unwatched.length - 1;
-  return { partner, caller, videoUrl, remainingVideos, allVideosWatched: remainingVideos === 0 };
+  return { partner, caller, videoUrl, remainingVideos, allVideosWatched: remainingVideos === 0, ratePerMinute };
 }
 
 /**
@@ -133,15 +140,16 @@ export async function startFakeRingCall(io: Server, callerId: string, partnerId:
         { new: true }
       );
       if (!missed) return;
+      console.log(`Calls: fake partner ring ${callId} missed (timeout ${FAKE_RING_TIMEOUT_MS}ms)`);
       io.to(room("user", callerId)).emit("call:missed", { callId });
       await postCallOutcomeMessage(io, callerId, String(prep.partner._id), "missed", "user");
     } catch (err) {
       console.error(`FakePartnerCall: failed to mark ring ${callId} as missed`, err);
     }
-  }, RING_TIMEOUT_MS);
+  }, FAKE_RING_TIMEOUT_MS);
   fakeRingTimers.set(callId, timer);
 
-  console.log(`Calls: fake partner ring ${callId} started (${RING_TIMEOUT_MS}ms) for user ${callerId} → partner ${prep.partner._id}`);
+  console.log(`Calls: fake partner ring ${callId} started (${FAKE_RING_TIMEOUT_MS}ms) for user ${callerId} → partner ${prep.partner._id}`);
 
   return {
     call,
@@ -178,7 +186,7 @@ export async function startCloudVideoCall(
     clearFakeRingTimer(String(pendingRing._id));
   }
 
-  const { partner, caller, videoUrl, remainingVideos, allVideosWatched } = await prepareCloudVideoCall(
+  const { partner, caller, videoUrl, remainingVideos, allVideosWatched, ratePerMinute } = await prepareCloudVideoCall(
     callerId,
     partnerId,
     pendingRing ? { ignoreCallId: pendingRing._id } : undefined
@@ -219,14 +227,11 @@ export async function startCloudVideoCall(
   const channel = String(call._id);
 
   // Record this video as watched immediately so the next call advances instead of repeating.
-  await PartnerVideoView.updateOne(
-    { userId: caller._id, partnerId: partner._id },
-    { $addToSet: { watchedUrls: videoUrl } },
-    { upsert: true }
-  );
+  await recordPartnerVideoView(caller._id, partner._id, videoUrl, partner.videos ?? []);
 
-  // If all of this partner's videos are now watched, remove her from the user's favorites too.
-  if (allVideosWatched) {
+  // Permanently archived (non-real) partners are also removed from favorites; real partners
+  // stay in favorites and temporarily hide via getExcludedPartnerIds until their 4-5h unarchive.
+  if (allVideosWatched && !partner.isReal) {
     await User.updateOne({ _id: caller._id }, { $pull: { favorites: partner._id } });
   }
 
@@ -242,7 +247,7 @@ export async function startCloudVideoCall(
   const freeCallSeconds = isFreeTrial ? FREE_FIRST_CALL_SECONDS : 0;
 
   console.log(
-    `FakePartnerCall: started direct-video callId=${channel} user=${caller._id} partner=${partner._id} remaining=${remainingVideos} freeTrial=${isFreeTrial}`
+    `FakePartnerCall: started direct-video callId=${channel} upgradedPending=${Boolean(pendingRing)} user=${caller._id} partner=${partner._id} remaining=${remainingVideos} freeTrial=${isFreeTrial} videoUrl=${resolvedVideoUrl}`
   );
 
   return {
@@ -256,6 +261,9 @@ export async function startCloudVideoCall(
     isDirectVideo: true,
     isFreeTrial,
     freeCallSeconds,
+    diamondBalance: caller.diamondBalance,
+    showTimer: caller.diamondBalance <= HIDE_TIMER_DIAMONDS_THRESHOLD,
+    lowDiamondThreshold: ratePerMinute,
     allVideosWatched,
     remainingVideos,
   };

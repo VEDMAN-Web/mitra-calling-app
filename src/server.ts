@@ -20,6 +20,8 @@ import { logModerationStatus } from "./common/moderation/moderation.service";
 import { loadModerationOverrides } from "./shared/services/moderationSettings.service";
 import { seedAdminFromEnv } from "./shared/services/adminSeed.service";
 import { stopAllFakePartnerCalls } from "./shared/services/fakePartnerCall.service";
+import { seedDefaultCallEmojis } from "./shared/services/callEmoji.service";
+import { seedDefaultQuickMessages } from "./shared/services/quickMessage.service";
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -55,6 +57,8 @@ connectDB(MONGODB_URI)
   .then(() => loadModerationOverrides())
   .then(() => logModerationStatus())
   .then(() => seedAdminFromEnv())
+  .then(() => seedDefaultCallEmojis())
+  .then(() => seedDefaultQuickMessages())
   .then(() => sweepOnStartup())
   .then(() => markStaleRingingCallsMissed())
   .then(() => endAllOngoingCallsOnStartup(io))

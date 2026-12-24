@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
-import { uploadChatImage } from "../../config/upload";
+import { uploadChatImageDynamic } from "../../config/upload";
 import { moderateAppUploads } from "../../common/middleware/moderateUploads";
 import { listConversations, getMessages, logCall, sendChatMessage, sendChatImage } from "../../shared/controllers/chat.controller";
 
@@ -73,7 +73,7 @@ router.get("/:conversationId/messages", asyncHandler(getMessages));
  * /chats/{conversationId}/messages/image:
  *   post:
  *     summary: Send an image message
- *     description: Uploads a single image (max 2MB) into the conversation and broadcasts it in real time to both sides.
+ *     description: Uploads a single image (default max 3MB, configurable in Admin Settings) into the conversation and broadcasts it in real time to both sides.
  *     tags: [Chats]
  *     parameters:
  *       - in: path
@@ -89,16 +89,16 @@ router.get("/:conversationId/messages", asyncHandler(getMessages));
  *             type: object
  *             required: [image]
  *             properties:
- *               image: { type: string, format: binary, description: "One image, up to 2MB" }
+ *               image: { type: string, format: binary, description: "One image (default up to 3MB)" }
  *     responses:
  *       201:
  *         description: Image message posted into the conversation
  *       400:
- *         description: image file is required, is not an image, or is larger than 2MB
+ *         description: image file is required, is not an image, or exceeds the configured MB limit
  *       403:
  *         description: Not a participant of this conversation
  */
-router.post("/:conversationId/messages/image", uploadChatImage.single("image"), moderateAppUploads, asyncHandler(sendChatImage));
+router.post("/:conversationId/messages/image", uploadChatImageDynamic, moderateAppUploads, asyncHandler(sendChatImage));
 
 /**
  * @openapi

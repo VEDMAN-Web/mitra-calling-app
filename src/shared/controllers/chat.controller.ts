@@ -14,7 +14,9 @@ import {
 } from "../services/chat.service";
 import { blockedUserIdsOf } from "../services/block.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
+import { pushNewChatMessage } from "../services/notification.service";
 import { uploadedChatImageUrl, deleteChatImage, toAbsoluteMediaUrl } from "../../config/upload";
+import { getChatImageMaxMb } from "../services/callRate.service";
 
 function toClientMessage(message: IMessage) {
   const obj = message.toObject();
@@ -39,12 +41,12 @@ export async function listConversations(req: Request, res: Response) {
     .limit(limit);
 
   const otherIds = conversations.map((c) => (actor.role === "user" ? c.partnerId : c.userId));
-  const otherById = new Map<string, { _id: unknown; name: string; avatarUrl?: string }>();
+  const otherById = new Map<string, { _id: unknown; name: string; avatarUrl?: string; imageUrl?: string }>();
   if (actor.role === "user") {
     const partners = await Partner.find({ _id: { $in: otherIds } }).select("name avatarUrl");
     partners.forEach((p) => otherById.set(String(p._id), p));
   } else {
-    const users = await User.find({ _id: { $in: otherIds } }).select("name avatarUrl");
+    const users = await User.find({ _id: { $in: otherIds } }).select("name avatarUrl imageUrl");
     users.forEach((u) => otherById.set(String(u._id), u));
   }
 
@@ -62,7 +64,7 @@ export async function listConversations(req: Request, res: Response) {
       return {
         id: c._id,
         other: other
-          ? { id: other._id, name: other.name, avatarUrl: toAbsoluteMediaUrl(other.avatarUrl) }
+          ? { id: other._id, name: other.name, avatarUrl: toAbsoluteMediaUrl(other.avatarUrl || other.imageUrl) }
           : null,
         lastMessage: c.lastMessage || null,
         unreadCount,
@@ -70,7 +72,8 @@ export async function listConversations(req: Request, res: Response) {
     })
   );
 
-  res.json({ page, limit, total, conversations: results });
+  const maxImageMb = await getChatImageMaxMb();
+  res.json({ page, limit, total, maxImageMb, conversations: results });
 }
 
 export async function getMessages(req: Request, res: Response) {
@@ -147,6 +150,14 @@ export async function sendChatMessage(req: Request, res: Response) {
   const { message: saved } = await postMessageAs(String(conversation._id), actor, chatRole, message);
 
   broadcastNewMessage(String(conversation.userId), String(conversation.partnerId), String(conversation._id), saved);
+  void pushNewChatMessage(
+    String(conversation.userId),
+    String(conversation.partnerId),
+    String(conversation._id),
+    chatRole,
+    saved.text ?? "",
+    String(saved._id)
+  );
 
   res.status(201).json({ conversationId: conversation._id, message: saved });
 }
@@ -169,6 +180,7 @@ export async function sendChatImage(req: Request, res: Response) {
   const clientMessage = toClientMessage(message);
 
   broadcastNewMessage(String(conversation.userId), String(conversation.partnerId), String(conversation._id), clientMessage);
+  void pushNewChatMessage(String(conversation.userId), String(conversation.partnerId), String(conversation._id), actor.role, "📷 Photo", String(message._id));
 
   res.status(201).json({ conversationId: conversation._id, message: clientMessage });
 }

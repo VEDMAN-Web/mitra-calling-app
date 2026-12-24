@@ -10,6 +10,11 @@ import chatsRoutes from "./chats.routes";
 import callsRoutes from "./calls.routes";
 import appLinksRoutes from "./appLinks.routes";
 import moderationSettingsRoutes from "./moderationSettings.routes";
+import callEmojisRoutes from "./callEmojis.routes";
+import quickMessagesRoutes from "./quickMessages.routes";
+import storageRoutes from "./storage.routes";
+import dashboardRoutes from "./dashboard.routes";
+import razorpayRoutes from "./razorpay.routes";
 
 const router = Router();
 
@@ -24,5 +29,10 @@ router.use("/", chatsRoutes);
 router.use("/", callsRoutes);
 router.use("/", appLinksRoutes);
 router.use("/", moderationSettingsRoutes);
+router.use("/", callEmojisRoutes);
+router.use("/", quickMessagesRoutes);
+router.use("/", storageRoutes);
+router.use("/", dashboardRoutes);
+router.use("/", razorpayRoutes);
 
 export default router;
