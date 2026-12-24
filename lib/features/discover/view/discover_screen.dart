@@ -17,6 +17,7 @@ import '../bloc/discover_bloc.dart';
 import 'discover_card_media.dart';
 import 'discover_layout.dart';
 import 'discover_profile_card.dart';
+import 'discover_spotlight_tour.dart';
 import 'favorite_toast.dart';
 
 class DiscoverScreen extends StatefulWidget {
@@ -131,6 +132,18 @@ class _TabBody extends StatelessWidget {
                     context.read<DiscoverBloc>().add(const DiscoverLoaded()),
               );
             }
+            if (state.status == DiscoverStatus.success &&
+                state.profiles.isNotEmpty) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!context.mounted) return;
+                DiscoverSpotlightTour.onDiscoverLoaded(
+                  context,
+                  canShow: () =>
+                      context.mounted &&
+                      context.read<HomeBloc>().state.tabIndex == 0,
+                );
+              });
+            }
             return RefreshIndicator(
               color: AppColors.pinkDeep,
               onRefresh: () {
@@ -167,21 +180,24 @@ class _DiscoverHeader extends StatelessWidget {
               children: [
                 const MitraLogo(fontSize: 24),
                 // Same DiamondBloc as the Coins tab (provided by Home).
-                BlocBuilder<DiamondBloc, DiamondState>(
-                  buildWhen: (a, b) => a.balance != b.balance,
-                  builder: (context, state) => CoinChip(
-                    coins: state.balance,
-                    onTap: () async {
-                      final diamonds = context.read<DiamondBloc>();
-                      await showDiamondPurchaseDialog(context);
-                      // The dialog buys with its own bloc; reload the shared
-                      // balance so Discover and Coins show the new number.
-                      if (!diamonds.isClosed) {
-                        diamonds.add(
-                          const DiamondBalanceRequested(silent: true),
-                        );
-                      }
-                    },
+                KeyedSubtree(
+                  key: DiscoverSpotlightTour.diamondChipKey,
+                  child: BlocBuilder<DiamondBloc, DiamondState>(
+                    buildWhen: (a, b) => a.balance != b.balance,
+                    builder: (context, state) => CoinChip(
+                      coins: state.balance,
+                      onTap: () async {
+                        final diamonds = context.read<DiamondBloc>();
+                        await showDiamondPurchaseDialog(context);
+                        // The dialog buys with its own bloc; reload the shared
+                        // balance so Discover and Coins show the new number.
+                        if (!diamonds.isClosed) {
+                          diamonds.add(
+                            const DiamondBalanceRequested(silent: true),
+                          );
+                        }
+                      },
+                    ),
                   ),
                 ),
               ],

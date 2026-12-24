@@ -12,6 +12,7 @@ import '../../../data/models/profile_model.dart';
 import '../bloc/discover_bloc.dart';
 import '../bloc/discover_video_call_bloc.dart';
 import 'discover_card_media.dart';
+import 'discover_spotlight_tour.dart';
 import 'partner_offline_dialog.dart';
 
 /// Discover grid card: full-bleed photo / preview video with the name,
@@ -85,7 +86,12 @@ class DiscoverProfileCard extends StatelessWidget {
             Positioned(
               top: AppDimensions.sm,
               right: AppDimensions.sm,
-              child: _FavoriteButton(profile: profile),
+              child: index == 0
+                  ? KeyedSubtree(
+                      key: DiscoverSpotlightTour.firstFavoriteButtonKey,
+                      child: _FavoriteButton(profile: profile),
+                    )
+                  : _FavoriteButton(profile: profile),
             ),
             Positioned(
               left: AppDimensions.md,
@@ -96,7 +102,12 @@ class DiscoverProfileCard extends StatelessWidget {
                 children: [
                   Expanded(child: _NameAndStatus(profile: profile)),
                   const SizedBox(width: AppDimensions.xs),
-                  _CallBadge(profile: profile, accent: accent),
+                  index == 0
+                      ? KeyedSubtree(
+                          key: DiscoverSpotlightTour.firstCallButtonKey,
+                          child: _CallBadge(profile: profile, accent: accent),
+                        )
+                      : _CallBadge(profile: profile, accent: accent),
                 ],
               ),
             ),

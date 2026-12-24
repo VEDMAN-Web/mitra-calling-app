@@ -37,6 +37,7 @@ import '../../chats/view/chats_screen.dart';
 import '../../discover/bloc/discover_bloc.dart';
 import '../../discover/bloc/discover_video_call_bloc.dart';
 import '../../discover/view/discover_screen.dart';
+import '../../discover/view/discover_spotlight_tour.dart';
 import '../../discover/view/partner_busy_dialog.dart';
 import '../../discover/view/partner_offline_dialog.dart';
 import '../../message_notification/bloc/message_notification_bloc.dart';
@@ -1044,6 +1045,17 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         const MessageNotificationsStarted(),
       );
     }
+    unawaited(
+      DiscoverSpotlightTour.onStartupPopupsFinished(
+        context,
+        canShow: () =>
+            mounted &&
+            _appActive &&
+            _onDiscoverScreen &&
+            _noCallGoingOn &&
+            _incomingRoute == null,
+      ),
+    );
   }
 
   /// Whether the Diamond Balance API's latest answer is exactly 0 diamonds.
@@ -1068,7 +1080,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// call scheduler so timers pause while active and resume after ending.
   void _onCallActivityChanged(BuildContext context) {
     final active = !_noCallGoingOn;
-    if (active) MessageNotificationBanner.hide();
+    if (active) {
+      MessageNotificationBanner.hide();
+      DiscoverSpotlightTour.dismiss();
+    }
     context.read<MessageNotificationBloc>().add(
       MessageNotificationsCallChanged(active: active),
     );
@@ -1242,6 +1257,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    DiscoverSpotlightTour.dismiss();
     _incomingChatSub?.cancel();
     _incomingChatSub = null;
     OneSignalPushService.instance.detachForegroundHandler();
