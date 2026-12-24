@@ -379,14 +379,10 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       const { callId } = payload || {};
       if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
 
-      const call = await CallLog.findById(callId).select("callerId status isCloudVideo");
+      const call = await CallLog.findById(callId).select("callerId status");
       if (!call) throw new HttpError(404, "Call not found");
       if (String(call.callerId) !== actor.id) throw new HttpError(403, "Not the caller of this call");
       if (call.status !== "ongoing") throw new HttpError(400, "Call is not ongoing");
-      if (call.isCloudVideo) {
-        ack?.({ ok: true, willStopAfterCurrentMinute: false });
-        return;
-      }
 
       markStopAfterCurrentMinute(String(call._id));
       console.log(`Calls: call:decline_continue callId=${call._id} user=${actor.id}`);

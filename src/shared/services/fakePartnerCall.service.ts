@@ -12,6 +12,7 @@ import { MAX_CLOUD_VIDEO_DURATION_MS, RING_TIMEOUT_MS } from "../../config/prese
 import {
   FREE_FIRST_CALL_SECONDS,
   hasCallAccess,
+  HIDE_TIMER_DIAMONDS_THRESHOLD,
   postCallOutcomeMessage,
   registerCallJoin,
   scheduleCloudVideoCap,
@@ -46,6 +47,9 @@ export interface CloudVideoCallResult {
   isDirectVideo: boolean;
   isFreeTrial: boolean;
   freeCallSeconds: number;
+  diamondBalance: number;
+  showTimer: boolean;
+  lowDiamondThreshold: number;
   allVideosWatched: boolean;
   remainingVideos: number;
 }
@@ -101,7 +105,7 @@ export async function prepareCloudVideoCall(
 
   const videoUrl = unwatched[0];
   const remainingVideos = unwatched.length - 1;
-  return { partner, caller, videoUrl, remainingVideos, allVideosWatched: remainingVideos === 0 };
+  return { partner, caller, videoUrl, remainingVideos, allVideosWatched: remainingVideos === 0, ratePerMinute };
 }
 
 /**
@@ -182,7 +186,7 @@ export async function startCloudVideoCall(
     clearFakeRingTimer(String(pendingRing._id));
   }
 
-  const { partner, caller, videoUrl, remainingVideos, allVideosWatched } = await prepareCloudVideoCall(
+  const { partner, caller, videoUrl, remainingVideos, allVideosWatched, ratePerMinute } = await prepareCloudVideoCall(
     callerId,
     partnerId,
     pendingRing ? { ignoreCallId: pendingRing._id } : undefined
@@ -257,6 +261,9 @@ export async function startCloudVideoCall(
     isDirectVideo: true,
     isFreeTrial,
     freeCallSeconds,
+    diamondBalance: caller.diamondBalance,
+    showTimer: caller.diamondBalance <= HIDE_TIMER_DIAMONDS_THRESHOLD,
+    lowDiamondThreshold: ratePerMinute,
     allVideosWatched,
     remainingVideos,
   };
