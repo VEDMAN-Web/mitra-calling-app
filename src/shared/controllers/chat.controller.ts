@@ -40,12 +40,12 @@ export async function listConversations(req: Request, res: Response) {
     .limit(limit);
 
   const otherIds = conversations.map((c) => (actor.role === "user" ? c.partnerId : c.userId));
-  const otherById = new Map<string, { _id: unknown; name: string; avatarUrl?: string }>();
+  const otherById = new Map<string, { _id: unknown; name: string; avatarUrl?: string; imageUrl?: string }>();
   if (actor.role === "user") {
     const partners = await Partner.find({ _id: { $in: otherIds } }).select("name avatarUrl");
     partners.forEach((p) => otherById.set(String(p._id), p));
   } else {
-    const users = await User.find({ _id: { $in: otherIds } }).select("name avatarUrl");
+    const users = await User.find({ _id: { $in: otherIds } }).select("name avatarUrl imageUrl");
     users.forEach((u) => otherById.set(String(u._id), u));
   }
 
@@ -63,7 +63,7 @@ export async function listConversations(req: Request, res: Response) {
       return {
         id: c._id,
         other: other
-          ? { id: other._id, name: other.name, avatarUrl: toAbsoluteMediaUrl(other.avatarUrl) }
+          ? { id: other._id, name: other.name, avatarUrl: toAbsoluteMediaUrl(other.avatarUrl || other.imageUrl) }
           : null,
         lastMessage: c.lastMessage || null,
         unreadCount,

@@ -4,13 +4,13 @@ import { User, IUser } from "../../models/User";
 import { HttpError } from "../../common/utils/HttpError";
 import { toAbsoluteMediaUrl } from "../../config/upload";
 
-const PARTNER_USER_FIELDS = "name avatarUrl bio age";
+const PARTNER_USER_FIELDS = "name avatarUrl imageUrl bio age";
 
 function toPartnerUser(u: IUser) {
   return {
     id: String(u._id),
     name: u.name,
-    avatarUrl: toAbsoluteMediaUrl(u.avatarUrl) ?? null,
+    avatarUrl: toAbsoluteMediaUrl(u.avatarUrl || u.imageUrl) ?? null,
     bio: u.bio ?? null,
     age: u.age ?? null,
   };

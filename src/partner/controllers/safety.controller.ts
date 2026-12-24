@@ -39,7 +39,7 @@ export async function unblockUser(req: Request, res: Response) {
 export async function listBlocks(req: Request, res: Response) {
   const partnerId = req.actor!.id;
   const blocks = await Block.find({ partnerId }).sort({ createdAt: -1 });
-  const users = await User.find({ _id: { $in: blocks.map((b) => b.userId) } }).select("name avatarUrl");
+  const users = await User.find({ _id: { $in: blocks.map((b) => b.userId) } }).select("name avatarUrl imageUrl");
   const userById = new Map(users.map((u) => [String(u._id), u]));
 
   res.json({
@@ -48,7 +48,7 @@ export async function listBlocks(req: Request, res: Response) {
       return {
         id: String(b.userId),
         name: user?.name ?? null,
-        avatarUrl: toAbsoluteMediaUrl(user?.avatarUrl) ?? null,
+        avatarUrl: toAbsoluteMediaUrl(user?.avatarUrl || user?.imageUrl) ?? null,
         blockedAt: b.createdAt,
       };
     }),

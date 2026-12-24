@@ -7,7 +7,9 @@ import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 import { getExcludedPartnerIds } from "./discover.controller";
 
 function toClientUser(user: IUser) {
-  return { ...user.toObject(), imageUrl: toAbsoluteMediaUrl(user.imageUrl) };
+  const imageUrl = toAbsoluteMediaUrl(user.imageUrl);
+  const avatarUrl = toAbsoluteMediaUrl(user.avatarUrl) ?? imageUrl;
+  return { ...user.toObject(), avatarUrl, imageUrl };
 }
 
 export async function getMe(req: Request, res: Response) {

@@ -161,7 +161,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         io.to(room("partner", String(partner._id))).emit("call:incoming", {
           callId: call._id,
           channel,
-          caller: { id: caller._id, name: caller.name, avatarUrl: toAbsoluteMediaUrl(caller.avatarUrl) },
+          caller: { id: caller._id, name: caller.name, avatarUrl: toAbsoluteMediaUrl(caller.avatarUrl || caller.imageUrl) },
         });
         console.log(`Calls: user ${caller._id} started call ${call._id} to partner ${partner._id}`);
         void sendPushToPartner(String(partner._id), {
