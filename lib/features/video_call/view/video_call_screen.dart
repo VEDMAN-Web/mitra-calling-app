@@ -14,6 +14,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/media/microphone_service.dart';
+import '../../../core/network/api_config.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
@@ -30,6 +31,7 @@ import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
+import '../../real_call/view/low_diamond_call_dialog.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import 'call_emoji_overlay.dart';
 import 'continue_call_dialog.dart';
@@ -151,7 +153,7 @@ class VideoCallScreen extends StatefulWidget {
     this.agoraEngine,
     this.directVideoPlayerFactory,
     this.publisherTimeout = const Duration(seconds: 20),
-    this.maxCallDuration = const Duration(seconds: 59),
+    this.maxCallDuration,
     this.continuePromptTimeout = const Duration(seconds: 15),
     this.isFreeCall = false,
     this.openPurchaseDialog,
@@ -255,6 +257,15 @@ class _VideoCallViewState extends State<VideoCallScreen>
   bool _joinedChannel = false;
   DirectVideoPlayer? _directVideoPlayer;
   bool _directVideoDisposed = false;
+  int _nextVideoSeq = 0;
+
+  // Unified timer visibility & low-diamond warning state.
+  bool? _serverShowTimer;
+  int? _diamondBalance;
+  int _lowDiamondThreshold = 20;
+  bool _hasShownLowDiamondPopup = false;
+  bool _lowDiamondDialogOpen = false;
+  ValueNotifier<bool>? _lowDiamondCancelSignal;
 
   /// The publisher's video; null until it joins.
   Widget? _partnerView;
@@ -396,6 +407,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
       _callId = token.callId;
       _publisherUid = token.publisherUid;
       _intervalSeconds = token.intervalSeconds;
+      if (token.showTimer != null) _serverShowTimer = token.showTimer;
+      if (token.diamondBalance != null) _diamondBalance = token.diamondBalance;
+      if (token.lowDiamondThreshold != null && token.lowDiamondThreshold! > 0) {
+        _lowDiamondThreshold = token.lowDiamondThreshold!;
+      }
+      if (mounted) setState(() {});
       ChatLog.fakeCall(
         'agora-token parsed callId=${token.callId} channel=${token.channel} '
         'uid=${token.uid} isDirectVideo=${token.isDirectVideo} '
@@ -589,6 +606,90 @@ class _VideoCallViewState extends State<VideoCallScreen>
     }
   }
 
+  /// Seamlessly swaps the playing direct video when `call:next_video` arrives
+  /// at a minute boundary, keeping the Agora session and audio focus alive.
+  Future<void> _swapDirectVideo(String url) async {
+    if (_closed || _videoDone || _ended || !mounted) return;
+    final seq = ++_nextVideoSeq;
+    ChatLog.fakeCall(
+      'call:next_video initializing url=$url seq=$seq',
+      partnerId: widget.profile.id,
+      channel: _callId,
+    );
+    final newPlayer =
+        widget.directVideoPlayerFactory?.call(url) ??
+        _NetworkDirectVideoPlayer(url);
+    try {
+      await newPlayer.initialize();
+      if (_closed ||
+          _videoDone ||
+          _ended ||
+          !mounted ||
+          seq != _nextVideoSeq ||
+          newPlayer.hasError) {
+        if (newPlayer.hasError) {
+          ChatLog.fakeCall(
+            'call:next_video init error: ${newPlayer.errorDescription}',
+            partnerId: widget.profile.id,
+            channel: _callId,
+          );
+        }
+        await _disposePlayerOnly(newPlayer);
+        return;
+      }
+      final targetVolume = _speakerOn ? 1.0 : 0.0;
+      await newPlayer.setLooping(true);
+      await newPlayer.setVolume(targetVolume);
+      if (_closed || _videoDone || _ended || !mounted || seq != _nextVideoSeq) {
+        await _disposePlayerOnly(newPlayer);
+        return;
+      }
+      newPlayer.addListener(_onDirectVideoTick);
+      await newPlayer.play();
+      if (newPlayer.volume != targetVolume) {
+        await newPlayer.setVolume(targetVolume);
+      }
+      if (_closed || _videoDone || _ended || !mounted || seq != _nextVideoSeq) {
+        await _disposePlayerOnly(newPlayer);
+        return;
+      }
+      final oldPlayer = _directVideoPlayer;
+      _directVideoPlayer = newPlayer;
+      _directVideoDisposed = false;
+      _isDirectVideo = true;
+      setState(
+        () => _partnerView = KeyedSubtree(
+          key: ValueKey('video-call-partner-direct-view-$seq'),
+          child: newPlayer.buildView(),
+        ),
+      );
+      if (oldPlayer != null && oldPlayer != newPlayer) {
+        await _disposePlayerOnly(oldPlayer);
+      }
+      ChatLog.fakeCall(
+        'call:next_video swapped successfully seq=$seq',
+        partnerId: widget.profile.id,
+        channel: _callId,
+      );
+    } catch (e, stack) {
+      ChatLog.failure('call:next_video failed', e, stack);
+      await _disposePlayerOnly(newPlayer);
+    }
+  }
+
+  Future<void> _disposePlayerOnly(DirectVideoPlayer player) async {
+    player.removeListener(_onDirectVideoTick);
+    try {
+      await player.setVolume(0.0);
+    } catch (_) {}
+    try {
+      await player.pause();
+    } catch (_) {}
+    try {
+      await player.dispose();
+    } catch (_) {}
+  }
+
   void _onDirectVideoTick() {
     final player = _directVideoPlayer;
     if (player == null || _closed || _videoDone || _ended) return;
@@ -648,15 +749,23 @@ class _VideoCallViewState extends State<VideoCallScreen>
         if (_isFreeCall && reason == 'out_of_diamonds') {
           _markFreeCallUsedSafely();
         }
+        if (reason == 'no_videos' || event.data['allVideosWatched'] == true) {
+          widget.onAllVideosWatched?.call();
+        }
         _ended = true;
         _endedByServer = true;
         _videoDone = true;
         _maxDurationTimer?.cancel();
         _maxDurationTimer = null;
+        _backgroundEndTimer?.cancel();
+        _backgroundEndTimer = null;
         _publisherTimer?.cancel();
         _ticker?.cancel();
         if (_continueDialogOpen) {
           _continueCancelSignal?.value = true;
+        }
+        if (_lowDiamondDialogOpen) {
+          _lowDiamondCancelSignal?.value = true;
         }
         unawaited(_disposeDirectVideoPlayer());
         if (_partnerView != null && mounted) {
@@ -675,11 +784,65 @@ class _VideoCallViewState extends State<VideoCallScreen>
             : (int.tryParse('$rawFree') ?? 30);
         _markFreeCallUsedSafely();
         _activateFreeTrial(freeSeconds > 0 ? freeSeconds : 30);
+      case 'call:next_video':
+        if (event.data['allVideosWatched'] == true) {
+          widget.onAllVideosWatched?.call();
+        }
+        final rawUrl = event.data['videoUrl'];
+        if (rawUrl is String && rawUrl.trim().isNotEmpty) {
+          unawaited(_swapDirectVideo(ApiConfig.resolveUrl(rawUrl)));
+        }
       case 'call:diamonds_deducted':
         if (_isFreeCall) break;
+        final rawShowTimer = event.data['showTimer'];
+        if (rawShowTimer is bool) _serverShowTimer = rawShowTimer;
+        final rawThreshold = event.data['lowDiamondThreshold'];
+        if (rawThreshold is num && rawThreshold.toInt() > 0) {
+          _lowDiamondThreshold = rawThreshold.toInt();
+        }
         final balance = readDiamondBalance(event.data);
         if (balance != null) {
+          _diamondBalance = balance;
+          if (balance > _lowDiamondThreshold) {
+            _hasShownLowDiamondPopup = false;
+          }
           widget.onDiamondBalanceUpdated?.call(balance);
+        }
+        if (mounted) setState(() {});
+        final isLowDiamonds = event.data['isLowDiamonds'] == true;
+        if (isLowDiamonds && !_hasShownLowDiamondPopup && _playbackStarted) {
+          _hasShownLowDiamondPopup = true;
+          unawaited(
+            _showLowDiamondPrompt(
+              balance ?? _lowDiamondThreshold,
+              _lowDiamondThreshold,
+            ),
+          );
+        }
+      case 'call:low_diamonds':
+        if (_isFreeCall) break;
+        final rawRequired = event.data['requiredDiamonds'];
+        final parsedRequired = rawRequired is num
+            ? rawRequired.toInt()
+            : _lowDiamondThreshold;
+        if (parsedRequired > 0) _lowDiamondThreshold = parsedRequired;
+        final parsedBalance = readDiamondBalance(event.data);
+        if (parsedBalance != null) {
+          _diamondBalance = parsedBalance;
+          if (parsedBalance <= 100) {
+            _serverShowTimer = true;
+          }
+          widget.onDiamondBalanceUpdated?.call(parsedBalance);
+        }
+        if (mounted) setState(() {});
+        if (!_hasShownLowDiamondPopup && _playbackStarted) {
+          _hasShownLowDiamondPopup = true;
+          unawaited(
+            _showLowDiamondPrompt(
+              parsedBalance ?? _diamondBalance ?? parsedRequired,
+              parsedRequired,
+            ),
+          );
         }
       case 'call:emoji':
         final reaction = CallEmojiReaction.fromPayload(event.data);
@@ -780,8 +943,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _videoDone = true;
     _maxDurationTimer?.cancel();
     _maxDurationTimer = null;
+    _backgroundEndTimer?.cancel();
+    _backgroundEndTimer = null;
     _continueCancelSignal?.dispose();
     _continueCancelSignal = null;
+    _lowDiamondCancelSignal?.dispose();
+    _lowDiamondCancelSignal = null;
     _publisherTimer?.cancel();
     _ticker?.cancel();
     unawaited(_disposeDirectVideoPlayer());
@@ -819,11 +986,26 @@ class _VideoCallViewState extends State<VideoCallScreen>
     } catch (_) {}
   }
 
+  bool get _showTimer {
+    if (_isFreeCall) return true;
+    if (_serverShowTimer != null) return _serverShowTimer!;
+    int? effectiveBalance = _diamondBalance;
+    if (effectiveBalance == null && mounted) {
+      try {
+        effectiveBalance = context.read<DiamondBloc>().state.balance;
+      } catch (_) {}
+    }
+    if (effectiveBalance != null) {
+      return effectiveBalance <= 100;
+    }
+    return true;
+  }
+
   void _activateFreeTrial(int freeSeconds) {
     final wasFree = _isFreeCall;
     _isFreeCall = true;
     _freeCallSeconds = freeSeconds;
-    if (!wasFree && widget.maxCallDuration != null && !_closed && !_ended) {
+    if (!wasFree && !_closed && !_ended) {
       final remaining = freeSeconds - _elapsed;
       _maxDurationTimer?.cancel();
       if (remaining <= 0) {
@@ -836,6 +1018,62 @@ class _VideoCallViewState extends State<VideoCallScreen>
       );
     }
     if (mounted) setState(() {});
+  }
+
+  Future<void> _showLowDiamondPrompt(
+    int diamondBalance,
+    int requiredDiamonds,
+  ) async {
+    if (_closed || _ended || _endedByServer || _lowDiamondDialogOpen || !mounted) {
+      return;
+    }
+    _lowDiamondDialogOpen = true;
+    _lowDiamondCancelSignal?.dispose();
+    final cancelSignal = ValueNotifier<bool>(false);
+    _lowDiamondCancelSignal = cancelSignal;
+
+    LowDiamondDialogOutcome outcome = LowDiamondDialogOutcome.continued;
+    try {
+      outcome = await showLowDiamondCallDialog(
+        context,
+        diamondBalance: diamondBalance,
+        requiredDiamonds: requiredDiamonds,
+        cancelSignal: cancelSignal,
+        openPurchaseDialog: widget.openPurchaseDialog,
+        onDiamondBalanceUpdated: (balance) {
+          if (!mounted) return;
+          _diamondBalance = balance;
+          _serverShowTimer = null;
+          if (balance > _lowDiamondThreshold) {
+            _hasShownLowDiamondPopup = false;
+          }
+          widget.onDiamondBalanceUpdated?.call(balance);
+          try {
+            final diamonds = context.read<DiamondBloc>();
+            if (!diamonds.isClosed) {
+              diamonds.add(DiamondBalanceUpdated(balance));
+            }
+          } catch (_) {}
+          if (mounted) setState(() {});
+        },
+      );
+    } finally {
+      _lowDiamondDialogOpen = false;
+      if (_lowDiamondCancelSignal == cancelSignal) {
+        _lowDiamondCancelSignal = null;
+      }
+      cancelSignal.dispose();
+    }
+
+    if (_closed || _ended || _endedByServer || !mounted) return;
+    if (outcome == LowDiamondDialogOutcome.ended) {
+      _endCallOnce(sendCallEnd: true, leaveNow: true);
+    } else if (outcome == LowDiamondDialogOutcome.dismissed) {
+      final callId = _callId;
+      if (callId != null) {
+        unawaited(_calls.declineContinue(callId));
+      }
+    }
   }
 
   void _startMaxDurationTimer() {
@@ -922,8 +1160,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _videoDone = true;
     _maxDurationTimer?.cancel();
     _maxDurationTimer = null;
+    _backgroundEndTimer?.cancel();
+    _backgroundEndTimer = null;
     _continueCancelSignal?.dispose();
     _continueCancelSignal = null;
+    _lowDiamondCancelSignal?.dispose();
+    _lowDiamondCancelSignal = null;
     _publisherTimer?.cancel();
     _ticker?.cancel();
     _endGuardTimer?.cancel();
@@ -1204,6 +1446,8 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _backgroundEndTimer = null;
     _continueCancelSignal?.dispose();
     _continueCancelSignal = null;
+    _lowDiamondCancelSignal?.dispose();
+    _lowDiamondCancelSignal = null;
     _publisherTimer?.cancel();
     _emojiAutoHideTimer?.cancel();
     _emojiController.dispose();
@@ -1279,6 +1523,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
                     _CallHeader(
                       profile: profile,
                       time: _format(_elapsed),
+                      showTimer: _showTimer,
                       freeTrialSeconds: _isFreeCall
                           ? (_freeCallSeconds > 0 ? _freeCallSeconds : 30)
                           : 0,
@@ -1376,11 +1621,13 @@ class _CallHeader extends StatelessWidget {
   const _CallHeader({
     required this.profile,
     required this.time,
+    this.showTimer = true,
     this.freeTrialSeconds = 0,
   });
 
   final ProfileModel profile;
   final String time;
+  final bool showTimer;
   final int freeTrialSeconds;
 
   @override
@@ -1440,16 +1687,18 @@ class _CallHeader extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: AppDimensions.sm),
-                    Text(
-                      time,
-                      key: const ValueKey('video-call-timer'),
-                      style: AppTypography.bodyBold.copyWith(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    if (showTimer) ...[
+                      const SizedBox(width: AppDimensions.sm),
+                      Text(
+                        time,
+                        key: const ValueKey('video-call-timer'),
+                        style: AppTypography.bodyBold.copyWith(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
                 if (freeTrialSeconds > 0) ...[

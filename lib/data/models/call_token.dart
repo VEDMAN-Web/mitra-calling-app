@@ -1,7 +1,8 @@
 import '../../core/constants/app_strings.dart';
 import '../../core/network/api_config.dart';
-import '../../core/network/chat_log.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/network/chat_log.dart';
+import 'diamond_balance_response.dart';
 
 /// Body of `POST /api/calls/agora-token`:
 /// `{callId, channel, token, uid?, publisherUid?, videoUrl?, isDirectVideo?,
@@ -22,6 +23,9 @@ class CallToken {
     this.intervalSeconds,
     this.isFreeTrial = false,
     this.freeCallSeconds = 0,
+    this.diamondBalance,
+    this.showTimer,
+    this.lowDiamondThreshold,
   });
 
   final String channel;
@@ -60,6 +64,15 @@ class CallToken {
   /// Duration of the free trial window returned by the server (e.g. 30, or 0).
   final int freeCallSeconds;
 
+  /// Current user diamond balance returned by `POST /api/calls/agora-token`.
+  final int? diamondBalance;
+
+  /// Explicit timer visibility flag from backend (`false` when balance > 100).
+  final bool? showTimer;
+
+  /// Low-diamond warning threshold returned by backend (default 20).
+  final int? lowDiamondThreshold;
+
   /// True when this token should use Direct Video playback + background Agora.
   bool get usesDirectVideo =>
       isDirectVideo || (videoUrl != null && videoUrl!.isNotEmpty);
@@ -82,6 +95,14 @@ class CallToken {
           ? rawFreeSeconds.toInt()
           : (int.tryParse('$rawFreeSeconds') ?? 0);
       final isFreeTrial = json['isFreeTrial'] == true || freeCallSeconds > 0;
+      final diamondBalance = readDiamondBalance(json);
+      final showTimer = json['showTimer'] is bool
+          ? json['showTimer'] as bool
+          : null;
+      final rawThreshold = json['lowDiamondThreshold'];
+      final lowDiamondThreshold = rawThreshold is num
+          ? rawThreshold.toInt()
+          : int.tryParse('$rawThreshold');
       if (channel is String &&
           channel.isNotEmpty &&
           token is String &&
@@ -105,6 +126,12 @@ class CallToken {
           freeCallSeconds: freeCallSeconds > 0
               ? freeCallSeconds
               : (isFreeTrial ? 30 : 0),
+          diamondBalance: diamondBalance,
+          showTimer: showTimer,
+          lowDiamondThreshold: lowDiamondThreshold != null &&
+                  lowDiamondThreshold > 0
+              ? lowDiamondThreshold
+              : null,
         );
       }
     }

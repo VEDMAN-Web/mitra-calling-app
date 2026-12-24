@@ -769,7 +769,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         isFreeCall: state.isFreeCall,
         maxCallDuration: state.isFreeCall
             ? const Duration(seconds: 30)
-            : const Duration(seconds: 59),
+            : null,
         onAllVideosWatched: () => allVideosWatched = true,
         onNoUnwatchedVideos: () => send(
           const DiscoverVideoCallPlaybackFailed(noUnwatchedVideos: true),
@@ -792,9 +792,31 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           }
         },
         onServerEnded: (reason, seconds) {
-          send(DiscoverVideoCallEnded(allVideosWatched: allVideosWatched));
+          final noVideosEnded = reason == 'no_videos';
+          send(
+            DiscoverVideoCallEnded(
+              allVideosWatched: allVideosWatched || noVideosEnded,
+            ),
+          );
           if (!diamonds.isClosed) {
             diamonds.add(const DiamondBalanceRequested(silent: true));
+          }
+          if (noVideosEnded) {
+            if (mounted) {
+              unawaited(
+                showPartnerBusyDialog(
+                  this.context,
+                  partnerName: profile.name,
+                  avatarUrl: profile.selfieUrl,
+                  isNoVideos: true,
+                ).whenComplete(() {
+                  if (wasIncomingRecordedCall && mounted) {
+                    unawaited(_handleIncomingRecordedCallFinished(profile));
+                  }
+                }),
+              );
+            }
+            return;
           }
           if (reason == 'out_of_diamonds') {
             if (wasFreeCall) {

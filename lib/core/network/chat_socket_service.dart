@@ -354,6 +354,7 @@ class ChatSocketService {
     'call:diamonds_deducted',
     'call:free_trial_started',
     'call:low_diamonds',
+    'call:next_video',
     'call:emoji',
   ];
 
