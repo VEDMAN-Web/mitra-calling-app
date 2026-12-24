@@ -23,6 +23,8 @@ import 'package:mitra_user_app/features/real_call/bloc/real_call_bloc.dart';
 import 'package:mitra_user_app/features/video_call/view/video_call_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_video_platform.dart';
+
 const _partner = ProfileModel(id: 'p1', name: 'Meera', isReal: false);
 
 class _FakeApi extends Fake implements ApiService {
@@ -309,6 +311,7 @@ void main() {
       WidgetTester tester, {
       bool failInit = false,
       CallToken? initialToken,
+      bool realPlayer = false,
     }) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -347,10 +350,12 @@ void main() {
               profile: _partner,
               initialToken: initialToken,
               microphone: _FakeMic(),
-              directVideoPlayerFactory: (url) {
-                player = _FakeDirectVideoPlayer(url, failInit: failInit);
-                return player;
-              },
+              directVideoPlayerFactory: realPlayer
+                  ? null
+                  : (url) {
+                      player = _FakeDirectVideoPlayer(url, failInit: failInit);
+                      return player;
+                    },
               onEnd: () => events.add('end'),
               onServerEnded: (r, s) => serverEnded.add((r, s)),
               onDiamondBalanceUpdated: balances.add,
@@ -375,6 +380,28 @@ void main() {
       balances = [];
       errorMessages = [];
     });
+
+    testWidgets(
+      'the video goes on by itself when joining Agora or a sound stops it',
+      (tester) async {
+        final platform = FakeVideoPlatform.install();
+        await pumpDirectScreen(tester, realPlayer: true);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(events, ['started']);
+        expect(platform.plays, 1);
+
+        for (var n = 2; n <= 3; n++) {
+          platform.stopFromOutside();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(platform.plays, n);
+        }
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 1));
+        expect(platform.plays, 3, reason: 'not after the call');
+      },
+    );
 
     testWidgets(
       'plays videoUrl immediately without waiting for publisherUid, joins Agora in background, emits call:joined, and toggles speaker volume',

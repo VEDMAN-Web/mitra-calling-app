@@ -24,6 +24,17 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   static FakeVideoPlatform install() =>
       VideoPlayerPlatform.instance = FakeVideoPlatform();
 
+  /// How often play was asked for.
+  int plays = 0;
+
+  /// Something outside the app stops the video (a sound, a phone event).
+  void stopFromOutside() => _events[_next - 1]!.add(
+    VideoEvent(
+      eventType: VideoEventType.isPlayingStateUpdate,
+      isPlaying: false,
+    ),
+  );
+
   void complete() => _events[_next - 1]!.add(
     VideoEvent(eventType: VideoEventType.completed),
   );
@@ -60,7 +71,7 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   Future<void> dispose(int playerId) async {}
 
   @override
-  Future<void> play(int playerId) async {}
+  Future<void> play(int playerId) async => plays++;
 
   @override
   Future<void> pause(int playerId) async {}

@@ -109,9 +109,7 @@ class _LoginView extends StatelessWidget {
                         FadeSlideIn(
                           child: MitraLogo(
                             fontSize: 30,
-                            name: AppStrings.loginAppName,
                             color: AppColors.heading,
-                            heartColor: AppColors.pinkDeep,
                           ),
                         ),
                         SizedBox(height: AppDimensions.xxl),
@@ -139,11 +137,14 @@ class _LoginView extends StatelessWidget {
                       children: [
                         FadeSlideIn(
                           delay: const Duration(milliseconds: 160),
-                          child: Text(
-                            AppStrings.loginHeadline,
-                            textAlign: TextAlign.center,
-                            style: AppTypography.screenTitle.copyWith(
-                              height: 1.22,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              AppStrings.loginHeadline,
+                              textAlign: TextAlign.center,
+                              style: AppTypography.screenTitle.copyWith(
+                                height: 1.22,
+                              ),
                             ),
                           ),
                         ),

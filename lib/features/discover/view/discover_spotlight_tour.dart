@@ -47,13 +47,15 @@ class DiscoverSpotlightTour {
   );
 
   static OverlayEntry? _entry;
-  static bool _showing = false;
+
+  /// The tour is on screen.
+  static final ValueNotifier<bool> visible = ValueNotifier(false);
   static bool _startupReady = false;
   static bool _discoverReady = false;
   static bool _checkedPrefs = false;
   static bool _alreadySeen = false;
 
-  static bool get isShowing => _showing;
+  static bool get isShowing => visible.value;
 
   /// Marks that Home's startup popups (force update, purchase dialog,
   /// permissions sheet) have finished, and starts the tour if Discover is
@@ -80,7 +82,7 @@ class DiscoverSpotlightTour {
     BuildContext context, {
     required bool Function() canShow,
   }) async {
-    if (_showing || !_startupReady || !_discoverReady) return;
+    if (isShowing || !_startupReady || !_discoverReady) return;
     if (!_checkedPrefs) {
       _checkedPrefs = true;
       try {
@@ -94,7 +96,7 @@ class DiscoverSpotlightTour {
 
     // Wait briefly so card FadeSlideIn animations settle before measuring rects.
     await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!context.mounted || _showing || _alreadySeen || !canShow()) return;
+    if (!context.mounted || isShowing || _alreadySeen || !canShow()) return;
 
     final steps = <_SpotlightStep>[
       _SpotlightStep(
@@ -133,15 +135,17 @@ class DiscoverSpotlightTour {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
 
-    _showing = true;
+    visible.value = true;
     _alreadySeen = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(prefsKey, true);
     } catch (_) {}
 
+    // A call started meanwhile and dismissed the tour.
+    if (!isShowing) return;
     if (!context.mounted) {
-      _showing = false;
+      visible.value = false;
       return;
     }
 
@@ -160,7 +164,7 @@ class DiscoverSpotlightTour {
   static void dismiss() {
     final entry = _entry;
     _entry = null;
-    _showing = false;
+    visible.value = false;
     if (entry != null && entry.mounted) {
       entry.remove();
       entry.dispose();
@@ -412,6 +416,7 @@ class _TooltipCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             step.description,
+            textAlign: TextAlign.justify,
             style: AppTypography.body.copyWith(
               fontSize: 13.5,
               height: 1.42,

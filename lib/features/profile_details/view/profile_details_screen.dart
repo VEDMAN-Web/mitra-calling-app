@@ -219,6 +219,7 @@ class _TopBar extends StatelessWidget {
               buildWhen: (a, b) => a.balance != b.balance,
               builder: (context, state) => CoinChip(
                 coins: state.balance,
+                compact: MediaQuery.sizeOf(context).width < 350,
                 onTap: () async {
                   final diamonds = context.read<DiamondBloc>();
                   await showDiamondPurchaseDialog(context);
@@ -421,7 +422,7 @@ class _Content extends StatelessWidget {
   }
 }
 
-/// Name (and ID) on the left, online status on the right.
+/// Name on the left, online status on the right.
 class _NameRow extends StatelessWidget {
   const _NameRow({required this.profile});
 
@@ -433,23 +434,11 @@ class _NameRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                profile.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.sectionTitle.copyWith(
-                  fontSize: 28,
-                  letterSpacing: -0.6,
-                  height: 1.15,
-                  color: AppColors.heading,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(profile.displayId, style: AppTypography.caption),
-            ],
+          child: Text(
+            profile.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.screenTitle.copyWith(fontSize: 31),
           ),
         ),
         const SizedBox(width: AppDimensions.md),
@@ -508,6 +497,7 @@ class _AboutSection extends StatelessWidget {
             decoration: Glass.card(radius: AppDimensions.radiusMd),
             child: Text(
               bio,
+              textAlign: TextAlign.justify,
               style: AppTypography.body.copyWith(
                 fontSize: 14.5,
                 color: const Color(0xFF4A3D5E),

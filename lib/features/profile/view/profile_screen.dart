@@ -18,6 +18,7 @@ import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/screen_header.dart';
 import '../../../core/widgets/shimmer.dart';
+import '../../../data/models/diamond_package_model.dart';
 import '../../../data/models/guest_user_model.dart';
 import '../../../data/models/profile_menu_item.dart';
 import '../../delete_account/view/delete_account_dialog.dart';
@@ -288,7 +289,7 @@ class _ProfileDiamondStatCard extends StatelessWidget {
       return _StatCard(
         key: const ValueKey('stat-coins'),
         leading: const CoinIcon(size: 26),
-        value: '$fallbackBalance',
+        value: DiamondPackageModel.groupThousands('$fallbackBalance'),
         label: AppStrings.coinBalanceLabel,
       );
     }
@@ -303,7 +304,7 @@ class _ProfileDiamondStatCard extends StatelessWidget {
         return _StatCard(
           key: const ValueKey('stat-coins'),
           leading: const CoinIcon(size: 26),
-          value: '$balance',
+          value: DiamondPackageModel.groupThousands('$balance'),
           label: AppStrings.coinBalanceLabel,
         );
       },
@@ -480,7 +481,10 @@ class _StatCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(label, style: AppTypography.caption),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, style: AppTypography.caption),
+          ),
         ],
       ),
     );

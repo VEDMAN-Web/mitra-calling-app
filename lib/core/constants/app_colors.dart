@@ -72,11 +72,4 @@ class AppColors {
     end: Alignment.bottomRight,
     colors: [Color(0xFFFFF1B8), Color(0xFFFFD24A), Color(0xFFEDAA14)],
   );
-
-  static const LinearGradient walletCardGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFFFF3C4), Color(0xFFFFD964), Color(0xFFF2B21B)],
-    stops: [0, 0.45, 1],
-  );
 }

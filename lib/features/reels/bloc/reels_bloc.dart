@@ -10,7 +10,7 @@ import '../../../data/repositories/discover_repository.dart';
 part 'reels_event.dart';
 part 'reels_state.dart';
 
-/// The Reels tab: `GET /api/discover/reels?limit=10`, with paging and the
+/// The Reels tab: `GET /api/discover/reels?limit=50`, with paging and the
 /// existing favorite API (`POST /api/discover/{partnerId}/favorite`).
 class ReelsBloc extends Bloc<ReelsEvent, ReelsState> {
   ReelsBloc({required DiscoverRepository repository})
@@ -23,7 +23,9 @@ class ReelsBloc extends Bloc<ReelsEvent, ReelsState> {
     on<ReelFavoriteSynced>(_onFavoriteSynced);
   }
 
-  static const int pageSize = 10;
+  /// The most the server gives at once: partners without a usable reel are
+  /// left out, so a small batch could come out empty.
+  static const int pageSize = 50;
 
   final DiscoverRepository _repository;
 

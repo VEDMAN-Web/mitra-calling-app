@@ -23,7 +23,8 @@ class AppStrings {
 
   // Brand names stay as written in every language.
   static const String appName = 'Crush Call';
-  static const String loginAppName = 'CRUSH CALL';
+  static String get splashTagline =>
+      _t('Say hello. Start a call.', 'नमस्ते कहें। कॉल शुरू करें।');
 
   static String get quickLogin => _t('Quick Login', 'त्वरित लॉगिन');
   static String get termsCheckbox =>
@@ -31,6 +32,24 @@ class AppStrings {
   static String get agreeTitle => _t(
     'Please read and agree to the following terms',
     'कृपया निम्नलिखित शर्तें पढ़ें और सहमति दें',
+  );
+  static String get agreeIntro => _t('Before you start', 'शुरू करने से पहले');
+  static String get agreeAgeTitle =>
+      _t('Only for adults', 'केवल वयस्कों के लिए');
+  static String get agreeAgeText => _t(
+    'You must be 18 or older to use Crush Call.',
+    'Crush Call इस्तेमाल करने के लिए आपकी उम्र 18 साल या ज़्यादा होनी चाहिए।',
+  );
+  static String get agreeKindTitle => _t('Be respectful', 'सम्मान से पेश आएं');
+  static String get agreeKindText => _t(
+    'Nudity, abuse or threats get you banned.',
+    'नग्नता, गाली-गलौज या धमकी पर आपको बैन किया जाएगा।',
+  );
+  static String get agreeRecordedTitle =>
+      _t('Live and recorded calls', 'लाइव और रिकॉर्ड की गई कॉल');
+  static String get agreeRecordedText => _t(
+    'Some calls are recorded videos. They always say so.',
+    'कुछ कॉल रिकॉर्ड किए गए वीडियो हैं। उन पर यह लिखा होता है।',
   );
   static String get userAgreement => _t('User agreement', 'उपयोगकर्ता समझौता');
   static String get privacyPolicy => _t('Privacy Policy', 'गोपनीयता नीति');
@@ -90,9 +109,17 @@ class AppStrings {
   );
   static String get buyDiamondsTitle => _t('Buy Diamonds', 'डायमंड खरीदें');
   static String get buyDiamondsSubtitle => _t(
-    'Get diamonds to make video calls, chat and unlock premium features.',
-    'वीडियो कॉल करने, चैट करने और प्रीमियम सुविधाओं को अनलॉक करने के लिए '
-        'डायमंड प्राप्त करें।',
+    'Use them for video calls, chats and gifts.',
+    'वीडियो कॉल, चैट और गिफ़्ट के लिए इस्तेमाल करें।',
+  );
+  /// The button under the packs: what you get and what you pay.
+  static String getDiamondsFor(String diamonds, String price) => _t(
+    'Get $diamonds diamonds · $price',
+    '$diamonds डायमंड लें · $price',
+  );
+  static String get securePayment => _t(
+    'Secure payment. Added to your balance right away.',
+    'सुरक्षित भुगतान। तुरंत आपके बैलेंस में जुड़ेंगे।',
   );
   static String get buyDiamondsUnit => _t('Diamonds', 'डायमंड');
   static String get buyDiamondsBestValue =>
@@ -270,6 +297,13 @@ class AppStrings {
     'Your diamonds ran out. The call ended.',
     'आपके डायमंड खत्म हो गए। कॉल समाप्त हो गई।',
   );
+  static String keepTalkingTitle(String name) => name.isEmpty
+      ? _t('Keep talking', 'बात जारी रखें')
+      : _t('Keep talking to $name', '$name से बात जारी रखें');
+  static String get keepTalkingHint => _t(
+    'Your free call is over. Add diamonds to call again.',
+    'आपकी मुफ़्त कॉल पूरी हो गई। फिर से कॉल करने के लिए डायमंड जोड़ें।',
+  );
   static String freeTrialBanner([int seconds = 30]) =>
       _t('${seconds}s Free Call', '$seconds सेकंड मुफ़्त कॉल');
   static String freeTrialEndedPrompt([int seconds = 30]) => _t(
@@ -408,6 +442,12 @@ class AppStrings {
   static String get callRejected => _t('Rejected', 'अस्वीकृत');
   static String get callMissed => _t('Missed', 'मिस्ड');
   static String get callVideo => _t('Video call', 'वीडियो कॉल');
+  static String get newMessage => _t('New message', 'नया मैसेज');
+  static String get messageJustNow => _t('now', 'अभी');
+  static String get reply => _t('Reply', 'जवाब दें');
+  static String get chatPhotoMessageHint =>
+      _t('Add a message (optional)', 'मैसेज जोड़ें (वैकल्पिक)');
+  static String get removePhoto => _t('Remove photo', 'फ़ोटो हटाएं');
   static String get chatInputHint => _t('Type a message…', 'एक मैसेज लिखें…');
   static String get chatCallRate => _t('2,100 / Min', '2,100 / मिनट');
   static String get attachImage => _t('Attach a photo', 'एक फ़ोटो संलग्न करें');
@@ -430,13 +470,13 @@ class AppStrings {
   );
   static String get getMoreCoins => _t('Get more coins', 'और कॉइन प्राप्त करें');
   static String get demoPurchases => _t('Demo purchases only', 'केवल डेमो खरीदारी');
-  static String get myWalletTitle => _t('My Wallet', 'मेरा वॉलेट');
+  static String get myWalletTitle => _t('Balance', 'बैलेंस');
   static String get yourDiamonds => _t('Your Diamonds', 'आपके डायमंड');
   static String get diamondsBalanceHint => _t(
-    'Use diamonds for video calls, chats and unlock premium features.',
-    'वीडियो कॉल, चैट के लिए डायमंड का उपयोग करें और प्रीमियम सुविधाएं अनलॉक करें।',
+    'Use them for video calls, chats and gifts.',
+    'वीडियो कॉल, चैट और गिफ़्ट के लिए इस्तेमाल करें।',
   );
-  static String get chooseDiamondPack => _t('Choose a Diamond Pack', 'एक डायमंड पैक चुनें');
+  static String get chooseDiamondPack => _t('Add diamonds', 'डायमंड जोड़ें');
   static String get noDiamondPacks =>
       _t('No diamond packs available', 'कोई डायमंड पैक उपलब्ध नहीं है');
   static String percentOff(int percent) => _t('$percent% Off', '$percent% छूट');

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -63,21 +64,59 @@ class _NetworkDirectVideoPlayer implements DirectVideoPlayer {
   _NetworkDirectVideoPlayer(String url)
     : _controller = VideoPlayerController.networkUrl(
         Uri.parse(url),
-        // Allow ExoPlayer to acquire Android AUDIOFOCUS_GAIN on USAGE_MEDIA
-        // instead of sharing/skipping audio focus during Fake Video Calls.
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
-      );
+        // The app itself holds Android's audio focus during these calls (see
+        // `_prepareDirectAudioFocus`) and asks for it again once Agora has
+        // joined. A player that also managed the focus lost it at that
+        // moment and stopped, which froze the video when Agora joined after
+        // the video had started (typically the first call after installing).
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      ) {
+    _controller.addListener(_keepPlaying);
+  }
 
   final VideoPlayerController _controller;
+
+  /// The call wants the video running.
+  bool _wantsPlay = false;
+  bool _resuming = false;
+
+  /// Starts the video again if anything (a sound, a phone event) stopped it.
+  void _keepPlaying() {
+    final v = _controller.value;
+    if (!_wantsPlay ||
+        _resuming ||
+        !v.isInitialized ||
+        v.isPlaying ||
+        v.isBuffering ||
+        v.hasError) {
+      return;
+    }
+    _resuming = true;
+    Future<void>(() async {
+      try {
+        if (_wantsPlay) await _controller.play();
+      } catch (_) {
+        // The next change tries again.
+      } finally {
+        _resuming = false;
+      }
+    });
+  }
 
   @override
   Future<void> initialize() => _controller.initialize();
 
   @override
-  Future<void> play() => _controller.play();
+  Future<void> play() {
+    _wantsPlay = true;
+    return _controller.play();
+  }
 
   @override
-  Future<void> pause() => _controller.pause();
+  Future<void> pause() {
+    _wantsPlay = false;
+    return _controller.pause();
+  }
 
   @override
   Future<void> setLooping(bool looping) => _controller.setLooping(looping);
@@ -108,14 +147,28 @@ class _NetworkDirectVideoPlayer implements DirectVideoPlayer {
   Widget buildView() {
     final size = _controller.value.size;
     if (size.width > 0 && size.height > 0) {
-      return FittedBox(
-        fit: BoxFit.cover,
-        clipBehavior: Clip.hardEdge,
-        child: SizedBox(
-          width: size.width,
-          height: size.height,
-          child: VideoPlayer(_controller),
-        ),
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: VideoPlayer(_controller),
+            ),
+          ),
+          // Slow internet: say so instead of looking frozen.
+          ValueListenableBuilder(
+            valueListenable: _controller,
+            builder: (_, v, _) => v.isBuffering
+                ? const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
       );
     }
     return AspectRatio(
@@ -127,7 +180,11 @@ class _NetworkDirectVideoPlayer implements DirectVideoPlayer {
   }
 
   @override
-  Future<void> dispose() => _controller.dispose();
+  Future<void> dispose() {
+    _wantsPlay = false;
+    _controller.removeListener(_keepPlaying);
+    return _controller.dispose();
+  }
 }
 
 /// A video call whose partner video plays from `videoUrl` via `video_player`
@@ -158,6 +215,7 @@ class VideoCallScreen extends StatefulWidget {
     this.maxCallDuration,
     this.continuePromptTimeout = const Duration(seconds: 15),
     this.isFreeCall = false,
+    this.onFreeTimeOver,
     this.openPurchaseDialog,
   });
 
@@ -213,15 +271,19 @@ class VideoCallScreen extends StatefulWidget {
   /// How long to wait for the legacy publisher before giving up.
   final Duration publisherTimeout;
 
-  /// Active call duration limit (30 s for first free call; 59 s before
-  /// displaying the Continue Call dialog for normal video calls).
+  /// Active call duration limit (59 s before displaying the Continue Call
+  /// dialog for normal video calls). A free call has its own limit,
+  /// [FreeCallRepository.callSeconds] of video.
   final Duration? maxCallDuration;
 
   /// Timeout waiting for a decision on the 59 s Continue Call dialog.
   final Duration continuePromptTimeout;
 
-  /// True when this call is the newly registered user's first free 30s call.
+  /// True when this call is one of the newly registered user's free calls.
   final bool isFreeCall;
+
+  /// The free seconds are used up (called instead of [onEnd]).
+  final VoidCallback? onFreeTimeOver;
 
   /// Optional override for the Purchase Diamonds dialog (used in widget tests).
   final Future<int?> Function(BuildContext context)? openPurchaseDialog;
@@ -305,7 +367,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
   DateTime? _lastEmojiSentAt;
   late bool _isFreeCall = widget.isFreeCall;
   late int _freeCallSeconds = widget.isFreeCall
-      ? (widget.maxCallDuration?.inSeconds ?? 30)
+      ? FreeCallRepository.callSeconds
       : 0;
 
   /// End is ignored for [_endGuard] after the screen opens.
@@ -327,7 +389,8 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _publisherTimer = Timer(widget.publisherTimeout, () {
       _onStreamError('no publisher joined');
     });
-    _startMaxDurationTimer();
+    // A free call's seconds count from the moment the video plays.
+    if (!_isFreeCall) _startMaxDurationTimer();
     _connectToAgora();
     _setUpCamera();
     unawaited(_loadEmojis());
@@ -425,9 +488,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
         widget.onAllVideosWatched?.call();
       }
       if (token.isFreeTrial && !_isFreeCall) {
-        _activateFreeTrial(
-          token.freeCallSeconds > 0 ? token.freeCallSeconds : 30,
-        );
+        _activateFreeTrial(token.freeCallSeconds);
       }
       if (_videoDone) return;
 
@@ -587,6 +648,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
       _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
         if (mounted) setState(() => _elapsed = t.tick);
       });
+      if (_isFreeCall) _startMaxDurationTimer();
       setState(
         () => _partnerView = KeyedSubtree(
           key: const ValueKey('video-call-partner-direct-view'),
@@ -780,9 +842,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
         final rawFree = event.data['freeCallSeconds'];
         final freeSeconds = rawFree is num
             ? rawFree.toInt()
-            : (int.tryParse('$rawFree') ?? 30);
+            : (int.tryParse('$rawFree') ?? 0);
         _markFreeCallUsedSafely();
-        _activateFreeTrial(freeSeconds > 0 ? freeSeconds : 30);
+        _activateFreeTrial(freeSeconds);
       case 'call:next_video':
         if (event.data['allVideosWatched'] == true) {
           widget.onAllVideosWatched?.call();
@@ -926,6 +988,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
       if (mounted) setState(() => _elapsed = t.tick);
     });
+    if (_isFreeCall) _startMaxDurationTimer();
     // Built once: a new view on every timer tick would reset the video.
     setState(
       () => _partnerView = KeyedSubtree(
@@ -1002,21 +1065,22 @@ class _VideoCallViewState extends State<VideoCallScreen>
     return true;
   }
 
-  void _activateFreeTrial(int freeSeconds) {
+  /// The server made this a free call of [serverSeconds] (0: not said).
+  void _activateFreeTrial(int serverSeconds) {
     final wasFree = _isFreeCall;
     _isFreeCall = true;
-    _freeCallSeconds = freeSeconds;
+    _freeCallSeconds = serverSeconds > 0
+        ? math.min(serverSeconds, FreeCallRepository.callSeconds)
+        : FreeCallRepository.callSeconds;
     if (!wasFree && !_closed && !_ended) {
-      final remaining = freeSeconds - _elapsed;
       _maxDurationTimer?.cancel();
-      if (remaining <= 0) {
-        _endCallOnce(sendCallEnd: true, leaveNow: true);
-        return;
+      // Not playing yet: the timer starts with the video.
+      if (_playbackStarted) {
+        _maxDurationTimer = Timer(
+          Duration(seconds: math.max(0, _freeCallSeconds - _elapsed)),
+          _onMaxDurationReached,
+        );
       }
-      _maxDurationTimer = Timer(
-        Duration(seconds: remaining),
-        _onMaxDurationReached,
-      );
     }
     if (mounted) setState(() {});
   }
@@ -1103,7 +1167,11 @@ class _VideoCallViewState extends State<VideoCallScreen>
         'max free call duration ($_freeCallSeconds s) reached',
         partnerId: widget.profile.id,
       );
-      _endCallOnce(sendCallEnd: true, leaveNow: true);
+      _endCallOnce(
+        sendCallEnd: true,
+        leaveNow: true,
+        then: widget.onFreeTimeOver,
+      );
       return;
     }
     if (_continueDialogOpen) return;
@@ -1167,7 +1235,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _endCallOnce(sendCallEnd: true, leaveNow: true);
   }
 
-  void _endCallOnce({required bool sendCallEnd, required bool leaveNow}) {
+  /// [then] is told instead of [VideoCallScreen.onEnd], when given.
+  void _endCallOnce({
+    required bool sendCallEnd,
+    required bool leaveNow,
+    VoidCallback? then,
+  }) {
     if (_closed || _ended) return;
     _ended = true;
     _videoDone = true;
@@ -1197,7 +1270,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     if (leaveNow && callId != null && !_endedByServer) {
       _stopPublisher(callId, reason: 'endCallOnce(leaveNow)');
     }
-    widget.onEnd();
+    (then ?? widget.onEnd)();
   }
 
   Future<void> _endCallAndSync(String callId) async {
@@ -1543,9 +1616,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
                       profile: profile,
                       time: _format(_elapsed),
                       showTimer: _showTimer,
-                      freeTrialSeconds: _isFreeCall
-                          ? (_freeCallSeconds > 0 ? _freeCallSeconds : 30)
-                          : 0,
+                      recorded: widget.initiatedBy == CallerRole.partner,
                     ),
                     const Spacer(),
                     if (_playbackStarted &&
@@ -1633,13 +1704,15 @@ class _CallHeader extends StatelessWidget {
     required this.profile,
     required this.time,
     this.showTimer = true,
-    this.freeTrialSeconds = 0,
+    this.recorded = false,
   });
 
   final ProfileModel profile;
   final String time;
   final bool showTimer;
-  final int freeTrialSeconds;
+
+  /// An automatic call: the caller's video was recorded earlier.
+  final bool recorded;
 
   @override
   Widget build(BuildContext context) {
@@ -1710,7 +1783,9 @@ class _CallHeader extends StatelessWidget {
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
-                              AppStrings.videoCallLabel,
+                              recorded
+                                  ? AppStrings.recordedVideo
+                                  : AppStrings.videoCallLabel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.captionSmall.copyWith(
@@ -1726,24 +1801,6 @@ class _CallHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (freeTrialSeconds > 0) ...[
-            const SizedBox(height: AppDimensions.sm),
-            Container(
-              key: const ValueKey('video-call-free-trial-pill'),
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-              decoration: BoxDecoration(
-                gradient: AppColors.goldGradient,
-                borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-              ),
-              child: Text(
-                AppStrings.freeTrialBanner(freeTrialSeconds),
-                style: AppTypography.caption.copyWith(
-                  color: AppColors.onGold,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );

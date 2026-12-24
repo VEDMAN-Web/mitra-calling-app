@@ -15,6 +15,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/coin_icon.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../data/models/diamond_package_model.dart';
 import '../../../data/models/gift_model.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
@@ -275,7 +276,7 @@ class _SendGiftSheetState extends State<_SendGiftSheet> {
                             const CoinIcon(size: 16),
                             const SizedBox(width: 4),
                             Text(
-                              '$_balance',
+                              DiamondPackageModel.groupThousands('$_balance'),
                               key: const ValueKey('gift-sheet-balance'),
                               style: AppTypography.bodyBold.copyWith(
                                 color: AppColors.heading,

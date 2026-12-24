@@ -21,6 +21,7 @@ import '../../../core/notifications/message_notification_service.dart';
 import '../../../core/notifications/onesignal_push_service.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/router/popup_route_observer.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../data/models/chat_message.dart';
 import '../../../data/models/chat_preview.dart';
@@ -224,58 +225,50 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   Route<void>? _incomingRoute;
   ModalRoute<Object?>? _homeRoute;
   bool _appActive = true;
-  bool _schedulerInitialized = false;
   bool _checkingIncomingRecordedCall = false;
   Timer? _backgroundCallEndTimer;
+
+  /// The start-up pop-ups (diamonds, permissions) and the tour are over.
+  bool _startupDone = false;
 
   bool get _onDiscoverScreen =>
       context.read<HomeBloc>().state.tabIndex == 0 &&
       (_homeRoute?.isCurrent ?? true);
 
-  /// Starts the automatic incoming call scheduler when the user first reaches
-  /// the loaded Discover screen after launch/login. Once started, it runs
-  /// across all screens while in the foreground, pausing only when a call is
-  /// active/ringing or the app is backgrounded. After all 3 calls finish, it
-  /// disposes for the rest of this app session; a fresh app launch starts a
-  /// fresh sequence of 3 calls.
+  /// The Reels are showing.
+  bool get _onReels =>
+      context.read<HomeBloc>().state.tabIndex == 1 &&
+      (_homeRoute?.isCurrent ?? true);
+
+  /// Automatic incoming calls: the first 7 s after the start-up pop-ups and
+  /// the tour are over, then one 10 s after every call has ended, on any
+  /// screen but Reels. They wait while a pop-up is open, another call is on
+  /// or the app is in the background.
   void _syncRecordedCalls() {
     if (!mounted || !context.read<StartupPopups>().recordedCalls) return;
+    _recordedCallsAllowed ? _recordedCalls.start() : _recordedCalls.cancel();
+  }
+
+  bool get _recordedCallsAllowed =>
+      _startupDone &&
+      _appActive &&
+      !_onReels &&
+      !PopupRouteObserver.isOpen.value &&
+      !DiscoverSpotlightTour.isShowing &&
+      _incomingRoute == null &&
+      !_checkingIncomingRecordedCall &&
+      _noCallGoingOn &&
+      _recordedCallers.isNotEmpty;
+
+  /// Who can call: online partners of the Discover list who are not real.
+  List<ProfileModel> get _recordedCallers {
     final discover = context.read<DiscoverBloc>().state;
-    final discoverLoaded = discover.status == DiscoverStatus.success;
-    final hasEligible = discover.profiles.any(
-      (p) => !p.isReal && p.isOnline && p.id.isNotEmpty,
-    );
-
-    if (_schedulerInitialized &&
-        !_recordedCalls.hasPending &&
-        _incomingRoute == null &&
-        !_checkingIncomingRecordedCall &&
-        _noCallGoingOn) {
-      _recordedCalls.dispose();
-      return;
-    }
-
-    if (!_schedulerInitialized) {
-      if (!(_appActive &&
-          _onDiscoverScreen &&
-          discoverLoaded &&
-          hasEligible &&
-          _incomingRoute == null &&
-          !_checkingIncomingRecordedCall &&
-          _noCallGoingOn)) {
-        return;
-      }
-      _schedulerInitialized = true;
-    }
-
-    final canRun =
-        _appActive &&
-        discoverLoaded &&
-        hasEligible &&
-        _incomingRoute == null &&
-        !_checkingIncomingRecordedCall &&
-        _noCallGoingOn;
-    canRun ? _recordedCalls.start() : _recordedCalls.cancel();
+    if (discover.status != DiscoverStatus.success) return const [];
+    final seen = <String>{};
+    return [
+      for (final p in discover.profiles)
+        if (!p.isReal && p.isOnline && p.id.isNotEmpty && seen.add(p.id)) p,
+    ];
   }
 
   /// No other call may be ringing, being set up or on.
@@ -283,26 +276,26 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       !context.read<DiscoverVideoCallBloc>().state.isCallActive &&
       !context.read<RealCallBloc>().state.isCallActive;
 
-  /// A call is due: a random partner of the Discover list who is online and
-  /// not real rings over whichever screen is currently active. Nobody
-  /// eligible, or another call active: skipped.
+  /// Who rang already; nobody rings twice before everyone else has.
+  final Set<String> _rang = {};
+
+  /// A call is due: a random partner rings over whichever screen is showing.
   bool _ringRecordedCall() {
     if (!mounted ||
-        !_appActive ||
-        _incomingRoute != null ||
-        _checkingIncomingRecordedCall) {
+        !_recordedCallsAllowed ||
+        RazorpayPaymentCheckout.isCheckoutOpen) {
       return false;
     }
-    if (!_noCallGoingOn) return false;
-    final discover = context.read<DiscoverBloc>().state;
-    if (discover.status != DiscoverStatus.success) return false;
-    final seen = <String>{};
-    final partners = [
-      for (final p in discover.profiles)
-        if (!p.isReal && p.isOnline && p.id.isNotEmpty && seen.add(p.id)) p,
+    var partners = [
+      for (final p in _recordedCallers)
+        if (!_rang.contains(p.id)) p,
     ];
-    if (partners.isEmpty) return false;
+    if (partners.isEmpty) {
+      _rang.clear();
+      partners = _recordedCallers;
+    }
     final partner = partners[_random.nextInt(partners.length)];
+    _rang.add(partner.id);
     _recordedCalls.cancel();
     MessageNotificationBanner.hide();
     late final Route<void> route;
@@ -327,20 +320,14 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
               callType: 'recorded',
             );
             unawaited(
-              _handleIncomingRecordedCallFinished(
-                partner,
-                outcome: CallOutcomeStatus.declined,
-              ),
+              _recordIncomingOutcome(partner, CallOutcomeStatus.declined),
             );
           }
         },
         onTimeout: () {
           if (_dismissRecordedCall(route)) {
             unawaited(
-              _handleIncomingRecordedCallFinished(
-                partner,
-                outcome: CallOutcomeStatus.missed,
-              ),
+              _recordIncomingOutcome(partner, CallOutcomeStatus.missed),
             );
           }
         },
@@ -359,70 +346,85 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     return true;
   }
 
-  Future<void> _handleIncomingRecordedCallFinished(
-    ProfileModel partner, {
-    CallOutcomeStatus? outcome,
-  }) async {
-    if (outcome != null) {
-      await _recordIncomingOutcome(partner, outcome);
+  /// An answered automatic call is over: the partner's message arrives in
+  /// Messages (and as a banner).
+  Future<void> _sendAfterCallMessage(ProfileModel partner) async {
+    if (!mounted || !_appActive || partner.isReal || partner.id.isEmpty) return;
+    final chatRepo = context.read<ChatRepository>();
+    final message = await context
+        .read<MessageNotificationBloc>()
+        .pickQuickMessage();
+    if (message == null || message.trim().isEmpty) return;
+    try {
+      final saved = await chatRepo.sendPartnerMessageWithResult(
+        partnerId: partner.id,
+        message: message,
+      );
+      ChatLog.log(
+        ChatLog.send,
+        'after-call message saved partnerId=${partner.id} '
+        'conversationId=${saved.conversationId} text="$message"',
+      );
+      if (!mounted) return;
+      final chats = context.read<ChatsBloc>();
+      if (!chats.isClosed) chats.add(const ChatsRefreshed());
+    } catch (e, stack) {
+      ChatLog.failure('after-call message failed', e, stack);
     }
-    if (!mounted || !_appActive) return;
-    await _openIncomingCallChat(partner, sendFakeMessage: !partner.isReal);
   }
 
-  Future<void> _openIncomingCallChat(
-    ProfileModel partner, {
-    required bool sendFakeMessage,
-  }) async {
+  /// The chat with a real partner whose incoming call just finished.
+  Future<void> _openIncomingCallChat(ProfileModel partner) async {
     if (!mounted || _openingIncomingCallChat || partner.id.isEmpty) return;
     _openingIncomingCallChat = true;
     try {
-      String? conversationId;
-      if (sendFakeMessage) {
-        final msgBloc = context.read<MessageNotificationBloc>();
-        final chatRepo = context.read<ChatRepository>();
-        final fakeMessage = await msgBloc.pickQuickMessage();
-        if (fakeMessage != null && fakeMessage.trim().isNotEmpty) {
-          try {
-            final saved = await chatRepo.sendPartnerMessageWithResult(
-              partnerId: partner.id,
-              message: fakeMessage,
-            );
-            if (saved.conversationId.isNotEmpty) {
-              conversationId = saved.conversationId;
-            }
-            ChatLog.log(
-              ChatLog.send,
-              'incoming call fake message saved partnerId=${partner.id} '
-              'conversationId=${conversationId ?? '(none)'} text="$fakeMessage"',
-            );
-            if (mounted) {
-              final chats = context.read<ChatsBloc>();
-              if (!chats.isClosed) chats.add(const ChatsRefreshed());
-            }
-          } catch (e, stack) {
-            ChatLog.failure('incoming call fake message failed', e, stack);
-          }
-        } else {
-          ChatLog.log(
-            ChatLog.send,
-            'incoming call fake message skipped: no quick message from API '
-            '(partnerId=${partner.id})',
-          );
-        }
-      }
-      if (!mounted) return;
       await openPartnerChat(
         context,
         partnerId: partner.id,
         name: partner.name,
         avatar: partner.imageUrl ?? '',
-        conversationId: conversationId,
         rootNavigator: true,
       );
     } finally {
       _openingIncomingCallChat = false;
     }
+  }
+
+  /// Offers diamonds once the call screen is gone: the free seconds with
+  /// this partner are used up.
+  VoidCallback? _offerAfterFreeCall;
+
+  /// The free seconds with [partner] are used up: offers diamonds. Bought:
+  /// the call goes on. Closed: Messages opens.
+  Future<void> _offerDiamondsAfterFreeCall(
+    ProfileModel partner, {
+    required bool wasAutomatic,
+  }) async {
+    if (!mounted || _ranOutDialogOpen) return;
+    _ranOutDialogOpen = true;
+    int? balance;
+    try {
+      balance = await showDiamondPurchaseDialog(
+        context,
+        title: AppStrings.keepTalkingTitle(partner.name),
+        subtitle: AppStrings.keepTalkingHint,
+      );
+    } finally {
+      _ranOutDialogOpen = false;
+    }
+    if (!mounted) return;
+    if (balance == null) return _openMessages();
+    context.read<DiamondBloc>().add(DiamondBalanceUpdated(balance));
+    context.read<DiscoverVideoCallBloc>().add(
+      wasAutomatic
+          ? DiscoverRecordedCallAccepted(partner)
+          : DiscoverVideoCallRequested(partner),
+    );
+  }
+
+  void _openMessages() {
+    Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+    context.read<HomeBloc>().add(const HomeTabChanged(2));
   }
 
   Future<void> _recordIncomingOutcome(
@@ -479,7 +481,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final hasFreeCall =
         !freeCall.isFreeCallUsed &&
         (freeCall.hasAvailableFreeCall ||
-            (profileUser != null && profileUser.freeCallAvailable));
+            (profileUser?.freeCallAvailable ?? false));
     try {
       if (hasFreeCall) {
         if (!mounted || !_noCallGoingOn) return;
@@ -515,10 +517,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         }
         final purchasedBalance = await showDiamondPurchaseDialog(context);
         if (!mounted) return;
-        if (purchasedBalance == null) {
-          unawaited(_handleIncomingRecordedCallFinished(partner));
-          return;
-        }
+        if (purchasedBalance == null) return _openMessages();
         knownBalance = purchasedBalance;
         if (!diamonds.isClosed) {
           diamonds.add(DiamondBalanceUpdated(purchasedBalance));
@@ -761,7 +760,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     _videoCallRoute = null;
     
     final profile = state.videoCall;
+    final offer = _offerAfterFreeCall;
+    _offerAfterFreeCall = null;
     if (profile == null) {
+      offer?.call();
       _syncRecordedCalls();
       return;
     }
@@ -779,6 +781,18 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
 
     var allVideosWatched = false;
+    void freeTimeOver() {
+      _offerAfterFreeCall = () => unawaited(
+        _offerDiamondsAfterFreeCall(
+          profile,
+          wasAutomatic: wasIncomingRecordedCall,
+        ),
+      );
+      send(DiscoverVideoCallEnded(allVideosWatched: allVideosWatched));
+      _refreshFreeCalls(profileBloc);
+      if (wasIncomingRecordedCall) unawaited(_sendAfterCallMessage(profile));
+    }
+
     final route = PageRouteBuilder<void>(
       settings: const RouteSettings(name: '/video-call'),
       opaque: true,
@@ -791,16 +805,22 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             ? CallerRole.partner
             : CallerRole.user,
         isFreeCall: state.isFreeCall,
-        maxCallDuration: state.isFreeCall
-            ? const Duration(seconds: 30)
-            : null,
+        onFreeTimeOver: freeTimeOver,
         onAllVideosWatched: () => allVideosWatched = true,
         onNoUnwatchedVideos: () => send(
           const DiscoverVideoCallPlaybackFailed(noUnwatchedVideos: true),
         ),
-        onInsufficientDiamonds: () => send(
-          const DiscoverVideoCallPlaybackFailed(insufficientDiamonds: true),
-        ),
+        onInsufficientDiamonds: () {
+          if (wasFreeCall) {
+            // The server has no free call left for this user.
+            unawaited(freeCall.clearEligibility());
+            freeTimeOver();
+            return;
+          }
+          send(
+            const DiscoverVideoCallPlaybackFailed(insufficientDiamonds: true),
+          );
+        },
         onPlaybackError: (msg) =>
             send(DiscoverVideoCallPlaybackFailed(errorMessage: msg)),
         onEnd: () {
@@ -808,14 +828,16 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           if (!diamonds.isClosed) {
             diamonds.add(const DiamondBalanceRequested(silent: true));
           }
-          if (wasIncomingRecordedCall && mounted) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              unawaited(_handleIncomingRecordedCallFinished(profile));
-            });
+          if (wasFreeCall) _refreshFreeCalls(profileBloc);
+          if (wasIncomingRecordedCall) {
+            unawaited(_sendAfterCallMessage(profile));
           }
         },
         onServerEnded: (reason, seconds) {
+          if (reason == 'out_of_diamonds' && wasFreeCall) {
+            freeTimeOver();
+            return;
+          }
           final noVideosEnded = reason == 'no_videos';
           send(
             DiscoverVideoCallEnded(
@@ -834,45 +856,22 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                   avatarUrl: profile.selfieUrl,
                   isNoVideos: true,
                 ).whenComplete(() {
-                  if (wasIncomingRecordedCall && mounted) {
-                    unawaited(_handleIncomingRecordedCallFinished(profile));
+                  if (wasIncomingRecordedCall) {
+                    unawaited(_sendAfterCallMessage(profile));
                   }
                 }),
               );
             }
             return;
           }
-          if (reason == 'out_of_diamonds') {
-            if (wasFreeCall) {
-              unawaited(
-                freeCall.markFreeCallUsed(
-                  userId: this.context.read<TokenManager>().userId,
-                ),
-              );
-            }
-            _consumeLocalFreeTrial(profileBloc);
-          }
-          if (mounted) {
-            final msg = (wasFreeCall && reason == 'out_of_diamonds')
-                ? AppStrings.freeTrialEndedPrompt()
-                : _endedMessage(reason, seconds);
-            _showCallEndedSnackBar(this.context, msg, profile);
-            if (reason == 'out_of_diamonds' &&
-                wasFreeCall &&
-                !_ranOutDialogOpen) {
-              _ranOutDialogOpen = true;
-              showDiamondPurchaseDialog(this.context).whenComplete(() {
-                _ranOutDialogOpen = false;
-                if (wasIncomingRecordedCall && mounted) {
-                  unawaited(_handleIncomingRecordedCallFinished(profile));
-                }
-              });
-            } else if (wasIncomingRecordedCall) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted) return;
-                unawaited(_handleIncomingRecordedCallFinished(profile));
-              });
-            }
+          if (!mounted) return;
+          _showCallEndedSnackBar(
+            this.context,
+            _endedMessage(reason, seconds),
+            profile,
+          );
+          if (wasIncomingRecordedCall) {
+            unawaited(_sendAfterCallMessage(profile));
           }
         },
         onDiamondBalanceUpdated: (balance) {
@@ -893,7 +892,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    
+    PopupRouteObserver.isOpen.addListener(_syncRecordedCalls);
+    DiscoverSpotlightTour.visible.addListener(_syncRecordedCalls);
+
     // Profile Details (opened from Discover or Favorites) uses the same
     // call flow as the Discover video icon, and the chats already loaded.
     final discoverCalls = context.read<DiscoverVideoCallBloc>();
@@ -1050,17 +1051,17 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         const MessageNotificationsStarted(),
       );
     }
-    unawaited(
-      DiscoverSpotlightTour.onStartupPopupsFinished(
-        context,
-        canShow: () =>
-            mounted &&
-            _appActive &&
-            _onDiscoverScreen &&
-            _noCallGoingOn &&
-            _incomingRoute == null,
-      ),
+    await DiscoverSpotlightTour.onStartupPopupsFinished(
+      context,
+      canShow: () =>
+          mounted &&
+          _appActive &&
+          _onDiscoverScreen &&
+          _noCallGoingOn &&
+          _incomingRoute == null,
     );
+    _startupDone = true;
+    _syncRecordedCalls();
   }
 
   /// Whether the Diamond Balance API's latest answer is exactly 0 diamonds.
@@ -1115,13 +1116,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     );
   }
 
-  void _consumeLocalFreeTrial(ProfileBloc profileBloc) {
-    if (profileBloc.isClosed) return;
-    final current = profileBloc.state.user;
-    if (current != null && current.freeCallAvailable) {
-      profileBloc.add(ProfileUserUpdated(current.copyWith(freeCallAvailable: false)));
+  /// A free call was used: asks the server whether another one is left.
+  void _refreshFreeCalls(ProfileBloc profileBloc) {
+    if (!profileBloc.isClosed) {
+      profileBloc.add(const ProfileLoaded(silent: true));
     }
-    profileBloc.add(const ProfileLoaded(silent: true));
   }
 
   /// Real-time / automatic incoming calls setup continues below...
@@ -1197,56 +1196,60 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     )) {
       return;
     }
-    if (!_canShowForegroundBanner()) return;
-    final chats = context.read<ChatsBloc>().state.chats;
-    ChatPreview? match;
-    for (final c in chats) {
-      if (c.id == incoming.conversationId) {
-        match = c;
-        break;
-      }
-    }
-    final partner = ProfileModel(
-      id: match?.partnerId ?? '',
-      name: (match != null && match.name.trim().isNotEmpty)
-          ? match.name
-          : 'New message',
-      avatarUrl: match?.avatar ?? '',
-    );
-    MessageNotificationBanner.show(
-      context,
-      partner: partner,
-      message: body.isNotEmpty ? body : 'New message',
-      onTap: () => _openPushConversation(incoming.conversationId),
-    );
+    unawaited(_showMessageBanner(incoming.conversationId, body: body));
   }
 
   void _onOneSignalForegroundMessage(PushChatMessage message) {
-    if (!mounted || !_canShowForegroundBanner()) return;
-    final chats = context.read<ChatsBloc>().state.chats;
-    ChatPreview? match;
-    for (final c in chats) {
-      if (c.id == message.conversationId) {
-        match = c;
-        break;
-      }
-    }
-    final partner = ProfileModel(
-      id: match?.partnerId ?? '',
-      name: message.title.trim().isNotEmpty
-          ? message.title.trim()
-          : ((match != null && match.name.trim().isNotEmpty)
-                ? match.name
-                : 'New message'),
-      avatarUrl: (message.avatarUrl != null && message.avatarUrl!.isNotEmpty)
-          ? message.avatarUrl!
-          : (match?.avatar ?? ''),
+    unawaited(
+      _showMessageBanner(
+        message.conversationId,
+        name: message.title,
+        avatar: message.avatarUrl,
+        body: message.body,
+      ),
     );
+  }
+
+  /// The banner of a new message, always with who it is from: a first
+  /// message starts a chat that is not in the loaded list yet, so it is
+  /// looked up on the server then.
+  Future<void> _showMessageBanner(
+    String conversationId, {
+    required String body,
+    String name = '',
+    String? avatar,
+  }) async {
+    if (!mounted || !_canShowForegroundBanner()) return;
+    ChatPreview? chat;
+    for (final c in context.read<ChatsBloc>().state.chats) {
+      if (c.id == conversationId) chat = c;
+    }
+    if (chat == null) {
+      try {
+        chat = await context.read<ChatRepository>().findChatById(
+          conversationId,
+        );
+      } catch (_) {
+        // Shown without a photo then.
+      }
+      if (!mounted || !_canShowForegroundBanner()) return;
+    }
+    final sender = [
+      name.trim(),
+      chat?.name.trim() ?? '',
+      AppStrings.newMessage,
+    ].firstWhere((n) => n.isNotEmpty);
     MessageNotificationBanner.show(
       context,
-      partner: partner,
-      message: message.body.isNotEmpty ? message.body : 'New message',
-      onTap: () => _openPushConversation(message.conversationId),
+      partner: ProfileModel(
+        id: chat?.partnerId ?? '',
+        name: sender,
+        avatarUrl: avatar != null && avatar.isNotEmpty
+            ? avatar
+            : chat?.avatar ?? '',
+      ),
+      message: body.isNotEmpty ? body : AppStrings.newMessage,
+      onTap: () => _openPushConversation(conversationId),
     );
   }
 
@@ -1262,6 +1265,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    PopupRouteObserver.isOpen.removeListener(_syncRecordedCalls);
+    DiscoverSpotlightTour.visible.removeListener(_syncRecordedCalls);
     DiscoverSpotlightTour.dismiss();
     _incomingChatSub?.cancel();
     _incomingChatSub = null;
@@ -1289,11 +1294,19 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   }
 
   static const _navItems = [
-    NavItem('Discover', Icons.home_outlined),
-    NavItem('Reels', Icons.play_circle_outline_rounded),
-    NavItem('Chats', Icons.chat_bubble_outline_rounded),
-    NavItem('Diamonds', Icons.diamond_outlined),
-    NavItem('Me', Icons.person_outline_rounded),
+    NavItem('Discover', Icons.explore_outlined, Icons.explore_rounded),
+    NavItem(
+      'Reels',
+      Icons.play_circle_outline_rounded,
+      Icons.play_circle_fill_rounded,
+    ),
+    NavItem(
+      'Chats',
+      Icons.chat_bubble_outline_rounded,
+      Icons.chat_bubble_rounded,
+    ),
+    NavItem('Balance', Icons.diamond_outlined, Icons.diamond_rounded),
+    NavItem('Me', Icons.person_outline_rounded, Icons.person_rounded),
   ];
 
   static const _tabs = [
@@ -1344,8 +1357,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             }
           },
         ),
-        // Automatic incoming calls only run while Discover tab is active and
-        // loaded with eligible partners.
+        // Automatic incoming calls wait while Reels are showing.
         BlocListener<HomeBloc, HomeState>(
           listenWhen: (a, b) => a.tabIndex != b.tabIndex,
           listener: (_, _) => _syncRecordedCalls(),
@@ -1434,7 +1446,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, state) {
             final user = state.user!;
             final freeCall = context.read<FreeCallRepository>();
-            if (user.freeCallAvailable && !freeCall.isFreeCallUsed) {
+            if (user.hasServerFreeCallFlag && !user.freeCallAvailable) {
+              unawaited(freeCall.clearEligibility());
+            } else if (user.freeCallAvailable) {
               unawaited(
                 freeCall.syncWithServer(
                   freeCallAvailable: true,
@@ -1452,7 +1466,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
               b.freeTrialStartedNotice != 0 &&
               b.freeTrialStartedNotice != a.freeTrialStartedNotice,
           listener: (context, _) =>
-              _consumeLocalFreeTrial(context.read<ProfileBloc>()),
+              _refreshFreeCalls(context.read<ProfileBloc>()),
         ),
         // An incoming real call (`isReal == true`) finished (declined,
         // missed/timeout, or accepted and ended): open only that partner's
@@ -1466,9 +1480,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             final partner = state.lastIncomingProfile!;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted || !_appActive) return;
-              unawaited(
-                _openIncomingCallChat(partner, sendFakeMessage: false),
-              );
+              unawaited(_openIncomingCallChat(partner));
             });
           },
         ),
@@ -1485,7 +1497,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                 state.lastEndReason == 'out_of_diamonds' &&
                 state.lastEndWasFreeTrial;
             if (freeTrialOutOfDiamonds) {
-              _consumeLocalFreeTrial(context.read<ProfileBloc>());
+              _refreshFreeCalls(context.read<ProfileBloc>());
             }
             _showCallEndedSnackBar(
               context,
@@ -1499,9 +1511,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                 context.read<DiscoverVideoCallBloc>().state.realCall == null &&
                 !_ranOutDialogOpen) {
               _ranOutDialogOpen = true;
-              showDiamondPurchaseDialog(context).whenComplete(() {
-                _ranOutDialogOpen = false;
-              });
+              showDiamondPurchaseDialog(context)
+                  .then((balance) {
+                    if (balance == null && mounted) _openMessages();
+                  })
+                  .whenComplete(() => _ranOutDialogOpen = false);
             }
           },
         ),

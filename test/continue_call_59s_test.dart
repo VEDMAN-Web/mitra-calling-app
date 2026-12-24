@@ -387,15 +387,14 @@ void main() {
     );
 
     testWidgets(
-      'first free 30s call ends immediately at 30s without Continue Call dialog',
+      'a free call ends after 20 s of video without Continue Call dialog',
       (tester) async {
         await pumpVideoCall(
           tester,
           isFreeCall: true,
-          maxCallDuration: const Duration(seconds: 30),
         );
 
-        await tester.pump(const Duration(seconds: 29));
+        await tester.pump(const Duration(seconds: 19));
         expect(events, ['started']);
         expect(find.byKey(const ValueKey('continue-call-dialog')), findsNothing);
 

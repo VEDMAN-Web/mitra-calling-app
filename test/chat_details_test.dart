@@ -587,7 +587,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('chat-diamonds')),
-            matching: find.text('1250'),
+            matching: find.text('1,250'),
           ),
           findsOneWidget,
         );
@@ -819,6 +819,8 @@ void main() {
       expect(field.controller!.text, 'Hi');
     });
 
+    final preview = find.byKey(const ValueKey('chat-photo-preview'));
+
     testWidgets('attach image: picks, uploads, shows the bubble; message '
         'text and the attach button are unaffected', (tester) async {
       final file = File('${Directory.systemTemp.path}/mitra_chat_pick.png')
@@ -839,6 +841,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('chat-attach-image')));
       await tester.pump();
       expect(picker.opened, 1);
+      // It waits in the bar first.
+      expect(preview, findsOneWidget);
+      expect(repo.sentImages, isEmpty);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await tester.pump();
       expect(repo.sentImages, [('c1', file.path)]);
       // A spinner replaces the icon while it uploads; the Send button is
       // disabled meanwhile too (one upload / send at a time).
@@ -858,7 +866,52 @@ void main() {
       );
       // The saved photo's bubble is now in the list.
       expect(find.byKey(const ValueKey('chat-image-img-1')), findsOneWidget);
+      expect(preview, findsNothing);
+      expect(repo.sent, isEmpty);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a picked photo can be taken out again', (tester) async {
+      final repo = _FakeChatRepo(total: 0);
+      await pump(tester, repo, picker: _FakeImagePicker(path: '/x/photo.png'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-attach-image')));
+      await tester.pumpAndSettle();
+      expect(preview, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat-photo-remove')));
+      await tester.pumpAndSettle();
+      expect(preview, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await tester.pumpAndSettle();
+      expect(repo.sentImages, isEmpty);
+      expect(repo.sent, isEmpty);
+    });
+
+    testWidgets('a photo with a message: both are sent, the photo first', (
+      tester,
+    ) async {
+      final repo = _FakeChatRepo(total: 0);
+      await pump(tester, repo, picker: _FakeImagePicker(path: '/x/photo.png'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-attach-image')));
+      await tester.pumpAndSettle();
+      expect(find.text('Add a message (optional)'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('chat-input')),
+        'Look at this',
+      );
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await tester.pumpAndSettle();
+      expect(repo.sentImages, [('c1', '/x/photo.png')]);
+      expect(repo.sent, hasLength(1));
+      expect(preview, findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('chat-input')))
+            .controller!
+            .text,
+        isEmpty,
+      );
     });
 
     testWidgets('cancelling the gallery sends nothing', (tester) async {
@@ -923,7 +976,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('chat-attach-image')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('chat-send')));
+      await tester.pumpAndSettle();
       expect(repo.sentImages, isEmpty);
+      // The photo stays in the bar for the next try.
+      expect(preview, findsOneWidget);
       expect(
         find.text('Send a text message first to start this chat.'),
         findsOneWidget,

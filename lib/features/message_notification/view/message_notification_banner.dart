@@ -6,9 +6,9 @@ import 'package:flutter/services.dart';
 import '../../../core/call/ringtone_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
+import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/avatar_image.dart';
-import '../../../core/widgets/glass.dart';
 import '../../../data/models/profile_model.dart';
 
 /// "New message" banner at the top of the screen, in the app's toast style
@@ -90,6 +90,8 @@ class _BannerViewState extends State<_BannerView>
       AnimationController(
         vsync: this,
         duration: const Duration(milliseconds: _totalMs),
+        // With animations switched off on the phone it would be gone at once.
+        animationBehavior: AnimationBehavior.preserve,
       )..addStatusListener((status) {
         if (status == AnimationStatus.completed) widget.onFinished();
       });
@@ -165,67 +167,115 @@ class _BannerCard extends StatelessWidget {
   final ProfileModel partner;
   final String message;
 
+  static final _radius = BorderRadius.circular(28);
+
   @override
   Widget build(BuildContext context) {
     return Material(
       color: Colors.transparent,
-      child: Container(
-        padding: const EdgeInsets.all(AppDimensions.md),
-        decoration: Glass.card().copyWith(
+      child: DecoratedBox(
+        // A thin pink to purple edge.
+        decoration: BoxDecoration(
+          borderRadius: _radius,
+          gradient: const LinearGradient(
+            colors: [AppColors.pinkLight, AppColors.purpleBright],
+          ),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x3D2A0F4F),
+              color: Color(0x4D2A0F4F),
               blurRadius: 30,
               offset: Offset(0, 14),
             ),
           ],
         ),
-        child: Row(
-          children: [
-            AvatarImage(asset: partner.imageUrl ?? '', size: 48, radius: 24),
-            const SizedBox(width: AppDimensions.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    partner.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.bodyBold.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.heading,
-                    ),
+        child: Container(
+          margin: const EdgeInsets.all(1.6),
+          padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(26.4),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(2.5),
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: AppColors.buttonGradient,
+                ),
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    message,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
+                  child: AvatarImage(
+                    asset: partner.imageUrl ?? '',
+                    size: 48,
+                    radius: 24,
                   ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(width: AppDimensions.sm),
-            Container(
-              width: 36,
-              height: 36,
-              decoration: const BoxDecoration(
-                gradient: AppColors.buttonGradient,
-                shape: BoxShape.circle,
+              const SizedBox(width: AppDimensions.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            partner.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.sectionTitle.copyWith(
+                              fontSize: 17,
+                              color: AppColors.heading,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          AppStrings.messageJustNow,
+                          style: AppTypography.captionSmall,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      message,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.body.copyWith(
+                        fontSize: 13.5,
+                        height: 1.3,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              child: const Icon(
-                Icons.chat_bubble_rounded,
-                size: 17,
-                color: Colors.white,
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  gradient: AppColors.buttonGradient,
+                  borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+                ),
+                child: Text(
+                  AppStrings.reply,
+                  style: AppTypography.bodyBold.copyWith(
+                    fontSize: 14,
+                    color: Colors.white,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

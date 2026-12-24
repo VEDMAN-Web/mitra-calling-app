@@ -7,142 +7,87 @@ import 'package:mitra_user_app/features/recorded_call/view/incoming_recorded_cal
 
 void main() {
   group('RecordedCallScheduler', () {
-    test('fires at 7s, then waits for explicit start() after decline at 15s and 20s, max 3', () {
-      fakeAsync((async) {
-        var calls = 0;
-        var show = true;
-        late RecordedCallScheduler scheduler;
-        scheduler = RecordedCallScheduler(
-          onDue: () {
-            calls++;
-            return show;
-          },
-        );
+    late int calls;
+    late RecordedCallScheduler scheduler;
 
+    setUp(() {
+      calls = 0;
+      scheduler = RecordedCallScheduler(
+        onDue: () {
+          calls++;
+          return true;
+        },
+      );
+    });
+
+    test('first call after 7 s, every later one 10 s after start()', () {
+      fakeAsync((async) {
         scheduler.start();
         async.elapse(const Duration(seconds: 6));
         expect(calls, 0);
-
         async.elapse(const Duration(seconds: 1));
         expect(calls, 1);
-        expect(scheduler.isRunning, isFalse);
-        expect(scheduler.remainingCount, 2);
 
-        // Next timer must NOT start until start() is called again (after decline/call end).
-        async.elapse(const Duration(seconds: 30));
-        expect(calls, 1);
-
-        // User declines call #1 -> start() schedules call #2 after 15s.
-        scheduler.start();
-        async.elapse(const Duration(seconds: 14));
-        expect(calls, 1);
-        async.elapse(const Duration(seconds: 1));
-        expect(calls, 2);
-        expect(scheduler.remainingCount, 1);
-
-        // User declines call #2 -> start() schedules call #3 after 20s.
-        scheduler.start();
-        async.elapse(const Duration(seconds: 19));
-        expect(calls, 2);
-        async.elapse(const Duration(seconds: 1));
-        expect(calls, 3);
-        expect(scheduler.hasPending, isFalse);
-        expect(scheduler.remainingCount, 0);
-
-        // No 4th call ever fires.
-        scheduler.start();
+        // Nothing until that call is over.
         async.elapse(const Duration(seconds: 60));
-        expect(calls, 3);
+        expect(calls, 1);
+
+        for (var n = 2; n <= 20; n++) {
+          scheduler.start();
+          async.elapse(const Duration(seconds: 9));
+          expect(calls, n - 1);
+          async.elapse(const Duration(seconds: 1));
+          expect(calls, n);
+        }
       });
     });
 
-    test('cancel() pauses timer without advancing and duplicate start() is ignored', () {
+    test('cancel() pauses; start() counts the full delay again', () {
       fakeAsync((async) {
-        var calls = 0;
-        final scheduler = RecordedCallScheduler(
-          onDue: () {
-            calls++;
-            return true;
-          },
-        );
-
-        scheduler.start();
-        scheduler.start(); // duplicate start ignored
+        scheduler
+          ..start()
+          ..start(); // ignored while it is counting
         async.elapse(const Duration(seconds: 5));
-        expect(calls, 0);
-
         scheduler.cancel();
+        expect(scheduler.isRunning, isFalse);
         async.elapse(const Duration(seconds: 20));
         expect(calls, 0);
-        expect(scheduler.remainingCount, 3);
 
-        // Resumes with full 7s delay for call #1.
         scheduler.start();
         async.elapse(const Duration(seconds: 6));
         expect(calls, 0);
         async.elapse(const Duration(seconds: 1));
         expect(calls, 1);
-        expect(scheduler.remainingCount, 2);
       });
     });
 
-    test('skipped onDue() (returns false) does not consume a call slot', () {
+    test('nobody free to call: tries again after the same delay', () {
       fakeAsync((async) {
-        var allow = false;
-        var calls = 0;
+        var free = false;
+        var rang = 0;
         final scheduler = RecordedCallScheduler(
           onDue: () {
-            if (!allow) return false;
-            calls++;
-            return true;
+            if (free) rang++;
+            return free;
           },
-        );
-
-        scheduler.start();
-        async.elapse(const Duration(seconds: 7));
-        expect(calls, 0);
-        expect(scheduler.remainingCount, 3);
-
-        allow = true;
-        scheduler.start();
-        async.elapse(const Duration(seconds: 7));
-        expect(calls, 1);
-        expect(scheduler.remainingCount, 2);
-      });
-    });
-
-    test('dispose() locks scheduler until reset() starts a fresh 3-call sequence', () {
-      fakeAsync((async) {
-        var calls = 0;
-        final scheduler = RecordedCallScheduler(
-          onDue: () {
-            calls++;
-            return true;
-          },
-        );
-
-        scheduler.start();
-        async.elapse(const Duration(seconds: 7));
-        scheduler.start();
-        async.elapse(const Duration(seconds: 15));
-        scheduler.start();
-        async.elapse(const Duration(seconds: 20));
-        expect(calls, 3);
-        expect(scheduler.hasPending, isFalse);
-
+        )..start();
+        async.elapse(const Duration(seconds: 13));
+        expect(rang, 0);
+        free = true;
+        async.elapse(const Duration(seconds: 1));
+        expect(rang, 1);
         scheduler.dispose();
-        expect(scheduler.isDisposed, isTrue);
-        scheduler.start();
-        async.elapse(const Duration(seconds: 60));
-        expect(calls, 3);
+      });
+    });
 
-        scheduler.reset();
-        expect(scheduler.isDisposed, isFalse);
-        expect(scheduler.hasPending, isTrue);
-        expect(scheduler.remainingCount, 3);
-        scheduler.start();
-        async.elapse(const Duration(seconds: 7));
-        expect(calls, 4);
+    test('dispose() ends it for good', () {
+      fakeAsync((async) {
+        scheduler
+          ..start()
+          ..dispose()
+          ..start();
+        async.elapse(const Duration(seconds: 60));
+        expect(calls, 0);
       });
     });
   });

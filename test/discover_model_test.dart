@@ -38,7 +38,6 @@ void main() {
       expect(p.isFavorited, isFalse);
       expect(p.languages, ['English', 'Hindi']);
       expect(p.title, 'Nisha, 29');
-      expect(p.displayId, 'ID C96BFA28');
     });
 
     test('keeps every field, for real and non-real partners', () {

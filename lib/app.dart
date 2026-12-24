@@ -16,6 +16,7 @@ import 'core/permissions/permission_service.dart';
 import 'core/network/dio_client.dart';
 import 'core/network/token_manager.dart';
 import 'core/router/app_router.dart';
+import 'core/router/popup_route_observer.dart';
 import 'core/theme/app_theme.dart';
 import 'data/repositories/auth_repository.dart';
 import 'data/repositories/chat_repository.dart';
@@ -93,6 +94,7 @@ class MitraApp extends StatelessWidget {
         permissionService: permissionService,
         imagePickerService: imagePickerService,
         callEngine: callEngine,
+        paymentCheckout: paymentCheckout,
         startupPopups: startupPopups,
       ),
     );
@@ -106,6 +108,7 @@ class _AppBody extends StatelessWidget {
     required this.permissionService,
     required this.imagePickerService,
     required this.callEngine,
+    required this.paymentCheckout,
     required this.startupPopups,
   });
 
@@ -114,6 +117,7 @@ class _AppBody extends StatelessWidget {
   final PermissionService? permissionService;
   final ImagePickerService? imagePickerService;
   final RealCallEngine? callEngine;
+  final PaymentCheckout? paymentCheckout;
   final StartupPopups startupPopups;
 
   @override
@@ -193,7 +197,7 @@ class _AppBody extends StatelessWidget {
           dispose: (repo) => repo.dispose(),
         ),
         RepositoryProvider<PaymentCheckout>(
-          create: (_) => RazorpayPaymentCheckout(),
+          create: (_) => paymentCheckout ?? RazorpayPaymentCheckout(),
         ),
         RepositoryProvider(
           create: (ctx) => SafetyRepository(apiService: ctx.read<ApiService>()),
@@ -209,8 +213,11 @@ class _AppBody extends StatelessWidget {
             // language at once, with no process restart.
             key: ValueKey(localeState.language),
             navigatorKey: appNavigatorKey,
-            navigatorObservers: [AnalyticsRouteObserver()],
-            title: 'Crush Call: Real Video Calls',
+            navigatorObservers: [
+              AnalyticsRouteObserver(),
+              PopupRouteObserver(),
+            ],
+            title: 'Crush Call',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,
             locale: localeState.language.locale,

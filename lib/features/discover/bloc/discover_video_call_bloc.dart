@@ -89,7 +89,7 @@ class DiscoverVideoCallBloc
     final profile = event.profile;
 
     // Newly registered user's first video call: bypass eligibility check and
-    // run as a 30-second free call; consumed once connected.
+    // run as a free call; consumed once connected.
     if (_freeCall.hasAvailableFreeCall) {
       emit(
         state._copy(
@@ -154,6 +154,7 @@ class DiscoverVideoCallBloc
     Emitter<DiscoverVideoCallState> emit,
   ) {
     if (state.isCallActive || (_isOtherCallActive?.call() ?? false)) return;
+    _freeCall.callStarting();
     ChatLog.fakeCall(
       'recorded incoming call accepted',
       partnerId: event.profile.id,

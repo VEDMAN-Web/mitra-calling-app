@@ -67,6 +67,7 @@ class PrimaryButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              const SizedBox(width: AppDimensions.md),
               if (isLoading)
                 const SizedBox(
                   width: 24,
@@ -82,11 +83,13 @@ class PrimaryButton extends StatelessWidget {
                   const SizedBox(width: AppDimensions.sm),
                 ],
                 Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: labelStyle ?? AppTypography.button,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: labelStyle ?? AppTypography.button,
+                    ),
                   ),
                 ),
                 if (trailingIcon != null) ...[
@@ -94,6 +97,7 @@ class PrimaryButton extends StatelessWidget {
                   Icon(trailingIcon, color: Colors.white, size: 20),
                 ],
               ],
+              const SizedBox(width: AppDimensions.md),
             ],
           ),
         ),

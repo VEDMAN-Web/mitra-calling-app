@@ -211,6 +211,47 @@ class UnauthorizedInterceptor extends Interceptor {
   }
 }
 
+/// Asks again when the server is restarting (it answers 502 / 503 / 504 for a
+/// few seconds then), instead of showing "Server error" at once. Only for
+/// GET: sending anything else twice could do it twice.
+class RetryInterceptor extends Interceptor {
+  RetryInterceptor(
+    this._dio, {
+    this.waits = const [
+      Duration(seconds: 1),
+      Duration(seconds: 2),
+      Duration(seconds: 3),
+    ],
+  });
+
+  final Dio _dio;
+
+  /// How long to wait before each new try.
+  final List<Duration> waits;
+
+  static const String _triesKey = 'retries';
+
+  @override
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final options = err.requestOptions;
+    final tries = options.extra[_triesKey] as int? ?? 0;
+    final restarting = const {502, 503, 504}.contains(err.response?.statusCode);
+    if (options.method != 'GET' || !restarting || tries >= waits.length) {
+      return handler.next(err);
+    }
+    await Future<void>.delayed(waits[tries]);
+    options.extra[_triesKey] = tries + 1;
+    try {
+      handler.resolve(await _dio.fetch<dynamic>(options));
+    } on DioException catch (e) {
+      handler.next(e);
+    }
+  }
+}
+
 /// Converts every [DioException] into an [ApiException].
 class ErrorInterceptor extends Interceptor {
   @override

@@ -114,9 +114,7 @@ void main() {
     expect(find.byKey(const ValueKey('call-limit-dialog')), findsOneWidget);
     expect(find.text('Buy Diamonds'), findsOneWidget);
     expect(
-      find.text(
-        'Get diamonds to make video calls, chat and unlock premium features.',
-      ),
+      find.text('Use them for video calls, chats and gifts.'),
       findsOneWidget,
     );
     // Real values from the response.
@@ -145,7 +143,7 @@ void main() {
       findsWidgets,
     );
     expect(find.byIcon(Icons.diamond_rounded), findsNothing);
-    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('Get 600 diamonds · ₹199'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // 3 cards per row.

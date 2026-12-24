@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mitra_user_app/core/widgets/diamond_price_text.dart';
+import 'package:mitra_user_app/features/discover/view/discover_spotlight_tour.dart';
 import 'package:mitra_user_app/app.dart';
 import 'package:mitra_user_app/core/constants/app_dimensions.dart';
 import 'package:mitra_user_app/core/call/real_call_engine.dart';
@@ -17,6 +17,8 @@ import 'package:mitra_user_app/core/network/api_response.dart';
 import 'package:mitra_user_app/core/network/api_service.dart';
 import 'package:mitra_user_app/core/network/token_manager.dart';
 import 'package:mitra_user_app/core/permissions/permission_service.dart';
+import 'package:mitra_user_app/core/widgets/app_bottom_nav.dart';
+import 'package:mitra_user_app/core/widgets/coin_chip.dart';
 import 'package:mitra_user_app/core/widgets/primary_button.dart';
 import 'package:mitra_user_app/core/widgets/mitra_logo.dart';
 import 'package:mitra_user_app/core/widgets/status_indicator.dart';
@@ -52,6 +54,9 @@ class _FakeApiService extends Fake implements ApiService {
 
   /// Forces the `isFavorited` value the fake server answers with.
   final bool? favoriteResponseOverride;
+
+  /// Bodies of POST /api/chats/message.
+  final List<Object?> partnerMessages = [];
 
   final Set<String> serverFavorites = {};
   final List<String> favoritePaths = [];
@@ -206,6 +211,7 @@ class _FakeApiService extends Fake implements ApiService {
         data: {'channel': 'fallback1', 'token': 'viewer-token', 'uid': 5},
       );
     }
+    if (path == '/api/chats/message') partnerMessages.add(data);
     if (path.endsWith('/videos/watched')) {
       videoRequests.add('POST $path ${(data as Map)['url']}');
       return const ApiResponse(statusCode: 200, data: {'success': true});
@@ -538,7 +544,11 @@ Future<_Harness> _openLogin(
   RealCallEngine? callEngine,
   Map<String, Object> prefsValues = const {},
 }) async {
-  SharedPreferences.setMockInitialValues(prefsValues);
+  DiscoverSpotlightTour.resetForTesting();
+  SharedPreferences.setMockInitialValues({
+    DiscoverSpotlightTour.prefsKey: true,
+    ...prefsValues,
+  });
   final prefs = await SharedPreferences.getInstance();
   final fakeApi = api ?? _FakeApiService(error: error);
   final permissionService = perms ?? _FakePermissionService();
@@ -686,17 +696,21 @@ void main() {
       ('not real', <String, dynamic>{}),
       ('on a call', <String, dynamic>{'isReal': true, 'isOnCall': true}),
     ]) {
-      testWidgets('$name: checks eligibility and starts call:start flow (no old video API)', (
-        tester,
-      ) async {
-        final api = _FakeApiService()..profileExtra = extra;
-        await tapCall(tester, api);
-        expect(find.byKey(const ValueKey('real-call-screen')), findsOneWidget);
-        expect(screen, findsNothing);
-        expect(busy, findsNothing);
-        expect(api.videoRequests, isEmpty);
-        await tester.pumpWidget(const SizedBox());
-      });
+      testWidgets(
+        '$name: checks eligibility and starts call:start flow (no old video API)',
+        (tester) async {
+          final api = _FakeApiService()..profileExtra = extra;
+          await tapCall(tester, api);
+          expect(
+            find.byKey(const ValueKey('real-call-screen')),
+            findsOneWidget,
+          );
+          expect(screen, findsNothing);
+          expect(busy, findsNothing);
+          expect(api.videoRequests, isEmpty);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
     }
   });
 
@@ -704,6 +718,9 @@ void main() {
     final ringing = find.byKey(const ValueKey('recorded-call-accept'));
     final decline = find.byKey(const ValueKey('recorded-call-decline'));
     final videoScreen = find.byKey(const ValueKey('video-call'));
+
+    /// All three were used before.
+    const noFreeCall = <String, Object>{'free_calls_used_count': 3};
 
     Future<void> seconds(WidgetTester tester, int count) async {
       for (var i = 0; i < count * 2; i++) {
@@ -715,82 +732,130 @@ void main() {
       WidgetTester tester, {
       Map<String, dynamic> extra = const {'isOnline': true},
       _FakeApiService? api,
+      _FakeCallEngine? engine,
+      Map<String, Object> prefsValues = const {},
     }) async {
       final h = await _openLogin(
         tester,
         api: (api ?? _FakeApiService())..profileExtra = extra,
-        callEngine: _FakeCallEngine(),
+        callEngine: engine ?? _FakeCallEngine(),
         recordedCalls: true,
+        prefsValues: prefsValues,
       );
       await _agreeAndOpenPermissions(tester);
       return h;
     }
 
-    testWidgets('rings at 7 s, then 15 s and 20 s later, three times only', (
+    testWidgets('rings at 7 s, then 10 s after each call, without end', (
       tester,
     ) async {
-      await openHome(tester);
+      final h = await openHome(tester);
       await seconds(tester, 4);
       expect(ringing, findsNothing);
       await seconds(tester, 4);
       expect(ringing, findsOneWidget);
       expect(find.text('Incoming call'), findsOneWidget);
-      expect(find.text('Recorded video - not live'), findsNothing);
-      expect(find.text('Incoming recorded video call'), findsNothing);
-      expect(
-        find.text(
-          'This call uses diamonds. The price is not available right now.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Recorded video'), findsOneWidget);
 
-      await tester.tap(decline);
-      await seconds(tester, 12);
-      expect(ringing, findsNothing);
-      await seconds(tester, 4);
-      expect(ringing, findsOneWidget);
-
-      await tester.tap(decline);
-      await seconds(tester, 17);
-      expect(ringing, findsNothing);
-      await seconds(tester, 4);
-      expect(ringing, findsOneWidget);
-
-      await tester.tap(decline);
-      await seconds(tester, 60);
-      expect(ringing, findsNothing);
-      expect(videoScreen, findsNothing);
+      for (var n = 0; n < 6; n++) {
+        await tester.tap(decline);
+        await seconds(tester, 8);
+        expect(ringing, findsNothing);
+        await seconds(tester, 3);
+        expect(ringing, findsOneWidget);
+      }
+      // Declining sends no message and opens no chat.
+      expect(h.api.partnerMessages, isEmpty);
+      expect(find.byKey(const ValueKey('chat-input')), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('shows the price the API sends', (tester) async {
-      await openHome(
-        tester,
-        extra: {'isOnline': true, 'callDiamonds': 90, 'callMinutes': 1},
-      );
-      await seconds(tester, 8);
-      expect(find.text('90 diamonds for 1 min'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('Accept opens the labelled video call, pauses timer while active, '
-        'and resumes sequence 15 s after call ends', (tester) async {
-      final api = _FakeApiService()..profileExtra = const {'isOnline': true};
-      final engine = _FakeCallEngine();
+    testWidgets('no call before the permissions and the tour are over', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(1230, 2520);
+      addTearDown(tester.view.reset);
+      final perms = _FakePermissionService();
       await _openLogin(
         tester,
-        api: api,
-        callEngine: engine,
+        api: _FakeApiService()..profileExtra = const {'isOnline': true},
+        perms: perms,
+        callEngine: _FakeCallEngine(),
         recordedCalls: true,
+        prefsValues: const {DiscoverSpotlightTour.prefsKey: false},
       );
-      await _agreeAndOpenPermissions(tester);
+      await _agreeAndHoldPermissions(tester, perms);
+      await seconds(tester, 30);
+      expect(ringing, findsNothing);
+
+      final tour = find.byKey(const ValueKey('discover-spotlight-overlay'));
+      perms.hold!.complete();
+      perms.hold = null;
+      await seconds(tester, 3);
+      expect(tour, findsOneWidget);
+      await seconds(tester, 30);
+      expect(ringing, findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('spotlight-skip-button')));
+      await seconds(tester, 6);
+      expect(tour, findsNothing);
+      expect(ringing, findsNothing);
+      await seconds(tester, 2);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('never rings over Reels, but on the other tabs', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await tester.tap(find.text('Reels').last);
+      await seconds(tester, 40);
+      expect(ringing, findsNothing);
+
+      for (final tab in ['Chats', 'Balance', 'Me', 'Discover']) {
+        await tester.tap(find.text(tab).last);
+        await seconds(tester, 11);
+        expect(ringing, findsOneWidget, reason: tab);
+        await tester.tap(decline);
+        await seconds(tester, 1);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('waits while a pop-up is open', (tester) async {
+      await openHome(tester);
+      await seconds(tester, 3);
+      await tester.tap(find.byType(CoinChip).first);
+      await seconds(tester, 1);
+      final sheet = find.byKey(const ValueKey('call-limit-dialog'));
+      expect(sheet, findsOneWidget);
+      await seconds(tester, 30);
+      expect(ringing, findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('call-limit-close')));
+      await seconds(tester, 5);
+      expect(sheet, findsNothing);
+      expect(ringing, findsNothing);
+      await seconds(tester, 4);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Accept opens the video call; the next call comes 10 s after '
+        'it ended', (tester) async {
+      final api = _FakeApiService();
+      final engine = _FakeCallEngine();
+      await openHome(tester, api: api, engine: engine, prefsValues: noFreeCall);
 
       await seconds(tester, 8);
       await tester.tap(ringing);
       await seconds(tester, 2);
       expect(ringing, findsNothing);
       expect(videoScreen, findsOneWidget);
-      expect(find.text('Recorded video - not live'), findsNothing);
+      // The caller is a recording: the call says so.
+      expect(find.text('Recorded video'), findsOneWidget);
       expect(
         api.tokenBodies.single,
         predicate<Object?>(
@@ -806,103 +871,47 @@ void main() {
       await seconds(tester, 25);
       expect(ringing, findsNothing);
 
-      // End the active call -> 2nd automatic call arrives 15 s after ending.
       engine.push(const RealCallRemoteLeft(7));
       await seconds(tester, 2);
       expect(videoScreen, findsNothing);
-
-      await seconds(tester, 11);
+      await seconds(tester, 6);
       expect(ringing, findsNothing);
       await seconds(tester, 4);
       expect(ringing, findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('switching to another tab keeps timer running and rings over active tab', (
-      tester,
-    ) async {
-      await openHome(tester);
-      await seconds(tester, 3);
-      expect(ringing, findsNothing);
-
-      // Switch to Chats tab before 7 s completes: timer keeps running and rings over Chats.
-      await tester.tap(find.text('Chats'));
-      await tester.pump();
-      await seconds(tester, 6);
-      expect(ringing, findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('offline-only partners: never rings', (tester) async {
+    testWidgets('offline or only real partners: never rings', (tester) async {
       await openHome(tester, extra: {'isOnline': false, 'isReal': false});
       await seconds(tester, 50);
       expect(ringing, findsNothing);
       await tester.pumpWidget(const SizedBox());
-    });
 
-    testWidgets('unanswered call auto-declines at 10 s and resumes sequence 15 s later', (
-      tester,
-    ) async {
-      await openHome(tester);
-      await seconds(tester, 8);
-      expect(ringing, findsOneWidget);
-
-      // Still ringing before 10s, auto-declined & closed by 10s.
-      await seconds(tester, 7);
-      expect(ringing, findsOneWidget);
-      await seconds(tester, 4);
-      expect(ringing, findsNothing);
-
-      // Next call in the sequence rings 15 s after the 10s timeout.
-      await seconds(tester, 11);
-      expect(ringing, findsNothing);
-      await seconds(tester, 5);
-      expect(ringing, findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('accepted call auto-ends at 59 s and resumes sequence 15 s later', (
-      tester,
-    ) async {
-      final engine = _FakeCallEngine();
-      await _openLogin(
-        tester,
-        api: _FakeApiService()..profileExtra = const {'isOnline': true},
-        callEngine: engine,
-        recordedCalls: true,
-      );
-      await _agreeAndOpenPermissions(tester);
-
-      await seconds(tester, 8);
-      await tester.tap(ringing);
-      await seconds(tester, 1);
-      expect(videoScreen, findsOneWidget);
-
-      engine.push(const RealCallRemoteJoined(7));
-      await seconds(tester, 57);
-      expect(videoScreen, findsOneWidget);
-      expect(ringing, findsNothing);
-
-      // Strict 59s limit stops the call automatically.
-      await seconds(tester, 2);
-      expect(videoScreen, findsNothing);
-
-      // 2nd incoming call arrives 15s after the 59s call ended.
-      await seconds(tester, 13);
-      expect(ringing, findsNothing);
-      await seconds(tester, 3);
-      expect(ringing, findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('only real partners: never rings', (tester) async {
       await openHome(tester, extra: {'isOnline': true, 'isReal': true});
       await seconds(tester, 50);
       expect(ringing, findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('background stops the ringing and the timers', (tester) async {
+    testWidgets('an unanswered call ends at 10 s; the next comes 10 s later', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await seconds(tester, 8);
+      expect(ringing, findsOneWidget);
+      await seconds(tester, 7);
+      expect(ringing, findsOneWidget);
+      await seconds(tester, 4);
+      expect(ringing, findsNothing);
+
+      await seconds(tester, 6);
+      expect(ringing, findsNothing);
+      await seconds(tester, 4);
+      expect(ringing, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('background stops the ringing and the timer', (tester) async {
       await openHome(tester);
       await seconds(tester, 8);
       expect(ringing, findsOneWidget);
@@ -916,16 +925,14 @@ void main() {
       binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await seconds(tester, 12);
-      expect(ringing, findsNothing, reason: 'full 15 s again');
-      await seconds(tester, 4);
+      await seconds(tester, 8);
+      expect(ringing, findsNothing, reason: 'the full 10 s again');
+      await seconds(tester, 3);
       expect(ringing, findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('pushing another screen keeps timer running and rings over it', (
-      tester,
-    ) async {
+    testWidgets('rings over a pushed screen too', (tester) async {
       await openHome(tester);
       await tester.tap(
         find.byKey(ValueKey('exclusive-card-${_profileJson(0)['id']}')),
@@ -937,96 +944,33 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('after 3 calls complete, returning to Discover stays stopped until fresh app launch', (
+    testWidgets('no diamonds: Accept offers diamonds; closing opens Chats', (
       tester,
     ) async {
-      await openHome(tester);
-      await seconds(tester, 8);
-      expect(ringing, findsOneWidget);
-      await tester.tap(decline);
-
-      await seconds(tester, 16);
-      expect(ringing, findsOneWidget);
-      await tester.tap(decline);
-
-      await seconds(tester, 21);
-      expect(ringing, findsOneWidget);
-      await tester.tap(decline);
-
-      // Staying on Discover or returning to Discover in same session: nothing more triggers.
-      await seconds(tester, 40);
-      expect(ringing, findsNothing);
-
-      await tester.tap(find.text('Chats'));
-      await tester.pump();
-      await seconds(tester, 10);
-      expect(ringing, findsNothing);
-
-      await tester.tap(find.text('Discover'));
-      await tester.pump();
-      await seconds(tester, 30);
-      expect(ringing, findsNothing);
-
-      // Unmount current app session and launch fresh (simulating app kill + relaunch).
-      await tester.pumpWidget(const SizedBox());
-      await openHome(tester);
-      await seconds(tester, 8);
-      expect(ringing, findsOneWidget);
-      await tester.tap(decline);
-
-      await seconds(tester, 16);
-      expect(ringing, findsOneWidget);
-      await tester.tap(decline);
-
-      await seconds(tester, 21);
-      expect(ringing, findsOneWidget);
-      await tester.tap(decline);
-
-      await seconds(tester, 30);
-      expect(ringing, findsNothing);
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets(
-      'zero or insufficient diamonds on Accept opens Buy Diamonds dialog and blocks call',
-      (tester) async {
-        // Case 1: Zero diamonds.
-        final apiZero = _FakeApiService()
-          ..profileExtra = const {'isOnline': true}
-          ..diamondBalance = 0;
-        await openHome(tester, api: apiZero);
+      final sheet = find.byKey(const ValueKey('call-limit-dialog'));
+      for (final (balance, enough) in [(0, true), (5, false)]) {
+        final api = _FakeApiService()
+          ..diamondBalance = balance
+          ..hasEnoughDiamonds = enough;
+        await openHome(tester, api: api, prefsValues: noFreeCall);
         await seconds(tester, 8);
-        expect(ringing, findsOneWidget);
-
         await tester.tap(ringing);
         await seconds(tester, 1);
         expect(videoScreen, findsNothing);
-        expect(apiZero.tokenBodies, isEmpty);
-        expect(find.byKey(const ValueKey('call-limit-dialog')), findsOneWidget);
+        expect(api.tokenBodies, isEmpty);
+        expect(sheet, findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('call-limit-close')));
         await seconds(tester, 1);
         expect(videoScreen, findsNothing);
-        expect(apiZero.tokenBodies, isEmpty);
+        expect(api.tokenBodies, isEmpty);
+        expect(
+          tester.widget<AppBottomNav>(find.byType(AppBottomNav)).currentIndex,
+          2,
+        );
         await tester.pumpWidget(const SizedBox());
-
-        // Case 2: Non-zero but insufficient diamonds.
-        final apiLow = _FakeApiService()
-          ..profileExtra = const {'isOnline': true}
-          ..diamondBalance = 5
-          ..hasEnoughDiamonds = false;
-        await openHome(tester, api: apiLow);
-        await seconds(tester, 8);
-        expect(ringing, findsOneWidget);
-
-        await tester.tap(ringing);
-        await seconds(tester, 1);
-        expect(videoScreen, findsNothing);
-        expect(apiLow.tokenBodies, isEmpty);
-        expect(find.byKey(const ValueKey('call-limit-dialog')), findsOneWidget);
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
+      }
+    });
   });
 
   group('Startup popups on Home', () {
@@ -1277,9 +1221,7 @@ void main() {
       },
     );
 
-    testWidgets('bottom card holds the buttons and checkbox', (
-      tester,
-    ) async {
+    testWidgets('bottom card holds the buttons and checkbox', (tester) async {
       await _openLogin(tester);
       final panel = find
           .ancestor(
@@ -1388,16 +1330,19 @@ void main() {
       // Still tappable while animating.
       await tester.tap(find.text('Quick Login'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byKey(const ValueKey('agreement-sheet')), findsOneWidget);
     });
   });
 
   group('Agreement gate', () {
     testWidgets(
-      'login UI: CRUSH CALL title, no tagline/icon, agreement dialog',
+      'login UI: Crush Call title, no tagline/icon, agreement sheet',
       (tester) async {
+        tester.view.devicePixelRatio = 3;
+        tester.view.physicalSize = const Size(1230, 2520);
+        addTearDown(tester.view.reset);
         await _openLogin(tester);
-        expect(find.text('CRUSH CALL'), findsOneWidget);
+        expect(find.text('Crush Call'), findsOneWidget);
         expect(find.text('Mitra'), findsNothing);
         expect(find.textContaining('Meet new people'), findsNothing);
         expect(find.byIcon(Icons.bolt_rounded), findsNothing);
@@ -1409,15 +1354,12 @@ void main() {
 
         await tester.tap(find.text('Quick Login'));
         await tester.pumpAndSettle();
-        // A centered dialog (not a bottom sheet) with the button above the links.
-        expect(find.byType(Dialog), findsOneWidget);
-        expect(find.byType(BottomSheet), findsNothing);
-        final title = tester.getTopLeft(find.text(_agreeTitle)).dy;
-        final button = tester.getTopLeft(find.text('Agree and continue')).dy;
-        final links = tester
-            .getTopLeft(find.textContaining('User agreement'))
-            .dy;
-        expect(title < button && button < links, isTrue);
+        // A bottom sheet: the rules, both documents, then the button.
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.byKey(const ValueKey('agreement-sheet')), findsOneWidget);
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        expect(top(_agreeTitle), lessThan(top('Only for adults')));
+        expect(top('Privacy Policy'), lessThan(top('Agree and continue')));
       },
     );
 
@@ -1996,7 +1938,7 @@ void main() {
         };
         addTearDown(() => FlutterError.onError = original);
         await goToDiscover(tester, api);
-        await tester.tap(find.text('Diamonds'));
+        await tester.tap(find.text('Balance').last);
         await tester.pump(const Duration(milliseconds: 50));
       }
 
@@ -2017,21 +1959,22 @@ void main() {
       ) async {
         final api = _FakeApiService();
         await openWallet(tester, api);
-        expect(find.byKey(const ValueKey('packs-shimmer')), findsOneWidget);
+        expect(find.byKey(const ValueKey('diamond-shimmer')), findsOneWidget);
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey('packs-shimmer')), findsNothing);
+        expect(find.byKey(const ValueKey('diamond-shimmer')), findsNothing);
         expect(find.text('8,820'), findsOneWidget);
         expect(find.text('1,200'), findsOneWidget);
         expect(find.text('500'), findsOneWidget);
-        expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('100')), findsOneWidget);
-        expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('199')), findsOneWidget);
-        expect(find.descendant(of: find.byType(DiamondPriceText), matching: find.text('49')), findsOneWidget);
-        expect(find.text('250'), findsOneWidget);
+        // What is really paid, in rupees.
+        expect(find.text('₹100'), findsOneWidget);
+        expect(find.text('₹199'), findsOneWidget);
+        expect(find.text('₹49'), findsOneWidget);
+        expect(find.text('₹250'), findsOneWidget);
         expect(find.text('60% Off'), findsOneWidget);
         // Worked out from originalPrice when the API sends no percent.
         expect(find.text('10% Off'), findsOneWidget);
-        expect(find.text('My Wallet'), findsOneWidget);
+        expect(find.text('Balance'), findsNWidgets(2)); // title and tab
         expect(find.text('120'), findsWidgets);
         expect(api.diamondPackageCalls, 1);
         expect(api.diamondBalanceCalls, 1);
@@ -2663,11 +2606,13 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      testWidgets('shows name, ID and status below the photo', (tester) async {
+      testWidgets('shows name and status below the photo, no ID', (
+        tester,
+      ) async {
         await openDetails(tester, _FakeApiService());
 
         expect(find.text('User 1, 21'), findsOneWidget);
-        expect(find.textContaining('ID '), findsOneWidget);
+        expect(find.textContaining('ID '), findsNothing);
         expect(find.text('Offline'), findsOneWidget);
         expect(find.text('Say hello'), findsOneWidget);
         expect(find.text('Call Me'), findsOneWidget);
@@ -2856,7 +2801,7 @@ void main() {
       expect(find.text('Languages'), findsOneWidget);
       expect(find.text('English'), findsOneWidget);
       expect(find.text('Hindi'), findsOneWidget);
-      expect(find.textContaining('ID '), findsOneWidget);
+      expect(find.textContaining('ID '), findsNothing);
       // The API sends no pricing yet, so that card is hidden.
       expect(find.text('Available for a call'), findsNothing);
       expect(find.text('Say hello'), findsOneWidget);

@@ -61,7 +61,7 @@ void main() {
     await bloc.close();
   });
 
-  test('every result is shown as received, repeats included', () async {
+  test('the server picks at random: who is still in sight is left out', () async {
     final repo = _Repo()
       ..batches.addAll([
         ['a0', 'a1', 'a1'],
@@ -74,14 +74,35 @@ void main() {
     bloc.add(const DiscoverLoadMore());
     await _settle(bloc);
     // Appended after the old list, nothing removed or reordered.
-    expect(bloc.state.profiles.map((p) => p.id), [
-      'a0',
-      'a1',
-      'a1',
-      'a0',
-      'a2',
-    ]);
+    expect(bloc.state.profiles.map((p) => p.id), ['a0', 'a1', 'a1', 'a2']);
     expect(bloc.state.hasMore, isFalse);
+    await bloc.close();
+  });
+
+  test('never ends: everybody comes again when the server has no more, or '
+      'cannot be reached', () async {
+    final repo = _Repo()
+      ..batches.add(_ids('a', 0, 10))
+      ..hasMore.add(true);
+    final bloc = DiscoverBloc(repository: repo)..add(const DiscoverLoaded());
+    await _settle(bloc);
+
+    // The request fails (no second batch): the list goes on all the same.
+    bloc.add(const DiscoverLoadMore());
+    await _settle(bloc);
+    expect(bloc.state.profiles.length, 20);
+    expect(bloc.state.loadMoreFailed, isFalse);
+
+    // And so on, without the same person twice within a screen.
+    for (var n = 3; n <= 6; n++) {
+      bloc.add(const DiscoverLoadMore());
+      await _settle(bloc);
+      expect(bloc.state.profiles.length, n * 10);
+    }
+    final ids = [for (final p in bloc.state.profiles) p.id];
+    for (var i = 0; i + 6 <= ids.length; i++) {
+      expect(ids.sublist(i, i + 6).toSet(), hasLength(6));
+    }
     await bloc.close();
   });
 

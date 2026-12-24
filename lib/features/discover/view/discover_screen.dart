@@ -178,11 +178,10 @@ class _DiscoverHeader extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const MitraLogo(
-                fontSize: 24,
-                color: AppColors.heading,
-                heartColor: AppColors.pinkDeep,
+              const Flexible(
+                child: MitraLogo(fontSize: 24, color: AppColors.heading),
               ),
+              const SizedBox(width: AppDimensions.md),
               // Same DiamondBloc as the Coins tab (provided by Home).
               KeyedSubtree(
                 key: DiscoverSpotlightTour.diamondChipKey,
@@ -223,7 +222,7 @@ class _ProfileGrid extends StatefulWidget {
 }
 
 class _ProfileGridState extends State<_ProfileGrid> {
-  static const double _loadMoreThreshold = 300;
+  static const double _loadMoreThreshold = 600;
 
   final ScrollController _controller = ScrollController();
 

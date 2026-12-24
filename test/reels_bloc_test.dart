@@ -59,20 +59,31 @@ void main() {
     expect(r.reels.single.key, 'p1#2');
   });
 
-  test('loads with limit=10, pages, and de-duplicates', () async {
+  test('the blank test files on the server are left out', () {
+    final r = ReelsResponse.fromJson({
+      'reels': [
+        for (final file in ['dummy-reel-6b05-1.mp4', '1796992228480-88.mp4'])
+          {'partnerId': 'p', 'name': 'P', 'reelUrl': 'https://r2.test/$file'},
+      ],
+    }, limit: 2);
+    expect(r.reels.single.reelUrl, 'https://r2.test/1796992228480-88.mp4');
+    expect(r.hasMore, isTrue, reason: 'the batch itself was full');
+  });
+
+  test('loads with limit=50, pages, and de-duplicates', () async {
     final repo = _Repo()
       ..batches.addAll([
-        _reels('a', 10),
+        _reels('a', 50),
         [..._reels('a', 3), ..._reels('b', 4)],
       ]);
     final bloc = ReelsBloc(repository: repo)..add(const ReelsLoaded());
     await _settle();
-    expect(repo.lastLimit, 10);
-    expect(bloc.state.reels, hasLength(10));
+    expect(repo.lastLimit, 50);
+    expect(bloc.state.reels, hasLength(50));
     expect(bloc.state.hasMore, isTrue);
     bloc.add(const ReelsLoadMore());
     await _settle();
-    expect(bloc.state.reels, hasLength(14)); // 3 duplicates dropped
+    expect(bloc.state.reels, hasLength(54)); // 3 duplicates dropped
     bloc.add(const ReelsLoaded()); // already loaded: ignored
     await _settle();
     expect(repo.calls, 2);

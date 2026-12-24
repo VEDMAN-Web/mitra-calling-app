@@ -21,6 +21,7 @@ class DioClient {
     dio.interceptors.addAll([
       AuthInterceptor(tokenManager),
       UnauthorizedInterceptor(tokenManager, onUnauthorized: onUnauthorized),
+      RetryInterceptor(dio),
       ErrorInterceptor(),
       if (kDebugMode) DebugLogInterceptor(),
     ]);

@@ -16,6 +16,7 @@ import 'package:mitra_user_app/core/network/token_manager.dart';
 import 'package:mitra_user_app/core/permissions/permission_service.dart';
 import 'package:mitra_user_app/core/payments/payment_checkout.dart';
 import 'package:mitra_user_app/core/router/app_router.dart';
+import 'package:mitra_user_app/core/widgets/avatar_image.dart';
 import 'package:mitra_user_app/data/repositories/chat_repository.dart';
 import 'package:mitra_user_app/data/repositories/diamond_repository.dart';
 import 'package:mitra_user_app/data/repositories/discover_repository.dart';
@@ -37,6 +38,9 @@ class _Api extends Fake implements ApiService {
   final List<Object?> eligibilityBodies = [];
   final List<String> favoritePaths = [];
   bool hasEnoughDiamonds = true;
+
+  /// Conversations that started after Home opened.
+  final List<Map<String, dynamic>> newChats = [];
 
   @override
   Future<ApiResponse<dynamic>> get(
@@ -102,7 +106,7 @@ class _Api extends Fake implements ApiService {
       );
     }
     if (path == '/api/chats') {
-      return const ApiResponse(
+      return ApiResponse(
         statusCode: 200,
         data: {
           'conversations': [
@@ -116,6 +120,7 @@ class _Api extends Fake implements ApiService {
               'other': {'id': 'p2', 'name': 'Bela', 'avatarUrl': '/a2.jpg'},
               'lastMessage': 'Hey from Bela',
             },
+            ...newChats,
           ],
         },
       );
@@ -261,14 +266,21 @@ class _CallEngine implements RealCallEngine {
 }
 
 Future<({SharedPreferences prefs, _Api api, ChatSocketService socket})>
-_pumpHome(WidgetTester tester, {bool messageNotifications = false}) async {
+_pumpHome(
+  WidgetTester tester, {
+  bool messageNotifications = false,
+  _Transport? transport,
+}) async {
   FakeVideoPlatform.install();
   SharedPreferences.setMockInitialValues({'permission_flow_completed': true});
   final prefs = await SharedPreferences.getInstance();
   final tokens = TokenManager(prefs);
   await tokens.saveSession(token: 'jwt', userId: '6b0e9809f4645b4a7d3ae166', isGuest: true);
   final api = _Api();
-  final socket = ChatSocketService(tokenManager: tokens);
+  final socket = ChatSocketService(
+    tokenManager: tokens,
+    transportFactory: transport == null ? null : (_, _) => transport,
+  );
 
   await tester.pumpWidget(
     MultiRepositoryProvider(
@@ -334,7 +346,109 @@ _pumpHome(WidgetTester tester, {bool messageNotifications = false}) async {
   return (prefs: prefs, api: api, socket: socket);
 }
 
+class _Transport implements ChatSocketTransport {
+  final Map<String, List<void Function(dynamic)>> handlers = {};
+  bool _connected = false;
+
+  @override
+  bool get connected => _connected;
+
+  @override
+  void on(String event, void Function(dynamic data) handler) =>
+      (handlers[event] ??= []).add(handler);
+
+  @override
+  void emitWithAck(String event, Object data, void Function(dynamic) ack) {}
+
+  @override
+  void connect() {}
+
+  @override
+  void dispose() {}
+
+  void server(String event, [Object? data]) {
+    if (event == 'connect') _connected = true;
+    for (final h in [...?handlers[event]]) {
+      h(data);
+    }
+  }
+}
+
 void main() {
+  testWidgets('Reels never end, and a double tap marks as favourite', (
+    tester,
+  ) async {
+    final h = await _pumpHome(tester);
+    await tester.tap(find.text('Reels'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Two reels: after the last one the first comes again, and again.
+    for (final (page, partner) in ['p1', 'p2', 'p1', 'p2', 'p1'].indexed) {
+      expect(
+        find.byKey(ValueKey('reel-call-$partner#0')).hitTestable(),
+        findsOneWidget,
+        reason: 'page $page',
+      );
+      await tester.drag(find.byType(PageView), const Offset(0, -600));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> doubleTap() async {
+      final middle = tester.getCenter(find.byType(PageView));
+      await tester.tapAt(middle);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(middle);
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    await doubleTap();
+    expect(h.api.favoritePaths, ['/api/discover/p2/favorite']);
+    expect(find.text('Favourited'), findsWidgets);
+    // Again: stays a favourite.
+    await doubleTap();
+    expect(h.api.favoritePaths, hasLength(1));
+    await tester.pump(const Duration(seconds: 5)); // the toast goes
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the banner of a brand new chat shows who wrote', (tester) async {
+    final transport = _Transport();
+    final h = await _pumpHome(tester, transport: transport);
+    transport.server('connect');
+    await tester.pump(const Duration(seconds: 1));
+
+    h.api.newChats.add({
+      'id': 'conv9',
+      'other': {'id': 'p9', 'name': 'Meera', 'avatarUrl': '/m.jpg'},
+      'lastMessage': 'Hi',
+    });
+    transport.server('message:new', {
+      'conversationId': 'conv9',
+      'message': {
+        '_id': 'm9',
+        'text': 'Loved our call!',
+        'senderRole': 'partner',
+        'createdAt': '2026-12-24T10:00:00.000Z',
+      },
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final banner = find.byKey(const ValueKey('message-notification'));
+    Finder inBanner(Finder f) => find.descendant(of: banner, matching: f);
+    expect(inBanner(find.text('Meera')), findsOneWidget);
+    expect(inBanner(find.text('Loved our call!')), findsOneWidget);
+    expect(inBanner(find.text('New message')), findsNothing);
+    expect(
+      tester.widget<AvatarImage>(inBanner(find.byType(AvatarImage))).asset,
+      contains('/m.jpg'),
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets(
     'Reel Favourite remains intact and Reel Chat opens ChatDetailsScreen for the reel partner',
     (tester) async {

@@ -114,7 +114,7 @@ class OneSignalPushService {
     handler(
       PushChatMessage(
         conversationId: conversationId,
-        title: title.isNotEmpty ? title : 'New message',
+        title: title,
         body: body,
         messageId: (messageId != null && messageId.isNotEmpty)
             ? messageId

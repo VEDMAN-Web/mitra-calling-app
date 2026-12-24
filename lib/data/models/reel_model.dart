@@ -96,14 +96,22 @@ class ReelsResponse extends Equatable {
     final reels = json['reels'];
     return ReelsResponse(
       limit: limit,
-      hasMore: json['hasMore'] is bool ? json['hasMore'] as bool : null,
+      hasMore: json['hasMore'] is bool
+          ? json['hasMore'] as bool
+          : reels is List && limit > 0 && reels.length >= limit,
       reels: reels is List
           ? [
                   for (final item in reels)
                     if (item is Map)
                       ReelModel.fromJson(Map<String, dynamic>.from(item)),
                 ]
-                .where((r) => r.partnerId.isNotEmpty && r.reelUrl.isNotEmpty)
+                .where(
+                  (r) =>
+                      r.partnerId.isNotEmpty &&
+                      r.reelUrl.isNotEmpty &&
+                      // Blank grey test files on the server.
+                      !r.reelUrl.contains('/dummy-reel-'),
+                )
                 .toList()
           : const [],
     );

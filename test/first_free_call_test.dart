@@ -14,6 +14,7 @@ import 'package:mitra_user_app/core/network/token_manager.dart';
 import 'package:mitra_user_app/core/payments/payment_checkout.dart';
 import 'package:mitra_user_app/core/permissions/permission_service.dart';
 import 'package:mitra_user_app/core/router/app_router.dart';
+import 'package:mitra_user_app/core/widgets/app_bottom_nav.dart';
 import 'package:mitra_user_app/data/models/call_eligibility_response.dart';
 import 'package:mitra_user_app/data/models/call_token.dart';
 import 'package:mitra_user_app/data/models/guest_user_model.dart';
@@ -29,6 +30,7 @@ import 'package:mitra_user_app/data/repositories/real_call_repository.dart';
 import 'package:mitra_user_app/data/repositories/safety_repository.dart';
 import 'package:mitra_user_app/data/repositories/wallet_repository.dart';
 import 'package:mitra_user_app/features/discover/bloc/discover_video_call_bloc.dart';
+import 'package:mitra_user_app/features/discover/view/discover_spotlight_tour.dart';
 import 'package:mitra_user_app/features/home/home_actions.dart';
 import 'package:mitra_user_app/features/home/view/home_screen.dart';
 import 'package:mitra_user_app/features/real_call/bloc/real_call_bloc.dart';
@@ -148,6 +150,23 @@ class _Api extends Fake implements ApiService {
             'freeCallAvailable': emailIsNewUser,
           },
         },
+      );
+    }
+    if (path == '/api/diamonds/razorpay/order') {
+      return const ApiResponse(
+        statusCode: 201,
+        data: {
+          'keyId': 'rzp_test_key',
+          'orderId': 'order_1',
+          'amount': 9900,
+          'currency': 'INR',
+        },
+      );
+    }
+    if (path == '/api/diamonds/razorpay/verify') {
+      return const ApiResponse(
+        statusCode: 200,
+        data: {'message': 'Purchase successful', 'diamondBalance': 100},
       );
     }
     if (path == '/api/calls/check-eligibility') {
@@ -274,10 +293,43 @@ Future<void> _settle() async {
   }
 }
 
+/// [count] free calls that connected.
+Future<void> useFreeCalls(FreeCallRepository freeCall, int count) async {
+  for (var i = 0; i < count; i++) {
+    freeCall.callStarting();
+    await freeCall.markFreeCallUsed();
+  }
+}
+
 void main() {
+  test('three free calls per device, each counted once', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final freeCall = FreeCallRepository(prefs: prefs);
+    await freeCall.markNewlyRegistered(userId: 'u1');
+    for (var n = 1; n <= 3; n++) {
+      expect(freeCall.hasAvailableFreeCall, isTrue, reason: 'call $n');
+      freeCall.callStarting();
+      // The server and the video both report the start.
+      await freeCall.markFreeCallUsed();
+      await freeCall.markFreeCallUsed();
+      expect(freeCall.usedCount, n);
+    }
+    expect(freeCall.hasAvailableFreeCall, isFalse);
+    // Registering again on this phone gives no new ones.
+    await freeCall.markNewlyRegistered(userId: 'u2');
+    expect(freeCall.hasAvailableFreeCall, isFalse);
+  });
+
+  test('the one free call of an older version counts as used', () async {
+    SharedPreferences.setMockInitialValues({'free_call_used': true});
+    final prefs = await SharedPreferences.getInstance();
+    expect(FreeCallRepository(prefs: prefs).usedCount, 1);
+  });
+
   group('First free video call for newly registered users + duration limits', () {
     test(
-      'new email registration gets 1st outgoing call FREE (no eligibility API, 30s limit); 2nd call uses eligibility API + 59s limit',
+      'new email registration: the free calls skip the eligibility API and end by themselves; after the last one diamonds are needed',
       () async {
         SharedPreferences.setMockInitialValues({});
         final prefs = await SharedPreferences.getInstance();
@@ -315,8 +367,10 @@ void main() {
 
         await auth.verifyEmailOtp('new@example.com', '123456');
         expect(freeCall.hasAvailableFreeCall, isTrue);
+        await useFreeCalls(freeCall, FreeCallRepository.limit - 1);
+        expect(freeCall.hasAvailableFreeCall, isTrue);
 
-        // First call: skips check-eligibility completely and sets isFreeCall=true.
+        // The last free call: skips check-eligibility completely and sets isFreeCall=true.
         discover.add(const DiscoverVideoCallRequested(_partner));
         await _settle();
         expect(api.eligibilityCalls, 0);
@@ -342,7 +396,7 @@ void main() {
         expect(freeCall.hasAvailableFreeCall, isTrue);
 
         // First actual connected call: connects via RealCallJoined -> consumes free call,
-        // ignores diamonds deducted, and auto-ends at freeCallDuration (30s).
+        // ignores diamonds deducted, and auto-ends at freeCallDuration (20s).
         discover.add(const DiscoverVideoCallRequested(_partner));
         await _settle();
         expect(api.eligibilityCalls, 0);
@@ -369,7 +423,7 @@ void main() {
         await _settle();
         expect(real.state.diamondBalance, isNull);
 
-        // Still active before 300ms (29s scaled), ends at 300ms (30s scaled).
+        // Still active before 300ms, ends at 300ms (freeCallDuration above).
         await Future<void>.delayed(const Duration(milliseconds: 220));
         expect(real.state.status, RealCallStatus.active);
         await Future<void>.delayed(const Duration(milliseconds: 120));
@@ -416,7 +470,7 @@ void main() {
       expect(discover.state.accessNotice, 1);
     });
 
-    test('RealCallBloc default realCallDuration is strictly 59s and freeCallDuration is 30s', () async {
+    test('RealCallBloc default realCallDuration is strictly 59s and freeCallDuration is 20s', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final tokens = TokenManager(prefs);
@@ -433,13 +487,13 @@ void main() {
         permissions: _GrantedPermissions(),
       );
       expect(real.realCallDuration, const Duration(seconds: 59));
-      expect(real.freeCallDuration, const Duration(seconds: 30));
+      expect(real.freeCallDuration, const Duration(seconds: 20));
       await real.close();
       socket.dispose();
       await engine.dispose();
     });
 
-    test('incoming real call (call:incoming) for newly registered user gets 30s free call once', () async {
+    test('incoming real call (call:incoming) for newly registered user is one of the free calls', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final tokens = TokenManager(prefs);
@@ -449,6 +503,7 @@ void main() {
 
       final freeCall = FreeCallRepository(prefs: prefs);
       expect(freeCall.hasAvailableFreeCall, isTrue);
+      await useFreeCalls(freeCall, FreeCallRepository.limit - 1);
 
       final transport = _Transport();
       final socket = ChatSocketService(
@@ -489,7 +544,7 @@ void main() {
       expect(real.state.isFreeCall, isTrue);
       expect(freeCall.hasAvailableFreeCall, isFalse);
 
-      // Must end at 300ms (30s scaled), NOT stay open until 590ms (59s scaled).
+      // Must end at 300ms (freeCallDuration), NOT stay open until 590ms.
       await Future<void>.delayed(const Duration(milliseconds: 340));
       await _settle();
       expect(transport.emits.last.$1, 'call:end');
@@ -498,14 +553,33 @@ void main() {
       expect(real.state.status, RealCallStatus.idle);
     });
 
-    testWidgets(
-      'newly registered user accepts first incoming recorded call with 0 diamonds: FREE, no eligibility call, 30s limit; 2nd call asks diamonds',
-      (tester) async {
+    group('automatic calls of a new user', () {
+      final ringing = find.byKey(
+        const ValueKey('incoming-recorded-call-screen'),
+      );
+      final videoCall = find.byKey(const ValueKey('video-call'));
+      final sheet = find.byKey(const ValueKey('call-limit-dialog'));
+      final accept = find.descendant(
+        of: find.byKey(const ValueKey('recorded-call-accept')),
+        matching: find.byType(InkWell),
+      );
+
+      Future<void> seconds(WidgetTester tester, int count) async {
+        for (var i = 0; i < count * 2; i++) {
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+      }
+
+      Future<({_Api api, _Engine engine, FreeCallRepository freeCall})> open(
+        WidgetTester tester,
+      ) async {
+        DiscoverSpotlightTour.resetForTesting();
         tester.view.devicePixelRatio = 3;
         tester.view.physicalSize = const Size(1230, 2520);
         addTearDown(tester.view.reset);
         SharedPreferences.setMockInitialValues({
           'permission_flow_completed': true,
+          DiscoverSpotlightTour.prefsKey: true,
         });
         final prefs = await SharedPreferences.getInstance();
         final tokens = TokenManager(prefs);
@@ -572,61 +646,109 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        // 1st incoming recorded call at 7s -> accept with 0 diamonds -> opens video call FREE!
-        await tester.pump(const Duration(seconds: 7));
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byKey(const ValueKey('incoming-recorded-call-screen')), findsOneWidget);
+        return (api: api, engine: engine, freeCall: freeCall);
+      }
 
-        final accept = find.descendant(
-          of: find.byKey(const ValueKey('recorded-call-accept')),
-          matching: find.byType(InkWell),
-        );
+      int tab(WidgetTester tester) =>
+          tester.widget<AppBottomNav>(find.byType(AppBottomNav)).currentIndex;
+
+      testWidgets('3 calls of 20 s; each ends with the diamond sheet, and '
+          'closing it opens Chats; then diamonds are needed', (tester) async {
+        final (:api, :engine, :freeCall) = await open(tester);
+        await seconds(tester, 8);
+        for (var n = 1; n <= 3; n++) {
+          expect(ringing, findsOneWidget, reason: 'call $n');
+          await tester.tap(accept);
+          await seconds(tester, 1);
+          expect(sheet, findsNothing);
+          expect(videoCall, findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('video-call-free-trial-pill')),
+            findsNothing,
+          );
+          expect(api.eligibilityCalls, 0);
+          expect(freeCall.usedCount, n - 1);
+
+          // The 20 s start with the video, not with the ringing.
+          await seconds(tester, 5);
+          engine
+            ..push(const RealCallJoined())
+            ..push(const RealCallRemoteJoined(7));
+          await tester.pump();
+          expect(freeCall.usedCount, n);
+          await tester.pump(const Duration(seconds: 19));
+          expect(videoCall, findsOneWidget);
+          await tester.pump(const Duration(seconds: 1));
+          await seconds(tester, 1);
+          expect(videoCall, findsNothing);
+          expect(api.stopBodies, hasLength(n));
+
+          expect(sheet, findsOneWidget);
+          expect(find.textContaining('Keep talking'), findsOneWidget);
+          await seconds(tester, 20);
+          expect(ringing, findsNothing, reason: 'not over the sheet');
+          await tester.tap(find.byKey(const ValueKey('call-limit-close')));
+          await seconds(tester, 1);
+          expect(sheet, findsNothing);
+          expect(tab(tester), 2);
+          await seconds(tester, 10);
+        }
+
+        // A fourth call still rings, but needs diamonds.
+        expect(freeCall.hasAvailableFreeCall, isFalse);
+        expect(ringing, findsOneWidget);
         await tester.tap(accept);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+        await seconds(tester, 1);
+        expect(videoCall, findsNothing);
+        expect(sheet, findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      });
 
-        expect(find.byKey(const ValueKey('call-limit-dialog')), findsNothing);
-        expect(find.byKey(const ValueKey('video-call')), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('video-call-free-trial-pill')),
-          findsOneWidget,
-        );
-        expect(api.eligibilityCalls, 0);
-        expect(api.tokenBodies, hasLength(1));
-
-        // Publisher joins -> free call consumed.
-        engine.push(const RealCallJoined());
+      testWidgets('buying diamonds after a free call calls the same partner '
+          'again', (tester) async {
+        final (:api, :engine, freeCall: _) = await open(tester);
+        await seconds(tester, 8);
+        await tester.tap(accept);
+        await seconds(tester, 1);
         engine.push(const RealCallRemoteJoined(7));
         await tester.pump();
-        expect(freeCall.hasAvailableFreeCall, isFalse);
+        await tester.pump(const Duration(seconds: 20));
+        await seconds(tester, 1);
+        expect(sheet, findsOneWidget);
 
-        // Stays open at 29s, ends strictly at 30s!
-        await tester.pump(const Duration(seconds: 29));
-        expect(find.byKey(const ValueKey('video-call')), findsOneWidget);
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.byKey(const ValueKey('video-call')), findsNothing);
-        await tester.pump(const Duration(seconds: 4)); // flush snackbar timers
-        expect(api.stopBodies, [
-          {'callId': 'call_free_1'},
-        ]);
-
-        // 2nd incoming recorded call (15s after call end) -> MUST open Buy Diamonds dialog!
-        await tester.pump(const Duration(seconds: 15));
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byKey(const ValueKey('incoming-recorded-call-screen')), findsOneWidget);
-        await tester.tap(accept);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byKey(const ValueKey('call-limit-dialog')), findsOneWidget);
-        expect(find.byKey(const ValueKey('video-call')), findsNothing);
-
+        await tester.tap(find.byKey(const ValueKey('call-limit-continue')));
+        await seconds(tester, 2);
+        expect(sheet, findsNothing);
+        expect(videoCall, findsOneWidget);
+        expect(api.tokenBodies, hasLength(2));
+        expect(
+          (api.tokenBodies[1] as Map)['partnerId'],
+          (api.tokenBodies[0] as Map)['partnerId'],
+        );
         await tester.pumpWidget(const SizedBox());
-      },
-    );
+        await tester.pump(const Duration(seconds: 30));
+      });
+
+      testWidgets('declining uses up no free call', (tester) async {
+        final (api: _, engine: _, :freeCall) = await open(tester);
+        await seconds(tester, 8);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('recorded-call-decline')),
+            matching: find.byType(InkWell),
+          ),
+        );
+        await seconds(tester, 1);
+        expect(ringing, findsNothing);
+        expect(sheet, findsNothing);
+        expect(freeCall.usedCount, 0);
+        await tester.pumpWidget(const SizedBox());
+      });
+    });
 
     test(
-      'quickLogin new device gets 1 free call even if /users/me returns guest or omits freeCallAvailable; models parse backend fields',
+      'quickLogin new device gets the free calls even if /users/me returns guest or omits freeCallAvailable; models parse backend fields',
       () async {
         SharedPreferences.setMockInitialValues({});
         final prefs = await SharedPreferences.getInstance();
@@ -647,11 +769,11 @@ void main() {
         );
         expect(freeCall.hasAvailableFreeCall, isTrue);
 
-        await freeCall.markFreeCallUsed(userId: tokens.userId);
+        await useFreeCalls(freeCall, FreeCallRepository.limit);
         expect(freeCall.hasAvailableFreeCall, isFalse);
 
         // Re-registering or server claiming freeCallAvailable=true cannot
-        // unlock a second free call on the same device.
+        // unlock another free call on the same device.
         await auth.verifyEmailOtp('second@example.com', '123456');
         await freeCall.syncWithServer(
           freeCallAvailable: true,
@@ -686,158 +808,6 @@ void main() {
         });
         expect(token.isFreeTrial, isTrue);
         expect(token.freeCallSeconds, 30);
-      },
-    );
-
-    testWidgets(
-      'quickLogin new user + 0 diamonds + incoming recorded call Accept connects FREE after /users/me loads (no Purchase Diamonds); rejecting 1st keeps eligibility',
-      (tester) async {
-        tester.view.devicePixelRatio = 3;
-        tester.view.physicalSize = const Size(1230, 2520);
-        addTearDown(tester.view.reset);
-        SharedPreferences.setMockInitialValues({
-          'permission_flow_completed': true,
-        });
-        final prefs = await SharedPreferences.getInstance();
-        final tokens = TokenManager(prefs);
-        final api = _Api(diamondBalance: 0);
-        final auth = AuthRepository(apiService: api, tokenManager: tokens);
-        await auth.quickLogin();
-
-        final socket = ChatSocketService(
-          tokenManager: tokens,
-          transportFactory: (_, _) => _Transport(),
-        );
-        addTearDown(socket.dispose);
-        final engine = _Engine();
-        addTearDown(engine.dispose);
-        final freeCall = FreeCallRepository(prefs: prefs);
-
-        await tester.pumpWidget(
-          MultiRepositoryProvider(
-            providers: [
-              RepositoryProvider.value(value: tokens),
-              RepositoryProvider<ApiService>.value(value: api),
-              RepositoryProvider.value(value: socket),
-              RepositoryProvider(
-                create: (_) => PermissionRepository(
-                  service: _GrantedPermissions(),
-                  prefs: prefs,
-                ),
-              ),
-              RepositoryProvider(
-                create: (_) => DiscoverRepository(apiService: api, socket: socket),
-              ),
-              RepositoryProvider.value(value: freeCall),
-              RepositoryProvider.value(
-                value: const StartupPopups(
-                  showPurchaseDialog: false,
-                  messageNotifications: false,
-                  recordedCalls: true,
-                ),
-              ),
-              RepositoryProvider(create: (_) => HomeActions()),
-              RepositoryProvider(
-                create: (_) => RealCallRepository(
-                  socket: socket,
-                  tokenManager: tokens,
-                ),
-              ),
-              RepositoryProvider<RealCallEngine>.value(value: engine),
-              RepositoryProvider(
-                create: (_) => ChatRepository(apiService: api, socket: socket),
-              ),
-              RepositoryProvider(
-                create: (_) => ProfileRepository(apiService: api),
-              ),
-              RepositoryProvider(
-                create: (_) => DiamondRepository(apiService: api),
-              ),
-              RepositoryProvider<PaymentCheckout>.value(value: FakeCheckout()),
-              RepositoryProvider(
-                create: (_) => SafetyRepository(apiService: api),
-              ),
-              RepositoryProvider(
-                create: (_) => WalletRepository(apiService: api),
-              ),
-            ],
-            child: BlocProvider(
-              create: (ctx) =>
-                  WalletBloc(repository: ctx.read<WalletRepository>()),
-              child: MaterialApp(
-                navigatorKey: appNavigatorKey,
-                home: const HomeScreen(),
-                onGenerateRoute: AppRouter.onGenerateRoute,
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-
-        // ProfileLoaded (/api/users/me) already finished above; eligibility MUST remain true.
-        expect(freeCall.hasAvailableFreeCall, isTrue);
-
-        // 1st incoming call at 7s -> Decline -> eligibility MUST still be true!
-        await tester.pump(const Duration(seconds: 7));
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(
-          find.byKey(const ValueKey('incoming-recorded-call-screen')),
-          findsOneWidget,
-        );
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(const ValueKey('recorded-call-decline')),
-            matching: find.byType(InkWell),
-          ),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(freeCall.hasAvailableFreeCall, isTrue);
-        expect(find.byKey(const ValueKey('call-limit-dialog')), findsNothing);
-
-        // 2nd incoming ring (15s later) -> Accept -> still connects FREE for 30s!
-        await tester.pump(const Duration(seconds: 15));
-        await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(const ValueKey('recorded-call-accept')),
-            matching: find.byType(InkWell),
-          ),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-
-        expect(find.byKey(const ValueKey('call-limit-dialog')), findsNothing);
-        expect(find.byKey(const ValueKey('video-call')), findsOneWidget);
-        expect(api.eligibilityCalls, 0);
-
-        engine.push(const RealCallJoined());
-        engine.push(const RealCallRemoteJoined(7));
-        await tester.pump();
-        expect(freeCall.hasAvailableFreeCall, isFalse);
-
-        // Ends strictly at 30s.
-        await tester.pump(const Duration(seconds: 30));
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.byKey(const ValueKey('video-call')), findsNothing);
-        await tester.pump(const Duration(seconds: 4));
-
-        // 3rd ring (20s later) -> Accept -> MUST show Purchase Diamonds dialog!
-        await tester.pump(const Duration(seconds: 20));
-        await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(const ValueKey('recorded-call-accept')),
-            matching: find.byType(InkWell),
-          ),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byKey(const ValueKey('call-limit-dialog')), findsOneWidget);
-        expect(find.byKey(const ValueKey('video-call')), findsNothing);
-
-        await tester.pumpWidget(const SizedBox());
       },
     );
 

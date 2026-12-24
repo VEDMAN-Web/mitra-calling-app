@@ -42,8 +42,8 @@ class TokenManager {
   }
 
   /// Saves everything needed to stay logged in.
-  /// When [isNewUser] is `true`, marks the account eligible for its single
-  /// first free 30-second video call; when `false`, clears eligibility.
+  /// When [isNewUser] is `true`, marks the account eligible for its free
+  /// video calls; when `false`, clears eligibility.
   Future<void> saveSession({
     required String token,
     required String userId,

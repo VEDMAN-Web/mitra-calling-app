@@ -242,9 +242,16 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
     Emitter<DiscoverState> emit,
   ) async {
     if (state.status != DiscoverStatus.success ||
-        !state.hasMore ||
         state.isLoadingMore ||
         state.isRefreshing) {
+      return;
+    }
+    // Everybody was shown: go round again, so the list never ends.
+    if (!state.hasMore) {
+      final again = _everybodyAgain();
+      if (again.isNotEmpty) {
+        emit(state.copyWith(profiles: [...state.profiles, ...again]));
+      }
       return;
     }
     emit(state.copyWith(isLoadingMore: true, loadMoreFailed: false));
@@ -254,11 +261,22 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
       final response = await _fetch();
       // A refresh replaced the list meanwhile: this batch is stale.
       if (generation != _generation) return;
+      // The server picks at random: skip who is still in sight.
+      final inSight = {
+        for (final p in state.profiles.reversed.take(_inSight)) p.id,
+      };
+      final fresh = [
+        for (final p in _excludeArchived(response.profiles))
+          if (!inSight.contains(p.id)) p,
+      ];
       emit(
         state.copyWith(
           // Appended after the existing cards, so card positions (and the
           // first-8 video rule) never change.
-          profiles: [...state.profiles, ..._excludeArchived(response.profiles)],
+          profiles: [
+            ...state.profiles,
+            ...fresh.isEmpty ? _everybodyAgain() : fresh,
+          ],
           // Keep going until the server says there is nothing more.
           hasMore: response.hasMore,
           isLoadingMore: false,
@@ -266,8 +284,32 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
       );
     } catch (_) {
       if (generation != _generation) return;
-      emit(state.copyWith(isLoadingMore: false, loadMoreFailed: true));
+      // Carry on with the profiles already here; the next batch tries again.
+      final again = _everybodyAgain();
+      emit(
+        state.copyWith(
+          profiles: [...state.profiles, ...again],
+          isLoadingMore: false,
+          loadMoreFailed: again.isEmpty,
+        ),
+      );
     }
+  }
+
+  /// Cards that can be on screen together with the next batch.
+  static const int _inSight = 6;
+
+  /// Each profile once, the one shown longest ago first. Empty when there
+  /// are so few that the same faces would sit next to each other.
+  List<ProfileModel> _everybodyAgain() {
+    final seen = <String>{};
+    final latestFirst = [
+      for (final p in state.profiles.reversed)
+        if (seen.add(p.id)) p,
+    ];
+    return latestFirst.length < _inSight
+        ? const []
+        : latestFirst.reversed.toList();
   }
 
   /// Optimistic toggle: the icon flips immediately, then settles on the value

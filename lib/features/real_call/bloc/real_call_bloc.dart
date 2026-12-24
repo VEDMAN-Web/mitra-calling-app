@@ -26,7 +26,7 @@ part 'real_call_state.dart';
 /// {callId}` once Agora confirms the join (per-minute billing on the
 /// server waits for this from both sides) → in call, with `diamondBalance`
 /// updated live from `call:diamonds_deducted` → `call:ended` (or End, or
-/// [realCallDuration] (59 s) / [freeCallDuration] (30 s) passing: both send
+/// [realCallDuration] (59 s) / [freeCallDuration] (20 s) passing: both send
 /// `call:end {callId}`).
 /// `call:declined` and `call:missed` close the ringing screen.
 ///
@@ -39,7 +39,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     required PermissionService permissions,
     FreeCallRepository? freeCall,
     this.realCallDuration = const Duration(seconds: 59),
-    this.freeCallDuration = const Duration(seconds: 30),
+    this.freeCallDuration = const Duration(
+      seconds: FreeCallRepository.callSeconds,
+    ),
     this.noAnswerTimeout = const Duration(seconds: 10),
     this.continuePromptTimeout = const Duration(seconds: 15),
     bool Function()? isOtherCallActive,
@@ -224,6 +226,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _lowDiamondThreshold = 20;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
+    _freeCall?.callStarting();
     _isFreeCall = event.isFreeCall;
     _freeCallSeconds = event.isFreeCall ? freeCallDuration.inSeconds : 0;
     _incomingFreeCallSeconds = 0;
@@ -762,6 +765,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _lowDiamondThreshold = 20;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
+    _freeCall?.callStarting();
     _isFreeCall =
         (call.freeCallSeconds > 0) ||
         (_freeCall?.hasAvailableFreeCall ?? false);

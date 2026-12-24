@@ -42,6 +42,17 @@ class _ReelsScreenState extends State<ReelsScreen> {
   int _current = 0;
   bool _openingChat = false;
 
+  /// Which reel each page shows. The pages never end: after the last reel
+  /// the first comes again. Remembered, so a page keeps its reel when more
+  /// reels are loaded.
+  final Map<int, String> _pageReel = {};
+
+  ReelModel _reelAt(int page, List<ReelModel> reels) {
+    final next = reels[page % reels.length];
+    final key = _pageReel.putIfAbsent(page, () => next.key);
+    return reels.firstWhere((r) => r.key == key, orElse: () => next);
+  }
+
   @override
   void dispose() {
     _pager.dispose();
@@ -53,6 +64,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
     final old = _pager;
     _pager = PageController();
     _current = 0;
+    _pageReel.clear();
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
@@ -179,12 +191,13 @@ class _ReelsScreenState extends State<ReelsScreen> {
                 // Builds the next / previous reel ahead of time, paused, so a
                 // swipe starts on an already loaded video.
                 allowImplicitScrolling: true,
-                itemCount: state.reels.length,
+                // One reel alone already repeats by itself.
+                itemCount: state.reels.length == 1 ? 1 : null,
                 onPageChanged: (i) => _onPageChanged(i, state),
                 itemBuilder: (_, i) {
-                  final reel = state.reels[i];
+                  final reel = _reelAt(i, state.reels);
                   return _ReelPage(
-                    key: ValueKey(reel.key),
+                    key: ValueKey('$i-${reel.key}'),
                     reel: reel,
                     isActive: tabActive && i == _current,
                     favoritePending: state.favoritePending.contains(
@@ -228,7 +241,14 @@ class _ReelPage extends StatefulWidget {
   State<_ReelPage> createState() => _ReelPageState();
 }
 
-class _ReelPageState extends State<_ReelPage> {
+class _ReelPageState extends State<_ReelPage>
+    with SingleTickerProviderStateMixin {
+  /// The big heart after a double tap.
+  late final AnimationController _heart = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
   VideoPlayerController? _video;
   bool _ready = false;
   bool _failed = false;
@@ -309,7 +329,16 @@ class _ReelPageState extends State<_ReelPage> {
   void dispose() {
     _video?.removeListener(_onVideoChanged);
     _video?.dispose();
+    _heart.dispose();
     super.dispose();
+  }
+
+  /// Double tap marks as favourite; it never removes one.
+  void _favoriteByDoubleTap() {
+    _heart.forward(from: 0);
+    if (!widget.reel.isFavorited && !widget.favoritePending) {
+      widget.onFavorite();
+    }
   }
 
   void _togglePlay() {
@@ -325,110 +354,154 @@ class _ReelPageState extends State<_ReelPage> {
   Widget build(BuildContext context) {
     final reel = widget.reel;
     final video = _video;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _togglePlay,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const DecoratedBox(
-            decoration: BoxDecoration(gradient: AppColors.splashGradient),
-          ),
-          if (_ready && video != null)
-            FittedBox(
-              fit: BoxFit.cover,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(
-                width: video.value.size.width,
-                height: video.value.size.height,
-                child: VideoPlayer(video),
-              ),
-            )
-          else if (_failed)
-            const _ReelError()
-          else
-            const Center(
-              child: CircularProgressIndicator(
-                color: Colors.white,
-                strokeWidth: 2.5,
-              ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const DecoratedBox(
+          decoration: BoxDecoration(gradient: AppColors.splashGradient),
+        ),
+        // Her photo until the video is there.
+        if (!_ready && reel.avatarFullUrl != null)
+          ColorFiltered(
+            colorFilter: const ColorFilter.mode(
+              Color(0x8C2A0F4F),
+              BlendMode.srcOver,
             ),
-          // Fades keep the white text and icons readable on any video.
-          const Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [0, 0.2, 0.55, 1],
-                    colors: [
-                      Color(0x661A082C),
-                      Color(0x001A082C),
-                      Color(0x001A082C),
-                      Color(0xD91A082C),
-                    ],
-                  ),
+            child: NetworkImageFallback(url: reel.avatarFullUrl!),
+          ),
+        if (_ready && video != null)
+          FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: video.value.size.width,
+              height: video.value.size.height,
+              child: VideoPlayer(video),
+            ),
+          )
+        else if (_failed)
+          const _ReelError()
+        else
+          const Center(
+            child: CircularProgressIndicator(
+              color: Colors.white,
+              strokeWidth: 2.5,
+            ),
+          ),
+        // Fades keep the white text and icons readable on any video.
+        const Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, 0.2, 0.55, 1],
+                  colors: [
+                    Color(0x661A082C),
+                    Color(0x001A082C),
+                    Color(0x001A082C),
+                    Color(0xD91A082C),
+                  ],
                 ),
               ),
             ),
           ),
-          if (_ready && _buffering && !_pausedByUser)
-            const Center(
-              child: CircularProgressIndicator(
-                color: Colors.white,
-                strokeWidth: 2.5,
-              ),
-            ),
-          if (_pausedByUser)
-            const Center(
-              child: Icon(
-                Icons.play_arrow_rounded,
-                color: Colors.white70,
-                size: 84,
-              ),
-            ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppDimensions.lg,
-                AppDimensions.sm,
-                AppDimensions.md,
-                AppDimensions.lg,
-              ),
-              child: Column(
-                children: [
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Reels',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(child: _UserInfo(reel: reel)),
-                      const SizedBox(width: AppDimensions.md),
-                      _ActionColumn(
-                        reel: reel,
-                        favoritePending: widget.favoritePending,
-                        onFavorite: widget.onFavorite,
-                        onChat: widget.onChat,
-                        onVideoCall: widget.onVideoCall,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+        ),
+        if (_ready && _buffering && !_pausedByUser)
+          const Center(
+            child: CircularProgressIndicator(
+              color: Colors.white,
+              strokeWidth: 2.5,
             ),
           ),
-        ],
+        if (_pausedByUser)
+          const Center(
+            child: Icon(
+              Icons.play_arrow_rounded,
+              color: Colors.white70,
+              size: 84,
+            ),
+          ),
+        IgnorePointer(child: Center(child: _BigHeart(_heart))),
+        // Under the buttons: waiting for a second tap must not slow them.
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _togglePlay,
+          onDoubleTap: _favoriteByDoubleTap,
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppDimensions.lg,
+              AppDimensions.sm,
+              AppDimensions.md,
+              AppDimensions.lg,
+            ),
+            child: Column(
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Reels',
+                    style: AppTypography.screenTitle.copyWith(
+                      color: Colors.white,
+                      fontSize: 28,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: _UserInfo(reel: reel)),
+                    const SizedBox(width: AppDimensions.md),
+                    _ActionColumn(
+                      reel: reel,
+                      favoritePending: widget.favoritePending,
+                      onFavorite: widget.onFavorite,
+                      onChat: widget.onChat,
+                      onVideoCall: widget.onVideoCall,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Pops up, waits a moment and fades away.
+class _BigHeart extends StatelessWidget {
+  const _BigHeart(this.t);
+
+  final Animation<double> t;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: t,
+      builder: (_, child) => t.value == 0 || t.value == 1
+          ? const SizedBox.shrink()
+          : Opacity(
+              opacity: 1 - const Interval(0.7, 1).transform(t.value),
+              child: Transform.scale(
+                scale: const Interval(
+                  0,
+                  0.4,
+                  curve: Curves.easeOutBack,
+                ).transform(t.value),
+                child: child,
+              ),
+            ),
+      child: const Icon(
+        Icons.favorite_rounded,
+        size: 130,
+        color: AppColors.pinkDeep,
+        shadows: [Shadow(color: Color(0x59000000), blurRadius: 24)],
       ),
     );
   }
@@ -509,8 +582,8 @@ class _ActionColumn extends StatelessWidget {
           icon: reel.isFavorited
               ? Icons.favorite_rounded
               : Icons.favorite_border_rounded,
-          iconColor: reel.isFavorited ? AppColors.pink : Colors.white,
-          label: 'Favourite',
+          label: reel.isFavorited ? 'Favourited' : 'Favourite',
+          filled: reel.isFavorited,
           busy: favoritePending,
           // A request is already running for this partner: ignore taps.
           onTap: favoritePending ? () {} : onFavorite,
@@ -563,7 +636,7 @@ class _ActionButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
-    this.iconColor = Colors.white,
+    this.filled = false,
     this.highlighted = false,
     this.busy = false,
   });
@@ -572,7 +645,11 @@ class _ActionButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final Color iconColor;
+
+  /// Pink instead of see-through.
+  final bool filled;
+
+  /// The main action: pink and bigger.
   final bool highlighted;
 
   @override
@@ -586,7 +663,7 @@ class _ActionButton extends StatelessWidget {
           Container(
             width: highlighted ? 60 : 54,
             height: highlighted ? 60 : 54,
-            decoration: highlighted
+            decoration: highlighted || filled
                 ? BoxDecoration(
                     gradient: AppColors.buttonGradient,
                     shape: BoxShape.circle,
@@ -619,7 +696,7 @@ class _ActionButton extends StatelessWidget {
                       icon,
                       key: ValueKey(icon),
                       size: highlighted ? 29 : 26,
-                      color: iconColor,
+                      color: Colors.white,
                     ),
                   ),
           ),

@@ -144,15 +144,15 @@ class ProfileModel extends Equatable {
 
   /// [previewUrl] as a URL a video player can stream (Drive links are
   /// converted), or null when there is no usable video.
-  String? get videoUrl => playableVideoUrl(previewUrl);
+  String? get videoUrl =>
+      _stockClip.hasMatch(previewUrl) ? null : playableVideoUrl(previewUrl);
+
+  /// The server was filled with stock adverts as preview clips, named
+  /// `<partner id>-preview.mp4`. They do not show the partner: the photo is
+  /// shown instead until a real clip is uploaded in the admin panel.
+  static final RegExp _stockClip = RegExp(r'/[0-9a-f]{24}-preview\.mp4$');
 
   String get title => age > 0 ? '$name, $age' : name;
-
-  /// Short, readable ID for the profile screen.
-  String get displayId {
-    final tail = id.length > 8 ? id.substring(id.length - 8) : id;
-    return 'ID ${tail.toUpperCase()}';
-  }
 
   bool get hasCallPricing =>
       callMinutes != null && callDiamonds != null && callMinutes! > 0;
