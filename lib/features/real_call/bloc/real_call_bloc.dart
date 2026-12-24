@@ -345,6 +345,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           });
           return;
         }
+        if (normalized.contains('no unwatched videos')) {
+          _finish(
+            emit,
+            '',
+            silent: true,
+            busyDialog: true,
+            endReason: 'no_videos',
+          );
+          return;
+        }
       }
       _finish(emit, e is ApiException ? e.message : AppStrings.realCallFailed);
       return;

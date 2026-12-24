@@ -1341,7 +1341,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             avatarUrl: state.lastDialogProfile?.selfieUrl,
           ),
         ),
-        // Case 2: Partner Online & Cuts Call within 10s (`call:declined`).
+        // Case 2: Partner Online & Cuts Call within 10s (`call:declined`), or
+        // `call:start` returned `"No unwatched videos remaining"`.
         BlocListener<RealCallBloc, RealCallState>(
           listenWhen: (a, b) =>
               b.busyDialogNotice != 0 &&
@@ -1350,7 +1351,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             context,
             partnerName: state.lastDialogProfile?.name,
             avatarUrl: state.lastDialogProfile?.selfieUrl,
-            noDiamondsDeducted: true,
+            noDiamondsDeducted: state.lastEndReason != 'no_videos',
+            isNoVideos: state.lastEndReason == 'no_videos',
           ),
         ),
         // Case 5 (404 "No unwatched videos remaining"): show Partner is Busy.
