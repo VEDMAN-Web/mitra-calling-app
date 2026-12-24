@@ -533,4 +533,25 @@ class AppStrings {
       'Your withdrawal has been paid!';
   static const String withdrawalRejectedNotice =
       'Withdrawal rejected. Amount has been refunded to your wallet.';
+
+  // First-time Home spotlight tour
+  static const String tourSkip = 'Skip';
+  static const String tourBack = 'Back';
+  static const String tourNext = 'Next';
+  static const String tourDone = 'Got it';
+  static const String tourOnlineTitle = 'Go online for calls';
+  static const String tourOnlineDesc =
+      'Switch this on whenever you are ready to receive video calls and chat requests.';
+  static const String tourGiftTitle = 'Today\'s gift bonus';
+  static const String tourGiftDesc =
+      'Tap here to track your daily gift bonus and view reward details.';
+  static const String tourUsersTitle = 'Users';
+  static const String tourUsersDesc =
+      'Browse available users and tap to start a video call anytime.';
+  static const String tourChatsTitle = 'Chats & Calls';
+  static const String tourChatsDesc =
+      'Read and reply to user messages or check your call history here.';
+  static const String tourProfileTitle = 'Profile & Wallet';
+  static const String tourProfileDesc =
+      'Update your profile, check your wallet balance, and manage payout settings.';
 }

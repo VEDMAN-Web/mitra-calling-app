@@ -18,11 +18,15 @@ class AppBottomNav extends StatelessWidget {
     required this.items,
     required this.currentIndex,
     required this.onTap,
+    this.itemKeys,
   });
 
   final List<NavItem> items;
   final int currentIndex;
   final ValueChanged<int> onTap;
+
+  /// Optional keys attached to each tab button (used for first-time tooltips).
+  final List<GlobalKey>? itemKeys;
 
   @override
   Widget build(BuildContext context) {
@@ -40,6 +44,9 @@ class AppBottomNav extends StatelessWidget {
               for (var i = 0; i < items.length; i++)
                 Expanded(
                   child: GestureDetector(
+                    key: (itemKeys != null && i < itemKeys!.length)
+                        ? itemKeys![i]
+                        : null,
                     behavior: HitTestBehavior.opaque,
                     onTap: () => onTap(i),
                     child: _NavButton(

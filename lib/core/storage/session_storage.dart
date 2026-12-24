@@ -11,6 +11,20 @@ class SessionStorage {
 
   static const String _tokenKey = 'auth_token';
   static const String _partnerKey = 'partner_json';
+  static const String _homeTourPrefix = 'home_tour_seen';
+
+  static String homeTourKey(String? partnerId) {
+    final id = partnerId?.trim();
+    return (id == null || id.isEmpty) ? _homeTourPrefix : '${_homeTourPrefix}_$id';
+  }
+
+  /// Whether the first-time Home screen spotlight tour has been dismissed.
+  bool hasSeenHomeTour([String? partnerId]) =>
+      _prefs.getBool(homeTourKey(partnerId)) ?? false;
+
+  /// Remembers that the partner completed or skipped the Home spotlight tour.
+  Future<void> markHomeTourSeen([String? partnerId]) =>
+      _prefs.setBool(homeTourKey(partnerId), true);
 
   final SharedPreferences _prefs;
   String? _token;

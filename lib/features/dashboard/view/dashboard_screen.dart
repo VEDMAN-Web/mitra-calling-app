@@ -21,6 +21,8 @@ class DashboardScreen extends StatelessWidget {
     super.key,
     required this.onOpenRewards,
     required this.onOpenUsers,
+    this.onlineToggleKey,
+    this.giftBonusKey,
   });
 
   /// Switches the shell to the Rewards tab.
@@ -28,6 +30,10 @@ class DashboardScreen extends StatelessWidget {
 
   /// Switches the shell to the Users tab.
   final VoidCallback onOpenUsers;
+
+  /// Optional keys for first-time Home spotlight tooltips.
+  final GlobalKey? onlineToggleKey;
+  final GlobalKey? giftBonusKey;
 
   @override
   Widget build(BuildContext context) {
@@ -69,12 +75,14 @@ class DashboardScreen extends StatelessWidget {
                           name: state.profile?.displayName ?? '',
                           isOnline: state.isOnline,
                           isToggling: state.isToggling,
+                          onlineToggleKey: onlineToggleKey,
                           onToggle: (v) => bloc.add(DashboardOnlineToggled(v)),
                         ),
                         if (summary != null)
                           _Body(
                             summary: summary,
                             gifts: gifts,
+                            giftBonusKey: giftBonusKey,
                             onOpenRewards: onOpenRewards,
                             onOpenUsers: onOpenUsers,
                           )
@@ -109,12 +117,14 @@ class _Header extends StatelessWidget {
     required this.isOnline,
     required this.isToggling,
     required this.onToggle,
+    this.onlineToggleKey,
   });
 
   final String name;
   final bool isOnline;
   final bool isToggling;
   final ValueChanged<bool> onToggle;
+  final GlobalKey? onlineToggleKey;
 
   @override
   Widget build(BuildContext context) {
@@ -190,6 +200,7 @@ class _Header extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 _OnlineCard(
+                  key: onlineToggleKey,
                   isOnline: isOnline,
                   isToggling: isToggling,
                   onToggle: onToggle,
@@ -222,6 +233,7 @@ class _Glow extends StatelessWidget {
 
 class _OnlineCard extends StatelessWidget {
   const _OnlineCard({
+    super.key,
     required this.isOnline,
     required this.isToggling,
     required this.onToggle,
@@ -360,12 +372,14 @@ class _Body extends StatelessWidget {
     required this.gifts,
     required this.onOpenRewards,
     required this.onOpenUsers,
+    this.giftBonusKey,
   });
 
   final DashboardSummary summary;
   final GiftSummary? gifts;
   final VoidCallback onOpenRewards;
   final VoidCallback onOpenUsers;
+  final GlobalKey? giftBonusKey;
 
   @override
   Widget build(BuildContext context) {
@@ -381,6 +395,7 @@ class _Body extends StatelessWidget {
         children: [
           if (gifts != null) ...[
             _EarningCard(
+              key: giftBonusKey,
               gradient: AppColors.giftBonusGradient,
               icon: Icons.card_giftcard_rounded,
               label: AppStrings.todaysGiftBonus,
@@ -621,6 +636,7 @@ class _PayoutBanner extends StatelessWidget {
 
 class _EarningCard extends StatelessWidget {
   const _EarningCard({
+    super.key,
     required this.gradient,
     required this.icon,
     required this.label,

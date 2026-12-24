@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:mitra_partner_app/core/config/app_dependencies.dart';
 import 'package:mitra_partner_app/core/services/media_picker.dart';
 import 'package:mitra_partner_app/core/services/sound_service.dart';
+import 'package:mitra_partner_app/core/storage/session_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_call_engine.dart';
@@ -314,8 +315,14 @@ Future<AppDependencies> fakeDependencies(
   FakeVideoCallEngine? callEngine,
   FakeCallPermissions? callPermissions,
   SoundService? sound,
+  bool homeTourSeen = true,
 }) async {
-  SharedPreferences.setMockInitialValues({'auth_token': ?token});
+  final partnerId = '${api.partner['_id'] ?? ''}';
+  SharedPreferences.setMockInitialValues({
+    'auth_token': ?token,
+    if (homeTourSeen) SessionStorage.homeTourKey(partnerId): true,
+    if (homeTourSeen) SessionStorage.homeTourKey(null): true,
+  });
   return AppDependencies.create(
     dio: Dio()..httpClientAdapter = api,
     mediaPicker: FakeMediaPicker(imagePath),

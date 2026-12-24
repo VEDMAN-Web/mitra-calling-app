@@ -25,6 +25,12 @@ class AuthRepository {
     return json == null ? null : PartnerProfile.fromJson(json);
   }
 
+  bool hasSeenHomeTour([String? partnerId]) =>
+      _storage.hasSeenHomeTour(partnerId ?? cachedPartner?.id);
+
+  Future<void> markHomeTourSeen([String? partnerId]) =>
+      _storage.markHomeTourSeen(partnerId ?? cachedPartner?.id);
+
   Future<void> requestEmailOtp(String email) => _api.requestEmailOtp(email);
 
   Future<void> resendEmailOtp(String email) => _api.resendEmailOtp(email);

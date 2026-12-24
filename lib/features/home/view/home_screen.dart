@@ -9,6 +9,7 @@ import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/sound_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
+import '../../../core/widgets/spotlight_tour.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/partner_repository.dart';
@@ -136,32 +137,173 @@ class HomeScreen extends StatelessWidget {
                 if (!didPop && !uploadingMedia) selectTab(HomeTab.home);
               },
               child: _ChatPushListener(
-                child: Scaffold(
-                  body: IndexedStack(
-                    index: state.tabIndex,
-                    children: [
-                      DashboardScreen(
-                        onOpenRewards: () => selectTab(HomeTab.rewards),
-                        onOpenUsers: () => selectTab(HomeTab.users),
-                      ),
-                      const UsersScreen(),
-                      const ChatsScreen(),
-                      GiftRewardsScreen(onBack: () => selectTab(HomeTab.home)),
-                      ProfileScreen(
-                        onOpenAvailability: () => selectTab(HomeTab.home),
-                      ),
-                    ],
-                  ),
-                  bottomNavigationBar: AppBottomNav(
-                    items: _items,
-                    currentIndex: state.tabIndex,
-                    onTap: (i) => selectTab(HomeTab.values[i]),
-                  ),
+                child: _HomeTourShell(
+                  items: _items,
+                  tabIndex: state.tabIndex,
+                  uploadingMedia: uploadingMedia,
+                  onSelectTab: selectTab,
                 ),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Hosts the Home shell scaffold and shows a one-time spotlight tooltip tour
+/// on the first visit to the Home tab after login.
+class _HomeTourShell extends StatefulWidget {
+  const _HomeTourShell({
+    required this.items,
+    required this.tabIndex,
+    required this.uploadingMedia,
+    required this.onSelectTab,
+  });
+
+  final List<NavItem> items;
+  final int tabIndex;
+  final bool uploadingMedia;
+  final void Function(HomeTab tab) onSelectTab;
+
+  @override
+  State<_HomeTourShell> createState() => _HomeTourShellState();
+}
+
+class _HomeTourShellState extends State<_HomeTourShell> {
+  final _onlineToggleKey = GlobalKey();
+  final _giftBonusKey = GlobalKey();
+  late final List<GlobalKey> _navKeys = [
+    for (var i = 0; i < widget.items.length; i++) GlobalKey(),
+  ];
+
+  bool _checked = false;
+  bool _showTour = false;
+  List<SpotlightStep> _activeSteps = const [];
+  String? _tourPartnerId;
+
+  void _maybeStartTour(DashboardState dashState) {
+    if (_checked ||
+        _showTour ||
+        dashState.summary == null ||
+        widget.tabIndex != HomeTab.home.index) {
+      return;
+    }
+    final auth = context.read<AuthRepository>();
+    final partnerId = dashState.profile?.id ?? auth.cachedPartner?.id;
+    _checked = true;
+    if (auth.hasSeenHomeTour(partnerId)) return;
+    _tourPartnerId = partnerId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.tabIndex != HomeTab.home.index) {
+        _checked = false;
+        return;
+      }
+      final candidates = <SpotlightStep>[
+        SpotlightStep(
+          targetKey: _onlineToggleKey,
+          title: AppStrings.tourOnlineTitle,
+          description: AppStrings.tourOnlineDesc,
+          borderRadius: 18,
+          padding: const EdgeInsets.all(6),
+          scrollIntoView: true,
+        ),
+        SpotlightStep(
+          targetKey: _giftBonusKey,
+          title: AppStrings.tourGiftTitle,
+          description: AppStrings.tourGiftDesc,
+          borderRadius: 22,
+          padding: const EdgeInsets.all(6),
+          scrollIntoView: true,
+        ),
+        SpotlightStep(
+          targetKey: _navKeys[HomeTab.users.index],
+          title: AppStrings.tourUsersTitle,
+          description: AppStrings.tourUsersDesc,
+          borderRadius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        ),
+        SpotlightStep(
+          targetKey: _navKeys[HomeTab.chats.index],
+          title: AppStrings.tourChatsTitle,
+          description: AppStrings.tourChatsDesc,
+          borderRadius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        ),
+        SpotlightStep(
+          targetKey: _navKeys[HomeTab.me.index],
+          title: AppStrings.tourProfileTitle,
+          description: AppStrings.tourProfileDesc,
+          borderRadius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        ),
+      ];
+      final available = [
+        for (final step in candidates)
+          if (step.targetKey.currentContext != null) step,
+      ];
+      if (available.isEmpty) {
+        _checked = false;
+        return;
+      }
+      setState(() {
+        _activeSteps = available;
+        _showTour = true;
+      });
+    });
+  }
+
+  void _finishTour() {
+    if (!_showTour) return;
+    setState(() => _showTour = false);
+    unawaited(context.read<AuthRepository>().markHomeTourSeen(_tourPartnerId));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dashState = context.read<DashboardBloc>().state;
+    _maybeStartTour(dashState);
+    return BlocListener<DashboardBloc, DashboardState>(
+      listenWhen: (p, c) => p.summary == null && c.summary != null,
+      listener: (context, state) => _maybeStartTour(state),
+      child: Stack(
+        children: [
+          Scaffold(
+            body: IndexedStack(
+              index: widget.tabIndex,
+              children: [
+                DashboardScreen(
+                  onlineToggleKey: _onlineToggleKey,
+                  giftBonusKey: _giftBonusKey,
+                  onOpenRewards: () => widget.onSelectTab(HomeTab.rewards),
+                  onOpenUsers: () => widget.onSelectTab(HomeTab.users),
+                ),
+                const UsersScreen(),
+                const ChatsScreen(),
+                GiftRewardsScreen(
+                  onBack: () => widget.onSelectTab(HomeTab.home),
+                ),
+                ProfileScreen(
+                  onOpenAvailability: () => widget.onSelectTab(HomeTab.home),
+                ),
+              ],
+            ),
+            bottomNavigationBar: AppBottomNav(
+              items: widget.items,
+              itemKeys: _navKeys,
+              currentIndex: widget.tabIndex,
+              onTap: (i) => widget.onSelectTab(HomeTab.values[i]),
+            ),
+          ),
+          if (_showTour)
+            Positioned.fill(
+              child: SpotlightTourOverlay(
+                steps: _activeSteps,
+                onFinish: _finishTour,
+              ),
+            ),
+        ],
       ),
     );
   }
