@@ -1,9 +1,11 @@
 package com.crushcall.realvideo.com
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -23,6 +25,16 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")?.trim().orEmpty()
+                        result.success(openExternalUrl(url))
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUDIO_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -193,7 +205,22 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun openExternalUrl(url: String): Boolean {
+        if (url.isEmpty()) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "openExternalUrl failed for $url", e)
+            false
+        }
+    }
+
     companion object {
+        private const val APP_CHANNEL = "com.crushcall.realvideo/app"
         private const val AUDIO_CHANNEL = "com.crushcall.realvideo/audio"
         private const val AUDIO_TAG = "FakeCallAudio"
         private const val CHANNEL = "com.crushcall.realvideo/facebook"

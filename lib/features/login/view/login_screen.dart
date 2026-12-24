@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/config/force_update_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_images.dart';
@@ -52,10 +53,32 @@ class LoginScreen extends StatelessWidget {
                 .pushNamed(AppRoutes.emailLogin, arguments: state.agreed);
           }
         },
-        child: const _LoginView(),
+        child: const _ForceUpdateLoginCheck(child: _LoginView()),
       ),
     );
   }
+}
+
+class _ForceUpdateLoginCheck extends StatefulWidget {
+  const _ForceUpdateLoginCheck({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ForceUpdateLoginCheck> createState() => _ForceUpdateLoginCheckState();
+}
+
+class _ForceUpdateLoginCheckState extends State<_ForceUpdateLoginCheck> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ForceUpdateService.instance.checkAndShow(context);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _LoginView extends StatelessWidget {

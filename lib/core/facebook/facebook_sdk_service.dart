@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:firebase_remote_config/firebase_remote_config.dart';
@@ -14,6 +15,7 @@ class FacebookSdkService {
   FacebookSdkService._();
 
   static const _channel = MethodChannel('com.crushcall.realvideo/facebook');
+  static const appConfigKey = 'app_config';
   static const appIdKey = 'facebook_app_id';
   static const clientTokenKey = 'facebook_client_token';
 
@@ -32,8 +34,8 @@ class FacebookSdkService {
               kDebugMode ? Duration.zero : const Duration(hours: 1),
         ),
       );
-      // Empty defaults: if the fetch fails we simply skip initialization.
-      await rc.setDefaults(const {appIdKey: '', clientTokenKey: ''});
+      // Empty default: if the fetch fails we simply skip initialization.
+      await rc.setDefaults(const {appConfigKey: ''});
       try {
         await rc.fetchAndActivate();
       } catch (e) {
@@ -41,8 +43,18 @@ class FacebookSdkService {
         debugPrint('Facebook: Remote Config fetch failed: $e');
       }
 
-      final appId = rc.getString(appIdKey).trim();
-      final clientToken = rc.getString(clientTokenKey).trim();
+      final raw = rc.getString(appConfigKey).trim();
+      Map<dynamic, dynamic>? json;
+      if (raw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) json = decoded;
+        } catch (e) {
+          debugPrint('Facebook: invalid app_config JSON: $e');
+        }
+      }
+      final appId = '${json?[appIdKey] ?? ''}'.trim();
+      final clientToken = '${json?[clientTokenKey] ?? ''}'.trim();
       // Facebook App IDs are numeric; client tokens are alphanumeric. Anything
       // else (empty, a placeholder, stray text) is treated as not configured.
       final valid =

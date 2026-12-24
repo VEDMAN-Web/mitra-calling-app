@@ -10,6 +10,7 @@ import '../../../app.dart';
 import '../../../core/analytics/analytics_service.dart';
 import '../../../core/facebook/facebook_events.dart';
 import '../../../core/call/real_call_engine.dart';
+import '../../../core/config/force_update_service.dart';
 import '../../../core/config/startup_popups.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/network/chat_log.dart';
@@ -990,6 +991,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         if (!diamonds.isClosed) {
           diamonds.add(const DiamondBalanceRequested(silent: true));
         }
+        unawaited(ForceUpdateService.instance.checkAndShow(context));
       case AppLifecycleState.detached:
         _backgroundCallEndTimer?.cancel();
         _backgroundCallEndTimer = null;
@@ -1006,6 +1008,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// it is closed) the permissions sheet - until that flow has been completed.
   Future<void> _showStartupPopups() async {
     if (!mounted) return;
+    final forced = await ForceUpdateService.instance.checkAndShow(context);
+    if (forced || !mounted) return;
     final showPurchase =
         context.read<StartupPopups>().showPurchaseDialog &&
         await _diamondBalanceIsZero();
