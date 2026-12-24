@@ -353,6 +353,10 @@ class AppStrings {
     'This photo is not allowed. Please choose another photo.',
     'यह फ़ोटो अस्वीकार्य है। कृपया कोई दूसरी फ़ोटो चुनें।',
   );
+  static String get serverBusyRetryLater => _t(
+    'Server is busy, please try again in a minute.',
+    'सर्वर व्यस्त है, कृपया एक मिनट बाद फिर से प्रयास करें।',
+  );
   static String chatImageTooLarge(String maxMb) => _t(
     'Image must be under $maxMb MB',
     'इमेज $maxMb MB से कम होनी चाहिए',

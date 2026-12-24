@@ -264,6 +264,13 @@ class ErrorInterceptor extends Interceptor {
         statusCode: status,
       );
     }
+    if (status == 429) {
+      return ApiException(
+        serverMessage ?? AppStrings.serverBusyRetryLater,
+        type: ApiErrorType.client,
+        statusCode: status,
+      );
+    }
     if (status != null && status >= 500) {
       return ApiException(
         AppStrings.serverError,

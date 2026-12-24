@@ -320,11 +320,18 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
         e,
         stack,
       );
-      final errorMessage = (e is ApiException && e.statusCode == 422)
-          ? (e.message.trim().isNotEmpty
-                ? e.message
-                : AppStrings.imageNotAllowed)
-          : _message(e);
+      final String errorMessage;
+      if (e is ApiException && e.statusCode == 422) {
+        errorMessage = e.message.trim().isNotEmpty
+            ? e.message
+            : AppStrings.imageNotAllowed;
+      } else if (e is ApiException && e.statusCode == 429) {
+        errorMessage = e.message.trim().isNotEmpty
+            ? e.message
+            : AppStrings.serverBusyRetryLater;
+      } else {
+        errorMessage = _message(e);
+      }
       emit(state.copyWith(isSendingImage: false, sendError: errorMessage));
     }
   }

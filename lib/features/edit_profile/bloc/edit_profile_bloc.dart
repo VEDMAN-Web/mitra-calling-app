@@ -65,11 +65,21 @@ class EditProfileBloc extends Bloc<EditProfileEvent, EditProfileState> {
       );
     } catch (e) {
       final isRejectedPhoto = e is ApiException && e.statusCode == 422;
-      final message = isRejectedPhoto
-          ? (e.message.trim().isNotEmpty
-                ? e.message
-                : AppStrings.imageNotAllowed)
-          : (e is ApiException ? e.message : AppStrings.somethingWentWrong);
+      final isServerBusy = e is ApiException && e.statusCode == 429;
+      final String message;
+      if (isRejectedPhoto) {
+        message = e.message.trim().isNotEmpty
+            ? e.message
+            : AppStrings.imageNotAllowed;
+      } else if (isServerBusy) {
+        message = e.message.trim().isNotEmpty
+            ? e.message
+            : AppStrings.serverBusyRetryLater;
+      } else {
+        message = e is ApiException
+            ? e.message
+            : AppStrings.somethingWentWrong;
+      }
       emit(
         state.copyWith(
           status: EditProfileStatus.failure,
