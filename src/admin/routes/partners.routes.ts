@@ -18,6 +18,7 @@ import {
   rejectPartner,
   listPartners,
   getPartner,
+  getPartnerVideos,
   createPartner,
   bulkImportPartners,
   addPartnerAsset,
@@ -25,6 +26,8 @@ import {
   addPartnerVideo,
   addPartnerReel,
   deletePartnerAsset,
+  deletePartnerPreviewVideo,
+  deletePartnerVideo,
   deletePartnerReel,
   updatePartner,
   deletePartner,
@@ -102,6 +105,37 @@ router.get("/partners/pending", asyncHandler(listPendingPartners));
  *         description: Partner not found
  */
 router.get("/partners/:id", asyncHandler(getPartner));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/videos:
+ *   get:
+ *     summary: Get a partner's videos
+ *     description: >
+ *       Returns the preview video, profile videos and reels. The position of an item in videos or reels (0-based) is
+ *       the index used by the matching DELETE endpoint.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *     responses:
+ *       200:
+ *         description: The partner's videos
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 previewUrl: { type: string, nullable: true }
+ *                 videos: { type: array, items: { type: string } }
+ *                 reels: { type: array, items: { type: string } }
+ *       404:
+ *         description: Partner not found
+ */
+router.get("/partners/:id/videos", asyncHandler(getPartnerVideos));
 
 /**
  * @openapi
@@ -286,6 +320,27 @@ router.post("/partners/:id/preview-video", uploadPartnerPreviewVideo.single("pre
 
 /**
  * @openapi
+ * /admin/partners/{id}/preview-video:
+ *   delete:
+ *     summary: Delete the partner's preview video
+ *     description: Clears previewUrl and deletes the file from cloud storage.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *     responses:
+ *       200:
+ *         description: Preview video deleted
+ *       404:
+ *         description: Partner not found, or has no preview video
+ */
+router.delete("/partners/:id/preview-video", asyncHandler(deletePartnerPreviewVideo));
+
+/**
+ * @openapi
  * /admin/partners/{id}/videos:
  *   post:
  *     summary: Add one profile video
@@ -315,6 +370,33 @@ router.post("/partners/:id/preview-video", uploadPartnerPreviewVideo.single("pre
  *         description: Partner not found
  */
 router.post("/partners/:id/videos", uploadPartnerVideos.single("video"), moderateAdminUploads, asyncHandler(addPartnerVideo));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/videos/{index}:
+ *   delete:
+ *     summary: Delete one profile video
+ *     description: Removes the video at the given position (0-based, in upload order) and deletes it from cloud storage.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *       - in: path
+ *         name: index
+ *         required: true
+ *         schema: { type: integer, minimum: 0 }
+ *     responses:
+ *       200:
+ *         description: Video deleted
+ *       400:
+ *         description: Invalid video index
+ *       404:
+ *         description: Partner not found
+ */
+router.delete("/partners/:id/videos/:index", asyncHandler(deletePartnerVideo));
 
 /**
  * @openapi
@@ -383,7 +465,7 @@ router.delete("/partners/:id/reels/:index", asyncHandler(deletePartnerReel));
  *     description: >
  *       Updates one or more of a partner's basic fields. Omitted fields are left unchanged. Gallery images, preview
  *       video, profile videos and reels are managed via their own dedicated endpoints (POST/DELETE
- *       /admin/partners/{id}/assets, POST /admin/partners/{id}/preview-video, POST /admin/partners/{id}/videos,
+ *       /admin/partners/{id}/assets, POST/DELETE /admin/partners/{id}/preview-video, /videos,
  *       POST/DELETE /admin/partners/{id}/reels), not here.
  *     tags: [Admin Partners]
  *     parameters:

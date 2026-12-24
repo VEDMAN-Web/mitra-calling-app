@@ -1,3 +1,4 @@
+import os from "os";
 import path from "path";
 import { getModerationOverrides } from "./overrides";
 
@@ -10,6 +11,16 @@ function envNumber(name: string, fallback: number): number {
   const n = Number(raw);
   return Number.isFinite(n) ? n : fallback;
 }
+
+// Defaults that fit the machine, so a small server stays calm and a bigger one is used better. Measured on a 4-core PC:
+// 1 thread = 2.8 s per image, 2 threads = 1.4 s, 4 threads + 2 checks at once = 1.2 s per image. Extra checks at the same
+// time do NOT help while the model has only 1 thread (they share it), so threads and concurrency are raised together.
+// Half of the cores go to the model, so the rest of the API keeps answering while a check runs.
+function cpuCores(): number {
+  return Math.max(1, typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length);
+}
+const AUTO_THREADS = Math.max(1, Math.floor(cpuCores() / 2));
+const AUTO_CONCURRENCY = cpuCores() >= 4 ? 2 : 1;
 
 // src/common/moderation and dist/common/moderation are both three levels below the project root.
 const PROJECT_ROOT = path.resolve(__dirname, "..", "..", "..");
@@ -42,10 +53,11 @@ export function moderationConfig() {
     videoMinFrames: Math.max(1, Math.floor(envNumber("MODERATION_VIDEO_MIN_FRAMES", 2))),
     // true: if the checker itself breaks (model/ffmpeg problem), let the upload through and log it. false: reject with 503.
     failOpen: process.env.MODERATION_FAIL_OPEN !== "false",
-    // Checks running at the same time. 1 keeps a small server calm; extra uploads simply wait in line.
-    concurrency: Math.max(1, Math.floor(envNumber("MODERATION_CONCURRENCY", 1))),
-    // CPU threads the model may use per check (this model needs roughly 2-3 s per image on one thread; raise on a bigger server).
-    threads: Math.max(1, Math.floor(envNumber("MODERATION_THREADS", 1))),
+    // Checks running at the same time; extra uploads wait in line. Default: 2 on a server with 4+ cores, otherwise 1.
+    concurrency: Math.max(1, Math.floor(envNumber("MODERATION_CONCURRENCY", AUTO_CONCURRENCY))),
+    // CPU threads the model may use (shared by all checks running at once). Default: half of the cores, at least 1.
+    // This model needs about 2.8 s per image on 1 thread. Threads are what makes one check faster.
+    threads: Math.max(1, Math.floor(envNumber("MODERATION_THREADS", AUTO_THREADS))),
     // Videos: at most this many frames are checked, spread over the whole video.
     maxFrames: Math.max(1, Math.floor(envNumber("MODERATION_MAX_FRAMES", 8))),
     // Videos: never sample more often than one frame per this many seconds.

@@ -2,7 +2,8 @@ import sharp from "sharp";
 import { HttpError } from "../utils/HttpError";
 import { moderationConfig } from "./config";
 import { classifyImage, preloadNsfwModel } from "./nsfwModel";
-import { extractFrames } from "./videoFrames";
+import { cachedScore, hashFile, rememberScore } from "./scoreCache";
+import { openVideoFrames } from "./videoFrames";
 import { videoDecidedAlready, videoRisk } from "./videoRisk";
 
 export type ScanKind = "image" | "video";
@@ -54,16 +55,24 @@ async function detectKind(file: { path: string; mimetype: string }): Promise<Sca
   return file.mimetype.startsWith("image/") ? "video" : null;
 }
 
+// While the model looks at one frame, ffmpeg already cuts the next one. Stops as soon as the video is decided.
 async function scoreVideo(videoPath: string, threshold: number, minFrames: number): Promise<number> {
-  const frames = await extractFrames(videoPath);
+  const frames = await openVideoFrames(videoPath);
+  let pending: Promise<string | null> = Promise.resolve(null);
   try {
     const scores: number[] = [];
-    for (const frame of frames.files) {
-      scores.push(await classifyImage(frame));
+    pending = frames.get(0);
+    for (let i = 0; i < frames.count; i++) {
+      const file = await pending;
+      pending = i + 1 < frames.count ? frames.get(i + 1) : Promise.resolve(null);
+      if (!file) continue;
+      scores.push(await classifyImage(file));
       if (videoDecidedAlready(scores, minFrames, threshold)) break; // already over the line, no need to look at the rest
     }
-    return videoRisk(scores, frames.files.length, minFrames, threshold);
+    if (scores.length === 0) throw new Error(`no frames could be read from video: ${frames.lastError() || "ffmpeg time budget used up"}`);
+    return videoRisk(scores, scores.length, minFrames, threshold);
   } finally {
+    await pending.catch(() => {});
     await frames.cleanup();
   }
 }
@@ -79,7 +88,13 @@ export async function scanUploadedFile(file: { path: string; mimetype: string })
 
   try {
     const threshold = kind === "video" ? cfg.videoThreshold : cfg.threshold;
-    const score = await limit(() => (kind === "video" ? scoreVideo(file.path, threshold, cfg.videoMinFrames) : classifyImage(file.path)));
+    // The same file content with the same settings always gives the same score, so it is not worked out twice.
+    const key = `${kind}:${await hashFile(file.path)}:${kind === "video" ? `${threshold}:${cfg.videoMinFrames}:${cfg.maxFrames}` : ""}`;
+    let score = cachedScore(key);
+    if (score === undefined) {
+      score = await limit(() => (kind === "video" ? scoreVideo(file.path, threshold, cfg.videoMinFrames) : classifyImage(file.path)));
+      rememberScore(key, score);
+    }
     return { kind, score, flagged: score >= threshold };
   } catch (err) {
     console.error(`[moderation] ${kind} check failed:`, err instanceof Error ? err.message : err);

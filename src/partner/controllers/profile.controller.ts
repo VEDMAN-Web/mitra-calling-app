@@ -105,37 +105,69 @@ export async function uploadPreviewVideo(req: Request, res: Response) {
   res.status(201).json({ partner });
 }
 
-export async function uploadVideos(req: Request, res: Response) {
-  const files = (req.files as Express.Multer.File[] | undefined) ?? [];
-  const cleanup = () => Promise.all(files.map((f) => fs.promises.unlink(f.path).catch(() => { })));
-
-  if (files.length !== 3) {
-    await cleanup();
-    throw new HttpError(400, "Exactly 3 videos are required");
-  }
+export async function uploadVideo(req: Request, res: Response) {
+  const file = req.file;
+  if (!file) throw new HttpError(400, "video file is required");
 
   const partner = await Partner.findById(req.actor!.id).select("videos");
   if (!partner) {
-    await cleanup();
+    await fs.promises.unlink(file.path).catch(() => { });
     throw new HttpError(404, "Partner not found");
   }
 
-  const oldVideos = partner.videos;
-  let videoUrls: string[];
+  let videoUrl: string;
   try {
-    videoUrls = await Promise.all(files.map((f) => uploadVideoToStorage(f.path, f.filename, "partnerPreviewClips")));
+    videoUrl = await uploadVideoToStorage(file.path, file.filename, "partnerPreviewClips");
   } finally {
-    await cleanup();
+    await fs.promises.unlink(file.path).catch(() => { });
   }
 
-  partner.videos = videoUrls;
+  partner.videos = [...(partner.videos ?? []), videoUrl];
   await partner.save();
 
-  if (oldVideos?.length) {
-    await Promise.all(oldVideos.map((url) => deleteFromStorage(url).catch(() => { })));
+  res.status(201).json({ partner });
+}
+
+export async function getVideos(req: Request, res: Response) {
+  const partner = await Partner.findById(req.actor!.id).select("previewUrl videos reels");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  res.json({ previewUrl: partner.previewUrl ?? null, videos: partner.videos ?? [], reels: partner.reels ?? [] });
+}
+
+export async function deletePreviewVideo(req: Request, res: Response) {
+  const partner = await Partner.findById(req.actor!.id).select("previewUrl");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  const removedUrl = partner.previewUrl;
+  if (!removedUrl) throw new HttpError(404, "You have no preview video");
+
+  partner.previewUrl = undefined;
+  await partner.save();
+
+  await deleteFromStorage(removedUrl).catch(() => {});
+
+  res.json({ partner });
+}
+
+export async function deleteVideo(req: Request, res: Response) {
+  const index = Number(req.params.index);
+
+  const partner = await Partner.findById(req.actor!.id).select("videos");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  const videos = partner.videos ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= videos.length) {
+    throw new HttpError(400, "Invalid video index");
   }
 
-  res.status(201).json({ partner });
+  const [removedUrl] = videos.splice(index, 1);
+  partner.videos = videos;
+  await partner.save();
+
+  await deleteFromStorage(removedUrl).catch(() => {});
+
+  res.json({ partner });
 }
 
 export async function uploadReel(req: Request, res: Response) {
