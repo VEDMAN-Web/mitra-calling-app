@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_colors.dart';
@@ -9,6 +10,7 @@ import '../../../core/media/image_picker_service.dart';
 import '../../../core/notifications/onesignal_push_service.dart';
 import '../../../core/widgets/avatar_image.dart';
 import '../../../core/widgets/coin_chip.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -119,32 +121,34 @@ class _ChatDetailsViewState extends State<_ChatDetailsView> {
   Widget build(BuildContext context) {
     final chat = widget.chat;
     return Scaffold(
-      backgroundColor: AppColors.surface,
-      body: Column(
-        children: [
-          _Header(chat: chat),
-          Expanded(
-            child: Stack(
-              children: [
-                const Positioned.fill(child: _MessagesBody()),
-                Positioned(
-                  right: AppDimensions.lg,
-                  bottom: AppDimensions.lg,
-                  child: _CallRatePill(
-                    onTap: () => _comingSoon(context, AppStrings.callingAction),
+      body: SoftBackdrop(
+        child: Column(
+          children: [
+            _Header(chat: chat),
+            Expanded(
+              child: Stack(
+                children: [
+                  const Positioned.fill(child: _MessagesBody()),
+                  Positioned(
+                    right: AppDimensions.lg,
+                    bottom: AppDimensions.lg,
+                    child: _CallRatePill(
+                      onTap: () =>
+                          _comingSoon(context, AppStrings.callingAction),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          _Composer(chat: chat),
-        ],
+            _Composer(chat: chat),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Purple bar: back, avatar with online dot, name, balance and menu.
+/// Floating light bar: back, avatar with online dot, name, balance and menu.
 class _Header extends StatelessWidget {
   const _Header({required this.chat});
 
@@ -163,14 +167,16 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
       child: SafeArea(
         bottom: false,
-        child: SizedBox(
-          height: AppDimensions.headerHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
+        child: Container(
+          height: 68,
+          margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: Glass.card(),
+          child: Center(
             child: Row(
               children: [
                 _RoundButton(
@@ -194,7 +200,7 @@ class _Header extends StatelessWidget {
                               Container(
                                 padding: const EdgeInsets.all(1.5),
                                 decoration: const BoxDecoration(
-                                  color: Colors.white,
+                                  gradient: AppColors.buttonGradient,
                                   shape: BoxShape.circle,
                                 ),
                                 child: AvatarImage(
@@ -234,7 +240,7 @@ class _Header extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: AppDimensions.md),
+                        const SizedBox(width: AppDimensions.sm),
                         Expanded(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -245,8 +251,7 @@ class _Header extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.sectionTitle.copyWith(
-                                  color: Colors.white,
-                                  fontSize: 18,
+                                  color: AppColors.heading,
                                 ),
                               ),
                               const _PartnerStatusLine(),
@@ -264,6 +269,7 @@ class _Header extends StatelessWidget {
                   builder: (context, state) => CoinChip(
                     key: const ValueKey('chat-diamonds'),
                     coins: state.balance,
+                    compact: MediaQuery.sizeOf(context).width < 380,
                     onTap: () async {
                       final diamonds = context.read<DiamondBloc>();
                       final purchasedBalance = await showDiamondPurchaseDialog(
@@ -329,8 +335,10 @@ class _PartnerStatusLine extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.captionSmall.copyWith(
-                  color: Colors.white.withValues(alpha: 0.9),
-                  fontWeight: FontWeight.w600,
+                  color: online
+                      ? AppColors.onlineText
+                      : AppColors.textSecondary,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -352,13 +360,13 @@ class _RoundButton extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       child: Container(
-        width: 36,
-        height: 36,
+        width: 38,
+        height: 38,
         decoration: const BoxDecoration(
-          color: Colors.white,
+          color: Color(0xFFF3E8FB),
           shape: BoxShape.circle,
         ),
-        child: Icon(icon, size: 20, color: AppColors.heading),
+        child: Icon(icon, size: 21, color: AppColors.heading),
       ),
     );
   }
@@ -617,7 +625,7 @@ class _TimeLabel extends StatelessWidget {
   }
 }
 
-/// Call record: pink "Rejected" / "Missed", or purple "Video call · 0:42".
+/// Call record: red "Rejected" / "Missed", or lilac "Video call · 0:42".
 class _CallChip extends StatelessWidget {
   const _CallChip({required this.message});
 
@@ -640,23 +648,24 @@ class _CallChip extends StatelessWidget {
           : AppStrings.callRejected;
       icon = Icons.phone_missed_rounded;
     }
+    final color = answered ? AppColors.sayHelloText : const Color(0xFFB3123B);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
       decoration: BoxDecoration(
-        color: answered ? null : AppColors.pinkDeep,
-        gradient: answered ? AppColors.headerGradient : null,
+        color: answered ? AppColors.sayHelloBg : const Color(0xFFFFE9EE),
         borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: Colors.white),
-          const SizedBox(width: 5),
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 7),
           Text(
             label,
             style: AppTypography.captionSmall.copyWith(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
+              color: color,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],
@@ -673,17 +682,26 @@ class _TextBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mine = message.fromMe;
-    const r = Radius.circular(18);
-    const tail = Radius.circular(4);
+    const r = Radius.circular(21);
+    const tail = Radius.circular(6);
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: MediaQuery.sizeOf(context).width * 0.72,
       ),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
         decoration: BoxDecoration(
-          gradient: mine ? AppColors.headerGradient : null,
-          color: mine ? null : AppColors.pinkTint,
+          gradient: mine ? AppColors.bubbleGradient : null,
+          color: mine ? null : AppColors.surface,
+          boxShadow: [
+            BoxShadow(
+              color: (mine ? AppColors.pinkDeep : AppColors.navy).withValues(
+                alpha: mine ? 0.2 : 0.07,
+              ),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
+          ],
           borderRadius: BorderRadius.only(
             topLeft: r,
             topRight: r,
@@ -694,6 +712,9 @@ class _TextBubble extends StatelessWidget {
         child: Text(
           message.text,
           style: AppTypography.body.copyWith(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            height: 1.35,
             color: mine ? Colors.white : AppColors.textPrimary,
           ),
         ),
@@ -711,8 +732,8 @@ class _ImageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mine = message.fromMe;
-    const r = Radius.circular(18);
-    const tail = Radius.circular(4);
+    const r = Radius.circular(21);
+    const tail = Radius.circular(6);
     final radius = BorderRadius.only(
       topLeft: r,
       topRight: r,
@@ -913,159 +934,147 @@ class _ComposerState extends State<_Composer> {
           a.isSending != b.isSending || a.isSendingImage != b.isSendingImage,
       builder: (context, state) {
         final busy = state.isSending || state.isSendingImage;
-        return Container(
-          decoration: BoxDecoration(
-            color: AppColors.pinkTint,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(AppDimensions.radiusXl),
-            ),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: SafeArea(
-            top: false,
-            minimum: const EdgeInsets.only(bottom: AppDimensions.md),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppDimensions.lg,
-                AppDimensions.md,
-                AppDimensions.lg,
-                AppDimensions.sm,
-              ),
-              child: Row(
-                children: [
-                  PressableScale(
-                    key: const ValueKey('chat-attach-image'),
-                    onTap: busy ? null : _attachImage,
-                    child: Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: state.isSendingImage
-                          ? const Padding(
-                              padding: EdgeInsets.all(13),
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppColors.purpleBright,
-                              ),
-                            )
-                          : Icon(
-                              Icons.image_rounded,
-                              key: const ValueKey('chat-attach-image-icon'),
-                              size: 22,
+        return SafeArea(
+          top: false,
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+            padding: const EdgeInsets.all(9),
+            decoration: Glass.card(radius: AppDimensions.radiusXl),
+            child: Row(
+              children: [
+                PressableScale(
+                  key: const ValueKey('chat-attach-image'),
+                  onTap: busy ? null : _attachImage,
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF3E8FB),
+                      shape: BoxShape.circle,
+                    ),
+                    child: state.isSendingImage
+                        ? const Padding(
+                            padding: EdgeInsets.all(13),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
                               color: AppColors.purpleBright,
-                              semanticLabel: AppStrings.attachImage,
                             ),
-                    ),
+                          )
+                        : Icon(
+                            Icons.image_rounded,
+                            key: const ValueKey('chat-attach-image-icon'),
+                            size: 22,
+                            color: AppColors.sayHelloText,
+                            semanticLabel: AppStrings.attachImage,
+                          ),
                   ),
-                  const SizedBox(width: AppDimensions.sm),
-                  PressableScale(
-                    key: const ValueKey('chat-gift'),
-                    onTap: widget.chat.partnerId.isEmpty
-                        ? null
-                        : () => showSendGiftSheet(
-                            context,
-                            partnerId: widget.chat.partnerId,
-                            partnerName: widget.chat.name,
-                          ),
-                    child: Tooltip(
-                      message: AppStrings.giftButtonLabel,
-                      child: Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.border),
+                ),
+                const SizedBox(width: AppDimensions.sm),
+                PressableScale(
+                  key: const ValueKey('chat-gift'),
+                  onTap: widget.chat.partnerId.isEmpty
+                      ? null
+                      : () => showSendGiftSheet(
+                          context,
+                          partnerId: widget.chat.partnerId,
+                          partnerName: widget.chat.name,
                         ),
-                        child: Icon(
-                          Icons.card_giftcard_rounded,
-                          size: 22,
-                          color: AppColors.pinkDeep,
-                          semanticLabel: AppStrings.giftButtonLabel,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppDimensions.sm),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('chat-input'),
-                      controller: _controller,
-                      minLines: 1,
-                      maxLines: 4,
-                      textCapitalization: TextCapitalization.sentences,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      style: AppTypography.body.copyWith(
-                        color: AppColors.textPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: AppStrings.chatInputHint,
-                        hintStyle: AppTypography.body.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.surface,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppDimensions.radiusPill,
-                          ),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppDimensions.radiusPill,
-                          ),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppDimensions.radiusPill,
-                          ),
-                          borderSide: const BorderSide(
-                            color: AppColors.purpleBright,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppDimensions.sm),
-                  PressableScale(
-                    key: const ValueKey('chat-send'),
-                    onTap: busy ? null : _send,
+                  child: Tooltip(
+                    message: AppStrings.giftButtonLabel,
                     child: Container(
                       width: 46,
                       height: 46,
                       decoration: const BoxDecoration(
-                        gradient: AppColors.headerGradient,
+                        gradient: AppColors.goldGradient,
                         shape: BoxShape.circle,
                       ),
-                      child: state.isSending
-                          ? const Padding(
-                              padding: EdgeInsets.all(13),
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(
-                              Icons.send_rounded,
-                              size: 20,
-                              color: Colors.white,
-                            ),
+                      child: Icon(
+                        Icons.card_giftcard_rounded,
+                        size: 22,
+                        color: AppColors.onGold,
+                        semanticLabel: AppStrings.giftButtonLabel,
+                      ),
                     ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: AppDimensions.sm),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('chat-input'),
+                    controller: _controller,
+                    minLines: 1,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _send(),
+                    style: AppTypography.body.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: AppStrings.chatInputHint,
+                      hintMaxLines: 1,
+                      hintStyle: AppTypography.body.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                      filled: true,
+                      fillColor: AppColors.background,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(23),
+                        borderSide: const BorderSide(color: AppColors.border),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(23),
+                        borderSide: const BorderSide(color: AppColors.border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(23),
+                        borderSide: const BorderSide(
+                          color: AppColors.purpleBright,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppDimensions.sm),
+                PressableScale(
+                  key: const ValueKey('chat-send'),
+                  onTap: busy ? null : _send,
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: const BoxDecoration(
+                      gradient: AppColors.buttonGradient,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(0x59F0268A),
+                          blurRadius: 14,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: state.isSending
+                        ? const Padding(
+                            padding: EdgeInsets.all(13),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.send_rounded,
+                            size: 20,
+                            color: Colors.white,
+                          ),
+                  ),
+                ),
+              ],
             ),
           ),
         );

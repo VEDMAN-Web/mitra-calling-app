@@ -168,15 +168,11 @@ class _GetHostOption extends StatelessWidget {
     final radius = BorderRadius.circular(AppDimensions.radiusMd);
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [AppColors.purpleMid, AppColors.purpleBright],
-        ),
+        gradient: AppColors.buttonGradient,
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: AppColors.purpleMid.withValues(alpha: 0.35),
+            color: AppColors.pinkDeep.withValues(alpha: 0.3),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),

@@ -7,5 +7,5 @@ const discoverGridDelegate = SliverGridDelegateWithFixedCrossAxisCount(
   crossAxisCount: 2,
   mainAxisSpacing: AppDimensions.md,
   crossAxisSpacing: AppDimensions.md,
-  childAspectRatio: 0.75,
+  childAspectRatio: 0.72,
 );

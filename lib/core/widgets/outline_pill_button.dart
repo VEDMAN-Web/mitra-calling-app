@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../constants/app_colors.dart';
 import '../constants/app_dimensions.dart';
 import '../constants/app_typography.dart';
 
@@ -12,7 +13,7 @@ class OutlinePillButton extends StatelessWidget {
   });
 
   /// Shared height of the login buttons.
-  static const double height = 46;
+  static const double height = 54;
 
   final String label;
   final VoidCallback? onPressed;
@@ -28,9 +29,9 @@ class OutlinePillButton extends StatelessWidget {
     return Container(
       height: height,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
+        color: AppColors.surface,
         borderRadius: radius,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.6)),
+        border: Border.all(color: const Color(0xFFE5D5F1), width: 1.5),
       ),
       child: Material(
         color: Colors.transparent,
@@ -40,7 +41,10 @@ class OutlinePillButton extends StatelessWidget {
           child: Center(
             child: Text(
               label,
-              style: AppTypography.button.copyWith(fontSize: 14),
+              style: AppTypography.button.copyWith(
+                fontSize: 15,
+                color: AppColors.heading,
+              ),
             ),
           ),
         ),

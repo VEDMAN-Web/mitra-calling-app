@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -22,7 +21,9 @@ import '../../../core/network/chat_socket_service.dart';
 import '../../../core/network/token_manager.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../../core/permissions/permission_service.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
+import '../../../core/widgets/ring_stage.dart';
 import '../../../data/models/call_emoji.dart';
 import '../../../data/models/call_token.dart';
 import '../../../data/models/diamond_balance_response.dart';
@@ -317,7 +318,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _endGuardTimer = Timer(_endGuard, () => _endArmed = true);
-    
+
     _agoraEngine = widget.agoraEngine ?? context.read<RealCallEngine>();
     _agoraEvents = _agoraEngine.events.listen(_onAgoraEvent);
     _repository = context.read<DiscoverRepository>();
@@ -377,11 +378,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _emojiController.spawn(item.emoji);
     AnalyticsService.instance.buttonTap('video_call_emoji_send');
     unawaited(
-      _calls.sendCallEmoji(
-        callId: id,
-        emojiId: item.id,
-        emoji: item.emoji,
-      ),
+      _calls.sendCallEmoji(callId: id, emojiId: item.id, emoji: item.emoji),
     );
   }
 
@@ -859,7 +856,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
   void _stopPublisher(String? callId, {String reason = 'unspecified'}) {
     if (_publisherStopped) return;
     if (callId == null) {
-      ChatLog.fakeCall('no callId in the token response: publisher not stopped');
+      ChatLog.fakeCall(
+        'no callId in the token response: publisher not stopped',
+      );
       return;
     }
     _publisherStopped = true;
@@ -1026,7 +1025,11 @@ class _VideoCallViewState extends State<VideoCallScreen>
     int diamondBalance,
     int requiredDiamonds,
   ) async {
-    if (_closed || _ended || _endedByServer || _lowDiamondDialogOpen || !mounted) {
+    if (_closed ||
+        _ended ||
+        _endedByServer ||
+        _lowDiamondDialogOpen ||
+        !mounted) {
       return;
     }
     _lowDiamondDialogOpen = true;
@@ -1113,7 +1116,11 @@ class _VideoCallViewState extends State<VideoCallScreen>
   }
 
   Future<void> _promptContinueCall() async {
-    if (_closed || _ended || _endedByServer || _continueDialogOpen || !mounted) {
+    if (_closed ||
+        _ended ||
+        _endedByServer ||
+        _continueDialogOpen ||
+        !mounted) {
       return;
     }
     _continueDialogOpen = true;
@@ -1483,7 +1490,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     } else {
       _mic.stop();
     }
-    
+
     super.dispose();
   }
 
@@ -1516,10 +1523,10 @@ class _VideoCallViewState extends State<VideoCallScreen>
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Color(0x99000000),
-                        Color(0x00000000),
-                        Color(0x00000000),
-                        Color(0xB3000000),
+                        Color(0x991A082C),
+                        Color(0x001A082C),
+                        Color(0x001A082C),
+                        Color(0xCC1A082C),
                       ],
                       stops: [0, 0.25, 0.65, 1],
                     ),
@@ -1591,20 +1598,12 @@ class _PartnerVideo extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ClipRect(
-          child: Transform.scale(
-            scale: 1.2,
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: NetworkImageFallback(url: profile.selfieUrl),
-            ),
-          ),
-        ),
-        const ColoredBox(color: Color(0x66000000)),
+        RingBackdrop(photoUrl: profile.selfieUrl),
         Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              RingAvatar(url: profile.selfieUrl, size: 132),
               const SizedBox(
                 key: ValueKey('video-call-connecting'),
                 width: 28,
@@ -1646,98 +1645,105 @@ class _CallHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-        AppDimensions.lg,
+        14,
         AppDimensions.md,
         // Room for the floating self-preview on the right.
         132,
         0,
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 2),
-            ),
-            child: ClipOval(
-              child: NetworkImageFallback(url: profile.selfieUrl),
-            ),
-          ),
-          const SizedBox(width: AppDimensions.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
+            decoration: Glass.onPhoto(shape: BoxShape.rectangle),
+            child: Row(
               children: [
-                Text(
-                  profile.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.sectionTitle.copyWith(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+                ClipOval(
+                  child: SizedBox.square(
+                    dimension: 44,
+                    child: NetworkImageFallback(url: profile.selfieUrl),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.lock_rounded,
-                      size: 11,
-                      color: Colors.white70,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        AppStrings.videoCallLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.caption.copyWith(
-                          color: Colors.white70,
-                        ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              profile.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.sectionTitle.copyWith(
+                                color: Colors.white,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                          if (showTimer) ...[
+                            const SizedBox(width: AppDimensions.sm),
+                            Text(
+                              time,
+                              key: const ValueKey('video-call-timer'),
+                              style: AppTypography.bodyBold.copyWith(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ),
-                    if (showTimer) ...[
-                      const SizedBox(width: AppDimensions.sm),
-                      Text(
-                        time,
-                        key: const ValueKey('video-call-timer'),
-                        style: AppTypography.bodyBold.copyWith(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                      const SizedBox(height: 1),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.lock_rounded,
+                            size: 11,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              AppStrings.videoCallLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.captionSmall.copyWith(
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
-                  ],
-                ),
-                if (freeTrialSeconds > 0) ...[
-                  const SizedBox(height: 6),
-                  Container(
-                    key: const ValueKey('video-call-free-trial-pill'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.online.withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      AppStrings.freeTrialBanner(freeTrialSeconds),
-                      style: AppTypography.caption.copyWith(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
                   ),
-                ],
+                ),
               ],
             ),
           ),
+          if (freeTrialSeconds > 0) ...[
+            const SizedBox(height: AppDimensions.sm),
+            Container(
+              key: const ValueKey('video-call-free-trial-pill'),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+              decoration: BoxDecoration(
+                gradient: AppColors.goldGradient,
+                borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+              ),
+              child: Text(
+                AppStrings.freeTrialBanner(freeTrialSeconds),
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.onGold,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1821,13 +1827,16 @@ class _SelfPreview extends StatelessWidget {
         height: _height,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.85)),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.85),
+            width: 2,
+          ),
           boxShadow: const [
             BoxShadow(color: Color(0x66000000), blurRadius: 14),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppDimensions.radiusLg - 1),
+          borderRadius: BorderRadius.circular(AppDimensions.radiusLg - 2),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -1884,68 +1893,65 @@ class _CallControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = showEmoji;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        AppDimensions.lg,
-        0,
-        AppDimensions.lg,
-        AppDimensions.lg,
-      ),
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? AppDimensions.sm : AppDimensions.md,
-        vertical: AppDimensions.md,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(28),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _ControlButton(
-            key: const ValueKey('call-speaker'),
-            icon: speakerOn
-                ? Icons.volume_up_rounded
-                : Icons.volume_down_rounded,
-            label: AppStrings.callSpeaker,
-            active: speakerOn,
-            compact: compact,
-            onTap: onSpeaker,
-          ),
-          _ControlButton(
-            key: const ValueKey('call-flip'),
-            icon: Icons.cameraswitch_rounded,
-            label: AppStrings.callFlip,
-            active: false,
-            compact: compact,
-            onTap: canFlip ? onFlip : null,
-          ),
-          _ControlButton(
-            key: const ValueKey('call-mute'),
-            icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            label: muted ? AppStrings.callUnmute : AppStrings.callMute,
-            active: muted,
-            compact: compact,
-            onTap: onMute,
-          ),
-          if (showEmoji)
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, AppDimensions.lg),
+      child: GlassBar(
+        dark: true,
+        radius: 34,
+        // Video moves behind it.
+        blur: false,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? AppDimensions.sm : AppDimensions.md,
+          vertical: 14,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
             _ControlButton(
-              key: const ValueKey('call-emoji'),
-              icon: Icons.emoji_emotions_rounded,
-              label: AppStrings.callEmoji,
-              active: emojiOpen,
+              key: const ValueKey('call-speaker'),
+              icon: speakerOn
+                  ? Icons.volume_up_rounded
+                  : Icons.volume_down_rounded,
+              label: AppStrings.callSpeaker,
+              active: speakerOn,
               compact: compact,
-              onTap: onEmojiToggle,
+              onTap: onSpeaker,
             ),
-          _ControlButton(
-            key: const ValueKey('call-end'),
-            icon: Icons.call_end_rounded,
-            label: AppStrings.callEnd,
-            background: const Color(0xFFE53935),
-            compact: compact,
-            onTap: onEnd,
-          ),
-        ],
+            _ControlButton(
+              key: const ValueKey('call-flip'),
+              icon: Icons.cameraswitch_rounded,
+              label: AppStrings.callFlip,
+              active: false,
+              compact: compact,
+              onTap: canFlip ? onFlip : null,
+            ),
+            _ControlButton(
+              key: const ValueKey('call-mute'),
+              icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+              label: muted ? AppStrings.callUnmute : AppStrings.callMute,
+              active: muted,
+              compact: compact,
+              onTap: onMute,
+            ),
+            if (showEmoji)
+              _ControlButton(
+                key: const ValueKey('call-emoji'),
+                icon: Icons.emoji_emotions_rounded,
+                label: AppStrings.callEmoji,
+                active: emojiOpen,
+                compact: compact,
+                onTap: onEmojiToggle,
+              ),
+            _ControlButton(
+              key: const ValueKey('call-end'),
+              icon: Icons.call_end_rounded,
+              label: AppStrings.callEnd,
+              background: const Color(0xFFE11D48),
+              compact: compact,
+              onTap: onEnd,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1974,11 +1980,11 @@ class _ControlButton extends StatelessWidget {
     final enabled = onTap != null;
     final bg =
         background ??
-        (active ? Colors.white : Colors.white.withValues(alpha: 0.18));
+        (active ? Colors.white : Colors.white.withValues(alpha: 0.22));
     final fg = background != null
         ? Colors.white
         : (active ? AppColors.vipDark : Colors.white);
-    final size = compact ? 46.0 : 54.0;
+    final size = compact ? 50.0 : 54.0;
     final iconSize = compact ? 22.0 : 26.0;
     return Opacity(
       opacity: enabled ? 1 : 0.45,
@@ -2003,7 +2009,8 @@ class _ControlButton extends StatelessWidget {
             label,
             style: AppTypography.caption.copyWith(
               color: Colors.white,
-              fontSize: 11,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],

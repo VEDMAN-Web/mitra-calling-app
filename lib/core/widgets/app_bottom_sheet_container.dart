@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_dimensions.dart';
 
-/// White rounded-top container shared by the app's bottom sheets.
+/// Light rounded-top container shared by the app's bottom sheets.
 class AppBottomSheetContainer extends StatelessWidget {
   const AppBottomSheetContainer({
     super.key,
@@ -20,8 +20,14 @@ class AppBottomSheetContainer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.surface, AppColors.background],
+        ),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppDimensions.radiusXl),
+        ),
       ),
       padding: EdgeInsets.fromLTRB(
         AppDimensions.lg,

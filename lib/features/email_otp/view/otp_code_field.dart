@@ -140,23 +140,23 @@ class _OtpCodeFieldState extends State<OtpCodeField> {
                   extentOffset: _controllers[i].text.length,
                 ),
                 style: AppTypography.sectionTitle.copyWith(
-                  color: Colors.white,
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
                 ),
-                cursorColor: AppColors.pinkLight,
+                cursorColor: AppColors.pinkDeep,
                 decoration: InputDecoration(
                   counterText: '',
                   contentPadding: EdgeInsets.zero,
                   filled: true,
-                  fillColor: Colors.white.withValues(alpha: 0.12),
+                  fillColor: AppColors.background,
                   enabledBorder: _border(
                     widget.hasError
-                        ? AppColors.pinkLight
-                        : Colors.white.withValues(alpha: 0.6),
+                        ? const Color(0xFFB3123B)
+                        : const Color(0xFFE5D5F1),
+                    width: 1.5,
                   ),
-                  focusedBorder: _border(AppColors.pinkLight, width: 2),
-                  disabledBorder: _border(Colors.white.withValues(alpha: 0.3)),
+                  focusedBorder: _border(AppColors.pinkDeep, width: 2),
+                  disabledBorder: _border(AppColors.border),
                 ),
               ),
             ),
@@ -168,7 +168,7 @@ class _OtpCodeFieldState extends State<OtpCodeField> {
 
   static OutlineInputBorder _border(Color color, {double width = 1}) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         borderSide: BorderSide(color: color, width: width),
       );
 }

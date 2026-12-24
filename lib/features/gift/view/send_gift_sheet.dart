@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/analytics/analytics_service.dart';
+import '../../../core/call/ringtone_service.dart';
 import '../../../core/facebook/facebook_events.dart';
 
 import '../../../core/constants/app_colors.dart';
@@ -72,6 +75,7 @@ Future<void> showSendGiftSheet(
       onNeedsRecharge: openRecharge,
       onSuccess: (gift) {
         if (!context.mounted) return;
+        unawaited(RingtoneService.instance.playGiftTone());
         AppToast.show(
           context,
           message: AppStrings.giftSentToast(gift.emoji, gift.label),
@@ -289,11 +293,13 @@ class _SendGiftSheetState extends State<_SendGiftSheet> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: kPartnerGifts.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
                     mainAxisSpacing: AppDimensions.md,
                     crossAxisSpacing: AppDimensions.md,
-                    childAspectRatio: 1.25,
+                    // Fits its text on narrow phones and with large text too.
+                    mainAxisExtent:
+                        30 + MediaQuery.textScalerOf(context).scale(106),
                   ),
                   itemBuilder: (_, i) {
                     final gift = kPartnerGifts[i];

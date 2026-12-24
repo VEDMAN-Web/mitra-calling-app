@@ -11,6 +11,7 @@ import 'core/analytics/analytics_service.dart';
 import 'core/crash/crash_reporter.dart';
 import 'core/facebook/facebook_sdk_service.dart';
 import 'core/notifications/onesignal_push_service.dart';
+import 'core/widgets/looping_motion.dart';
 import 'firebase_options.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -40,6 +41,7 @@ Future<void> _bootstrap() async {
   Bloc.observer = AnalyticsBlocObserver();
   OneSignalPushService.instance.init();
   final prefs = await SharedPreferences.getInstance();
+  LoopingMotion.enabled = true;
   runApp(MitraApp(prefs: prefs));
   CrashReporter.runTestCrashIfRequested();
 }

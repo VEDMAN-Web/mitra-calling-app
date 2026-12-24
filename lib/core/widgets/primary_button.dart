@@ -18,6 +18,8 @@ class PrimaryButton extends StatelessWidget {
     this.gradient,
   });
 
+  static const double _radius = 19;
+
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
@@ -28,7 +30,7 @@ class PrimaryButton extends StatelessWidget {
   /// Shows a spinner instead of the label and disables taps.
   final bool isLoading;
 
-  /// Corner radius; defaults to the full pill shape.
+  /// Corner radius; defaults to the soft square shape.
   final double? borderRadius;
 
   /// Label style; defaults to [AppTypography.button].
@@ -42,9 +44,7 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(
-      borderRadius ?? AppDimensions.radiusPill,
-    );
+    final radius = BorderRadius.circular(borderRadius ?? _radius);
     return Container(
       height: height ?? AppDimensions.buttonHeight,
       decoration: BoxDecoration(
@@ -53,9 +53,9 @@ class PrimaryButton extends StatelessWidget {
         border: Border.all(color: Colors.white.withValues(alpha: 0.5)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.pinkDeep.withValues(alpha: 0.35),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+            color: AppColors.pinkDeep.withValues(alpha: 0.34),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
           ),
         ],
       ),

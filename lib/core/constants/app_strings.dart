@@ -39,6 +39,10 @@ class AppStrings {
       _t('Agree and continue', 'सहमत हों और जारी रखें');
   static String get moreLoginOptions =>
       _t('More login options', 'अधिक लॉगिन विकल्प');
+  static String get loginHeadline => _t(
+    'Meet someone new\nin one tap',
+    'एक टैप में\nकिसी नए से मिलें',
+  );
   static String get consentNote =>
       _t('18+ · Respect and consent first', '18+ · सम्मान और सहमति पहले');
 
@@ -48,6 +52,8 @@ class AppStrings {
   static String get notNow => _t('Not now', 'अभी नहीं');
 
   static String get sayHello => _t('Say hello', 'नमस्ते कहें');
+  /// Marks a ringing call whose video was recorded earlier.
+  static String get recordedVideo => _t('Recorded video', 'रिकॉर्ड किया वीडियो');
   static String get incomingCall => _t('Incoming call', 'आने वाली कॉल');
   static String recordedCallPrice(int diamonds, int minutes) => _t(
     '$diamonds diamonds for $minutes min',

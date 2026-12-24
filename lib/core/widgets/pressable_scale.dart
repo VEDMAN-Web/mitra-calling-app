@@ -6,7 +6,7 @@ class PressableScale extends StatefulWidget {
     super.key,
     required this.child,
     required this.onTap,
-    this.scale = 0.97,
+    this.scale = 0.95,
   });
 
   final Widget child;
@@ -35,7 +35,7 @@ class _PressableScaleState extends State<PressableScale> {
       child: AnimatedScale(
         scale: _pressed ? widget.scale : 1,
         duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
+        curve: Curves.easeOutCubic,
         child: widget.child,
       ),
     );

@@ -5,12 +5,12 @@ import 'app_colors.dart';
 class AppTypography {
   AppTypography._();
 
-  static const String fontFamily = 'Roboto';
+  static const String fontFamily = 'PlusJakartaSans';
 
   static const TextStyle logo = TextStyle(
     fontFamily: fontFamily,
     fontWeight: FontWeight.w900,
-    letterSpacing: -2,
+    letterSpacing: -1,
     color: AppColors.white,
     height: 1,
   );
@@ -23,31 +23,34 @@ class AppTypography {
   );
 
   static const TextStyle screenTitle = TextStyle(
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: FontWeight.w800,
-    letterSpacing: -0.8,
+    letterSpacing: -0.5,
     color: AppColors.heading,
   );
 
   static const TextStyle screenSubtitle = TextStyle(
     fontSize: 13,
+    fontWeight: FontWeight.w600,
     color: AppColors.textSecondary,
   );
 
   static const TextStyle sectionTitle = TextStyle(
     fontSize: 17,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.2,
     color: AppColors.textPrimary,
   );
 
   static const TextStyle button = TextStyle(
-    fontSize: 17,
-    fontWeight: FontWeight.w700,
+    fontSize: 16,
+    fontWeight: FontWeight.w800,
     color: AppColors.white,
   );
 
   static const TextStyle body = TextStyle(
     fontSize: 14,
+    fontWeight: FontWeight.w500,
     color: AppColors.textPrimary,
   );
 
@@ -58,17 +61,19 @@ class AppTypography {
   );
 
   static const TextStyle caption = TextStyle(
-    fontSize: 12,
+    fontSize: 12.5,
+    fontWeight: FontWeight.w600,
     color: AppColors.textSecondary,
   );
 
   static const TextStyle captionSmall = TextStyle(
-    fontSize: 10.5,
+    fontSize: 11.5,
+    fontWeight: FontWeight.w600,
     color: AppColors.textSecondary,
   );
 
   static const TextStyle navLabel = TextStyle(
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: FontWeight.w700,
   );
 }

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
 
-/// Purple gradient with the soft circular accents used on splash/login.
+/// Purple gradient with the soft circular accents used on the splash.
 class GradientBackground extends StatelessWidget {
   const GradientBackground({super.key, required this.child});
 

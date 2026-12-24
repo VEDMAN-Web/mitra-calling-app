@@ -6,6 +6,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/status_indicator.dart';
 import '../../../data/models/profile_model.dart';
@@ -41,10 +42,9 @@ class DiscoverProfileCard extends StatelessWidget {
     return PressableScale(
       onTap: () async {
         final bloc = context.read<DiscoverBloc>();
-        final updated = await Navigator.of(context).pushNamed<ProfileModel>(
-          AppRoutes.profileDetails,
-          arguments: profile,
-        );
+        final updated = await Navigator.of(
+          context,
+        ).pushNamed<ProfileModel>(AppRoutes.profileDetails, arguments: profile);
         // Keep the heart in sync if it was changed on the profile screen.
         if (updated != null) {
           bloc.add(FavoriteSynced(updated.id, updated.isFavorited));
@@ -57,9 +57,9 @@ class DiscoverProfileCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(_radius),
           boxShadow: [
             BoxShadow(
-              color: AppColors.purpleMid.withValues(alpha: 0.10),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+              color: AppColors.navy.withValues(alpha: 0.16),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
@@ -77,7 +77,7 @@ class DiscoverProfileCard extends StatelessWidget {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       stops: [0.5, 1],
-                      colors: [Colors.transparent, Color(0xCC000000)],
+                      colors: [Color(0x001A082C), Color(0xDB1A082C)],
                     ),
                   ),
                 ),
@@ -131,19 +131,23 @@ class _FavoriteButton extends StatelessWidget {
       onTap: () =>
           context.read<DiscoverBloc>().add(FavoriteToggled(profile.id)),
       child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.35),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white.withValues(alpha: 0.6)),
-        ),
-        child: Icon(
-          profile.isFavorited
-              ? Icons.favorite_rounded
-              : Icons.favorite_border_rounded,
-          size: 16,
-          color: profile.isFavorited ? AppColors.pink : Colors.white,
+        width: 38,
+        height: 38,
+        decoration: Glass.onPhoto(),
+        // The heart pops when it changes.
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 260),
+          switchInCurve: Curves.easeOutBack,
+          transitionBuilder: (child, animation) =>
+              ScaleTransition(scale: animation, child: child),
+          child: Icon(
+            profile.isFavorited
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
+            key: ValueKey(profile.isFavorited),
+            size: 19,
+            color: profile.isFavorited ? AppColors.pink : Colors.white,
+          ),
         ),
       ),
     );
@@ -168,7 +172,8 @@ class _NameAndStatus extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppTypography.bodyBold.copyWith(
-            fontSize: 15,
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
             color: Colors.white,
             shadows: _shadow,
           ),
@@ -177,7 +182,7 @@ class _NameAndStatus extends StatelessWidget {
         Row(
           children: [
             StatusDot(isOnline: profile.isOnline, size: 8),
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             Flexible(
               child: Text(
                 profile.isOnline ? AppStrings.online : AppStrings.offline,
@@ -185,7 +190,7 @@ class _NameAndStatus extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.captionSmall.copyWith(
                   color: Colors.white,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   shadows: _shadow,
                 ),
               ),
@@ -223,26 +228,30 @@ class _CallBadge extends StatelessWidget {
           DiscoverVideoCallRequested(profile),
         );
       },
-      child: _badge(),
+      child: _badge(MediaQuery.sizeOf(context).width < 380 ? 38 : 46),
     );
   }
 
-  Widget _badge() {
+  /// [size]: smaller on narrow phones, so the name keeps its room.
+  Widget _badge(double size) {
     return Container(
-      width: 34,
-      height: 34,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
-        gradient: AppColors.buttonGradient,
+        gradient: profile.isOnline ? AppColors.buttonGradient : null,
+        color: profile.isOnline ? null : Colors.white.withValues(alpha: 0.3),
         shape: BoxShape.circle,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.5)),
         boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: 0.45),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
+          if (profile.isOnline)
+            BoxShadow(
+              color: accent.withValues(alpha: 0.5),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
         ],
       ),
-      child: const Icon(Icons.videocam_rounded, size: 18, color: Colors.white),
+      child: Icon(Icons.videocam_rounded, size: size / 2, color: Colors.white),
     );
   }
 }

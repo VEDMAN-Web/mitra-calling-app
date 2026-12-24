@@ -13,6 +13,7 @@ import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/coin_icon.dart';
 import '../../../core/widgets/fade_slide_in.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/screen_header.dart';
@@ -70,101 +71,110 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Widget _buildBody(BuildContext context) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ScreenHeader(
-              title: AppStrings.profileTitle,
-              subtitle: AppStrings.profileSubtitle,
-            ),
-            const SizedBox(height: AppDimensions.xxl),
-            BlocBuilder<ProfileBloc, ProfileState>(
-              buildWhen: (a, b) =>
-                  a.status != b.status ||
-                  a.user != b.user ||
-                  a.totalFavorites != b.totalFavorites ||
-                  a.errorMessage != b.errorMessage,
-              builder: (context, state) => switch (state.status) {
-                ProfileStatus.loading => const _AccountSkeleton(),
-                ProfileStatus.failure => _AccountError(
-                  message: state.errorMessage ?? '',
-                  onRetry: () =>
-                      context.read<ProfileBloc>().add(const ProfileLoaded()),
-                ),
-                ProfileStatus.success => _AccountSection(
-                  user: state.user!,
-                  totalFavorites: state.totalFavorites,
-                ),
-              },
-            ),
-            const SizedBox(height: AppDimensions.xxl),
-            BlocBuilder<ProfileBloc, ProfileState>(
-              builder: (context, state) => Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppDimensions.pagePadding,
-                ),
-                child: Column(
-                  children: [
-                    for (final (i, item) in state.menuItems.indexed)
-                      FadeSlideIn(
-                        delay: Duration(milliseconds: 100 + i * 70),
-                        child: _MenuTile(
-                          item: item,
-                          onTap: () {
-                            AnalyticsService.instance.menuSelected(
-                              item.type.name,
-                            );
-                            FacebookEvents.instance.profileMenuOpened(
-                              item.type.name,
-                            );
-                            if (item.type == ProfileMenuType.coinsPayments) {
-                              context.read<HomeBloc>().add(
-                                const HomeTabChanged(3),
+    return SoftBackdrop(
+      child: SafeArea(
+        bottom: false,
+        child: SingleChildScrollView(
+          // Room for the floating bottom bar.
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ScreenHeader(
+                title: AppStrings.profileTitle,
+                subtitle: AppStrings.profileSubtitle,
+              ),
+              BlocBuilder<ProfileBloc, ProfileState>(
+                buildWhen: (a, b) =>
+                    a.status != b.status ||
+                    a.user != b.user ||
+                    a.totalFavorites != b.totalFavorites ||
+                    a.errorMessage != b.errorMessage,
+                builder: (context, state) => switch (state.status) {
+                  ProfileStatus.loading => const _AccountSkeleton(),
+                  ProfileStatus.failure => _AccountError(
+                    message: state.errorMessage ?? '',
+                    onRetry: () =>
+                        context.read<ProfileBloc>().add(const ProfileLoaded()),
+                  ),
+                  ProfileStatus.success => _AccountSection(
+                    user: state.user!,
+                    totalFavorites: state.totalFavorites,
+                  ),
+                },
+              ),
+              const SizedBox(height: AppDimensions.md),
+              BlocBuilder<ProfileBloc, ProfileState>(
+                builder: (context, state) => Container(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: AppDimensions.lg,
+                  ),
+                  decoration: _cardDecoration(),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final (i, item) in state.menuItems.indexed)
+                        FadeSlideIn(
+                          delay: Duration(milliseconds: 80 + i * 35),
+                          child: _MenuTile(
+                            item: item,
+                            isLast: i == state.menuItems.length - 1,
+                            onTap: () {
+                              AnalyticsService.instance.menuSelected(
+                                item.type.name,
                               );
-                            } else if (item.type ==
-                                ProfileMenuType.editProfile) {
-                              _openEdit(context);
-                            } else if (item.type ==
-                                ProfileMenuType.language) {
-                              showLanguageSheet(context);
-                            } else if (item.type == ProfileMenuType.logout) {
-                              showLogoutDialog(context);
-                            } else if (item.type ==
-                                ProfileMenuType.deleteAccount) {
-                              showDeleteAccountDialog(context);
-                            } else if (item.type ==
-                                ProfileMenuType.privacyPolicy) {
-                              _openWebView(
-                                context,
-                                item.title,
-                                AppUrls.privacyPolicy,
+                              FacebookEvents.instance.profileMenuOpened(
+                                item.type.name,
                               );
-                            } else if (item.type ==
-                                ProfileMenuType.termsConditions) {
-                              _openWebView(
-                                context,
-                                item.title,
-                                AppUrls.termsConditions,
-                              );
-                            } else if (item.type ==
-                                ProfileMenuType.helpSupport) {
-                              _openWebView(
-                                context,
-                                item.title,
-                                AppUrls.helpSupport,
-                              );
-                            }
-                          },
+                              if (item.type == ProfileMenuType.coinsPayments) {
+                                context.read<HomeBloc>().add(
+                                  const HomeTabChanged(3),
+                                );
+                              } else if (item.type ==
+                                  ProfileMenuType.editProfile) {
+                                _openEdit(context);
+                              } else if (item.type ==
+                                  ProfileMenuType.language) {
+                                showLanguageSheet(context);
+                              } else if (item.type == ProfileMenuType.logout) {
+                                showLogoutDialog(context);
+                              } else if (item.type ==
+                                  ProfileMenuType.deleteAccount) {
+                                showDeleteAccountDialog(context);
+                              } else if (item.type ==
+                                  ProfileMenuType.privacyPolicy) {
+                                _openWebView(
+                                  context,
+                                  item.title,
+                                  AppUrls.privacyPolicy,
+                                );
+                              } else if (item.type ==
+                                  ProfileMenuType.termsConditions) {
+                                _openWebView(
+                                  context,
+                                  item.title,
+                                  AppUrls.termsConditions,
+                                );
+                              } else if (item.type ==
+                                  ProfileMenuType.helpSupport) {
+                                _openWebView(
+                                  context,
+                                  item.title,
+                                  AppUrls.helpSupport,
+                                );
+                              }
+                            },
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: AppDimensions.lg),
-          ],
+              const SizedBox(height: AppDimensions.lg),
+            ],
+          ),
         ),
       ),
     );
@@ -204,18 +214,7 @@ String _formatDate(DateTime? d) {
   return '${l.day} ${_months[l.month - 1]} ${l.year}';
 }
 
-BoxDecoration _cardDecoration() => BoxDecoration(
-  color: AppColors.surface,
-  borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
-  border: Border.all(color: AppColors.border),
-  boxShadow: [
-    BoxShadow(
-      color: AppColors.purpleMid.withValues(alpha: 0.06),
-      blurRadius: 14,
-      offset: const Offset(0, 5),
-    ),
-  ],
-);
+BoxDecoration _cardDecoration() => Glass.card();
 
 /// The account from `GET /api/users/me`, as cards.
 class _AccountSection extends StatelessWidget {
@@ -227,13 +226,11 @@ class _AccountSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppDimensions.pagePadding,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
       child: Column(
         children: [
           FadeSlideIn(child: _GuestHeader(user: user)),
-          const SizedBox(height: AppDimensions.xl),
+          const SizedBox(height: AppDimensions.md),
           FadeSlideIn(
             delay: const Duration(milliseconds: 80),
             child: Row(
@@ -299,7 +296,8 @@ class _ProfileDiamondStatCard extends StatelessWidget {
       buildWhen: (a, b) =>
           a.balance != b.balance || a.balanceStatus != b.balanceStatus,
       builder: (context, diamondState) {
-        final balance = diamondState.balanceStatus == DiamondBalanceStatus.success
+        final balance =
+            diamondState.balanceStatus == DiamondBalanceStatus.success
             ? diamondState.balance
             : fallbackBalance;
         return _StatCard(
@@ -320,72 +318,96 @@ class _GuestHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppDimensions.lg),
+      decoration: _cardDecoration(),
+      child: Row(
         children: [
           Container(
-            width: 84,
-            height: 84,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
+            padding: const EdgeInsets.all(3),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFFF1B6EE), Color(0xFFB9A5F0)],
+                colors: [Color(0xFFFF63AD), AppColors.purpleBright],
               ),
-              borderRadius: BorderRadius.circular(26),
-              border: Border.all(color: Colors.white, width: 4),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.purpleMid.withValues(alpha: 0.2),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
+            ),
+            child: Container(
+              width: 74,
+              height: 74,
+              decoration: BoxDecoration(
+                color: AppColors.sayHelloBg,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 3),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: user.displayImageUrl != null
+                  ? NetworkImageFallback(
+                      key: const ValueKey('profile-photo'),
+                      url: user.displayImageUrl,
+                    )
+                  : const Center(
+                      child: Text('🙂', style: TextStyle(fontSize: 38)),
+                    ),
+            ),
+          ),
+          const SizedBox(width: AppDimensions.lg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  user.name.isEmpty ? AppStrings.guestName : user.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.sectionTitle.copyWith(
+                    fontSize: 21,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: AppDimensions.sm,
+                  runSpacing: AppDimensions.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.sayHelloBg,
+                        gradient: user.isGuest ? null : AppColors.goldGradient,
+                        borderRadius: BorderRadius.circular(
+                          AppDimensions.radiusPill,
+                        ),
+                      ),
+                      child: Text(
+                        user.isGuest
+                            ? AppStrings.guestBadge
+                            : AppStrings.memberBadge,
+                        style: AppTypography.caption.copyWith(
+                          color: user.isGuest
+                              ? AppColors.sayHelloText
+                              : AppColors.onGold,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (user.age != null)
+                      Text(
+                        '${AppStrings.ageShort} ${user.age}',
+                        key: const ValueKey('profile-age'),
+                        style: AppTypography.caption.copyWith(fontSize: 13),
+                      ),
+                  ],
                 ),
               ],
             ),
-            clipBehavior: Clip.antiAlias,
-            child: user.displayImageUrl != null
-                ? NetworkImageFallback(
-                    key: const ValueKey('profile-photo'),
-                    url: user.displayImageUrl,
-                  )
-                : const Center(
-                    child: Text('🙂', style: TextStyle(fontSize: 42)),
-                  ),
           ),
-          const SizedBox(height: AppDimensions.lg),
-          Text(
-            user.name.isEmpty ? AppStrings.guestName : user.name,
-            textAlign: TextAlign.center,
-            style: AppTypography.sectionTitle.copyWith(
-              color: AppColors.heading,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.4,
-            ),
-          ),
-          const SizedBox(height: AppDimensions.sm),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            decoration: BoxDecoration(
-              color: user.isGuest ? AppColors.sayHelloBg : AppColors.pinkTint,
-              borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-            ),
-            child: Text(
-              user.isGuest ? AppStrings.guestBadge : AppStrings.memberBadge,
-              style: AppTypography.caption.copyWith(
-                color: AppColors.sayHelloText,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          if (user.age != null) ...[
-            const SizedBox(height: AppDimensions.xs),
-            Text(
-              '${AppStrings.ageShort} ${user.age}',
-              key: const ValueKey('profile-age'),
-              style: AppTypography.caption,
-            ),
-          ],
         ],
       ),
     );
@@ -448,7 +470,7 @@ class _StatCard extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: AppDimensions.md),
+          const SizedBox(height: AppDimensions.sm),
           Text(
             value,
             style: AppTypography.sectionTitle.copyWith(
@@ -522,10 +544,10 @@ class _DetailRow extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppColors.pinkTint,
-              borderRadius: BorderRadius.circular(AppDimensions.radiusSm),
+              color: AppColors.sayHelloBg,
+              borderRadius: BorderRadius.circular(13),
             ),
-            child: Icon(icon, size: 19, color: AppColors.purpleBright),
+            child: Icon(icon, size: 19, color: AppColors.sayHelloText),
           ),
           const SizedBox(width: AppDimensions.md),
           Expanded(
@@ -538,10 +560,7 @@ class _DetailRow extends StatelessWidget {
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTypography.bodyBold.copyWith(
-                    fontSize: 13,
-                    color: AppColors.packButton,
-                  ),
+                  style: AppTypography.bodyBold.copyWith(fontSize: 14.5),
                 ),
               ],
             ),
@@ -565,12 +584,12 @@ class _AccountSkeleton extends StatelessWidget {
         ),
         child: Column(
           children: [
-            const ShimmerBox(width: 84, height: 84, radius: 26),
-            const SizedBox(height: AppDimensions.lg),
-            const ShimmerBox(width: 160, height: 22, radius: 8),
-            const SizedBox(height: AppDimensions.sm),
-            const ShimmerBox(width: 96, height: 22, radius: 100),
-            const SizedBox(height: AppDimensions.xl),
+            const ShimmerBox(
+              width: double.infinity,
+              height: 114,
+              radius: AppDimensions.radiusLg,
+            ),
+            const SizedBox(height: AppDimensions.md),
             const Row(
               children: [
                 Expanded(child: ShimmerBox(height: 108, radius: 22)),
@@ -635,68 +654,85 @@ class _AccountError extends StatelessWidget {
   }
 }
 
+/// One row of the menu card.
 class _MenuTile extends StatelessWidget {
-  const _MenuTile({required this.item, required this.onTap});
+  const _MenuTile({
+    required this.item,
+    required this.onTap,
+    required this.isLast,
+  });
 
   final ProfileMenuItem item;
   final VoidCallback onTap;
 
-  String get _emoji => switch (item.type) {
-    ProfileMenuType.editProfile => '👤',
-    ProfileMenuType.coinsPayments => '💎',
-    ProfileMenuType.safetyPrivacy => '🛡️',
-    ProfileMenuType.language => '🌐',
-    ProfileMenuType.privacyPolicy => '🔒',
-    ProfileMenuType.termsConditions => '📄',
-    ProfileMenuType.helpSupport => '💬',
-    ProfileMenuType.logout => '🚪',
-    ProfileMenuType.deleteAccount => '🗑️',
+  /// No divider under the last row.
+  final bool isLast;
+
+  IconData get _icon => switch (item.type) {
+    ProfileMenuType.editProfile => Icons.edit_outlined,
+    ProfileMenuType.coinsPayments => Icons.diamond_outlined,
+    ProfileMenuType.safetyPrivacy => Icons.shield_outlined,
+    ProfileMenuType.language => Icons.language_rounded,
+    ProfileMenuType.privacyPolicy => Icons.lock_outline_rounded,
+    ProfileMenuType.termsConditions => Icons.description_outlined,
+    ProfileMenuType.helpSupport => Icons.support_agent_rounded,
+    ProfileMenuType.logout => Icons.logout_rounded,
+    ProfileMenuType.deleteAccount => Icons.delete_outline_rounded,
   };
+
+  /// Leaving the account stands out in red.
+  bool get _leaving =>
+      item.type == ProfileMenuType.logout ||
+      item.type == ProfileMenuType.deleteAccount;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppDimensions.md),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppDimensions.lg,
-              vertical: 18,
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 28,
-                  child: Center(
-                    child: Text(_emoji, style: const TextStyle(fontSize: 20)),
+    const red = Color(0xFFB3123B);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: isLast
+              ? null
+              : const BoxDecoration(
+                  border: Border(bottom: BorderSide(color: AppColors.divider)),
+                ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: _leaving
+                      ? const Color(0xFFFFE9EE)
+                      : AppColors.sayHelloBg,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(
+                  _icon,
+                  size: 20,
+                  color: _leaving ? red : AppColors.sayHelloText,
+                ),
+              ),
+              const SizedBox(width: AppDimensions.md),
+              Expanded(
+                child: Text(
+                  item.title,
+                  style: AppTypography.bodyBold.copyWith(
+                    fontSize: 15,
+                    color: _leaving ? red : null,
                   ),
                 ),
-                const SizedBox(width: AppDimensions.md),
-                Expanded(
-                  child: Text(
-                    item.title,
-                    style: AppTypography.bodyBold.copyWith(
-                      fontSize: 13,
-                      color: AppColors.packButton,
-                    ),
-                  ),
-                ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: AppColors.textSecondary,
-                ),
-              ],
-            ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColors.textSecondary,
+              ),
+            ],
           ),
         ),
       ),

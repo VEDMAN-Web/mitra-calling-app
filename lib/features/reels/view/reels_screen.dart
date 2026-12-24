@@ -8,6 +8,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/shimmer.dart';
 import '../../../data/models/profile_model.dart';
@@ -362,10 +363,10 @@ class _ReelPageState extends State<_ReelPage> {
                     end: Alignment.bottomCenter,
                     stops: [0, 0.2, 0.55, 1],
                     colors: [
-                      Color(0x66000000),
-                      Colors.transparent,
-                      Colors.transparent,
-                      Color(0xCC000000),
+                      Color(0x661A082C),
+                      Color(0x001A082C),
+                      Color(0x001A082C),
+                      Color(0xD91A082C),
                     ],
                   ),
                 ),
@@ -453,8 +454,8 @@ class _UserInfo extends StatelessWidget {
           ),
           child: ClipOval(
             child: SizedBox(
-              width: 44,
-              height: 44,
+              width: 48,
+              height: 48,
               child: ColoredBox(
                 color: AppColors.pinkTint,
                 child: avatar == null
@@ -471,7 +472,8 @@ class _UserInfo extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.bodyBold.copyWith(
-              fontSize: 17,
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
               color: Colors.white,
               shadows: _shadow,
             ),
@@ -582,24 +584,24 @@ class _ActionButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              gradient: highlighted ? AppColors.buttonGradient : null,
-              color: highlighted ? null : Colors.black.withValues(alpha: 0.38),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: highlighted ? 0.0 : 0.55),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: (highlighted ? AppColors.pinkDeep : Colors.black)
-                      .withValues(alpha: 0.4),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
+            width: highlighted ? 60 : 54,
+            height: highlighted ? 60 : 54,
+            decoration: highlighted
+                ? BoxDecoration(
+                    gradient: AppColors.buttonGradient,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.5),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.pinkDeep.withValues(alpha: 0.5),
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  )
+                : Glass.onPhoto(),
             child: busy
                 ? const Padding(
                     padding: EdgeInsets.all(15),
@@ -608,7 +610,18 @@ class _ActionButton extends StatelessWidget {
                       strokeWidth: 2.5,
                     ),
                   )
-                : Icon(icon, size: 26, color: iconColor),
+                : AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    switchInCurve: Curves.easeOutBack,
+                    transitionBuilder: (child, animation) =>
+                        ScaleTransition(scale: animation, child: child),
+                    child: Icon(
+                      icon,
+                      key: ValueKey(icon),
+                      size: highlighted ? 29 : 26,
+                      color: iconColor,
+                    ),
+                  ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -697,7 +710,7 @@ class _ReelsMessage extends StatelessWidget {
                 onTap: onRetry,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: AppDimensions.xxl,
+                    horizontal: AppDimensions.xxxl,
                     vertical: AppDimensions.md,
                   ),
                   decoration: BoxDecoration(

@@ -9,7 +9,9 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
+import '../../../core/widgets/ring_stage.dart';
 import '../../../data/models/call_emoji.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../video_call/view/call_emoji_overlay.dart';
@@ -157,7 +159,8 @@ class _RealCallScreenState extends State<RealCallScreen> {
     }
 
     if (!mounted || bloc.isClosed) return;
-    if (!bloc.state.isCallActive || bloc.state.status != RealCallStatus.active) {
+    if (!bloc.state.isCallActive ||
+        bloc.state.status != RealCallStatus.active) {
       _pendingLowDiamondState = null;
       return;
     }
@@ -221,7 +224,8 @@ class _RealCallScreenState extends State<RealCallScreen> {
     }
 
     if (!mounted || bloc.isClosed) return;
-    if (!bloc.state.isCallActive || bloc.state.status != RealCallStatus.active) {
+    if (!bloc.state.isCallActive ||
+        bloc.state.status != RealCallStatus.active) {
       return;
     }
     if (outcome == LowDiamondDialogOutcome.ended) {
@@ -307,184 +311,247 @@ class _RealCallScreenState extends State<RealCallScreen> {
           child: BlocBuilder<RealCallBloc, RealCallState>(
             builder: (context, state) {
               final profile = state.profile;
-            // For fake-partner calls publisherUid is the cloud publisher's
-            // known UID. Use it as the initial remote uid so remoteView()
-            // wires up as soon as the channel is active, without waiting for
-            // onUserJoined — which may fire before onJoinChannelSuccess on
-            // some devices, causing the event to be missed.
-            final remote = state.remoteUid ?? state.publisherUid;
-            final inChannel = state.status == RealCallStatus.active;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                // Partner: their video once they are in the channel, else
-                // their photo.
-                if (inChannel && remote != null)
-                  KeyedSubtree(
-                    key: ValueKey('remote-$remote'),
-                    child: widget.engine.remoteView(remote),
-                  )
-                else if (profile != null)
-                  NetworkImageFallback(url: profile.selfieUrl),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x99000000), Color(0x00000000)],
-                      stops: [0, 0.35],
+              // For fake-partner calls publisherUid is the cloud publisher's
+              // known UID. Use it as the initial remote uid so remoteView()
+              // wires up as soon as the channel is active, without waiting for
+              // onUserJoined — which may fire before onJoinChannelSuccess on
+              // some devices, causing the event to be missed.
+              final remote = state.remoteUid ?? state.publisherUid;
+              final inChannel = state.status == RealCallStatus.active;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Partner: their video once they are in the channel, else
+                  // their photo.
+                  if (inChannel && remote != null)
+                    KeyedSubtree(
+                      key: ValueKey('remote-$remote'),
+                      child: widget.engine.remoteView(remote),
+                    )
+                  else if (profile != null)
+                    RingBackdrop(photoUrl: profile.selfieUrl),
+                  const IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0x991A082C),
+                            Color(0x001A082C),
+                            Color(0x001A082C),
+                            Color(0xB31A082C),
+                          ],
+                          stops: [0, 0.28, 0.62, 1],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                Positioned.fill(
-                  child: FloatingEmojiOverlay(controller: _emojiController),
-                ),
-                SafeArea(
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppDimensions.lg,
-                          AppDimensions.md,
-                          132,
-                          0,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    profile?.name ?? '',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.sectionTitle.copyWith(
-                                      color: Colors.white,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                  Positioned.fill(
+                    child: FloatingEmojiOverlay(controller: _emojiController),
+                  ),
+                  SafeArea(
+                    child: Column(
+                      children: [
+                        if (inChannel) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                14,
+                                AppDimensions.md,
+                                // Room for your camera on the right.
+                                132,
+                                0,
+                              ),
+                              child: _CallInfo(state: state, ringing: false),
+                            ),
+                          ),
+                          const Spacer(),
+                        ] else
+                          Expanded(
+                            child: Align(
+                              alignment: const Alignment(0, -0.1),
+                              child: Padding(
+                                padding: const EdgeInsets.all(AppDimensions.lg),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      RingAvatar(url: profile?.selfieUrl),
+                                      _CallInfo(state: state, ringing: true),
+                                    ],
                                   ),
-                                  if (state.status != RealCallStatus.active ||
-                                      state.showTimer)
-                                    Text(
-                                      key: const ValueKey('real-call-status'),
-                                      switch (state.status) {
-                                        RealCallStatus.starting =>
-                                          AppStrings.realCallCalling,
-                                        RealCallStatus.ringing =>
-                                          AppStrings.realCallWaiting,
-                                        RealCallStatus.incoming =>
-                                          AppStrings.incomingCall,
-                                        RealCallStatus.connecting =>
-                                          AppStrings.realCallConnecting,
-                                        _ => RealCallScreen._time(state.seconds),
-                                      },
-                                      style: AppTypography.caption.copyWith(
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  if (state.isFreeCall) ...[
-                                    const SizedBox(height: 6),
-                                    Container(
-                                      key: const ValueKey(
-                                        'real-call-free-trial-pill',
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.online.withValues(
-                                          alpha: 0.9,
-                                        ),
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                      child: Text(
-                                        AppStrings.freeTrialBanner(
-                                          state.freeCallSeconds > 0
-                                              ? state.freeCallSeconds
-                                              : 30,
-                                        ),
-                                        style: AppTypography.caption.copyWith(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
+                                ),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      if (state.status == RealCallStatus.incoming)
-                        _IncomingControls(
-                          onAccept: () => context.read<RealCallBloc>().add(
-                            const RealCallAcceptPressed(),
                           ),
-                          onDecline: () => context.read<RealCallBloc>().add(
-                            const RealCallDeclinePressed(),
+                        if (state.status == RealCallStatus.incoming)
+                          _IncomingControls(
+                            onAccept: () => context.read<RealCallBloc>().add(
+                              const RealCallAcceptPressed(),
+                            ),
+                            onDecline: () => context.read<RealCallBloc>().add(
+                              const RealCallDeclinePressed(),
+                            ),
+                          )
+                        else ...[
+                          if (inChannel &&
+                              _emojiPickerOpen &&
+                              _emojis.isNotEmpty)
+                            CallEmojiPickerBar(
+                              emojis: _emojis,
+                              onSelected: _onEmojiSelected,
+                            ),
+                          _Controls(
+                            muted: state.isMuted,
+                            canFlip: inChannel,
+                            showEmoji: inChannel && _emojis.isNotEmpty,
+                            emojiOpen: _emojiPickerOpen,
+                            onEmojiToggle: _toggleEmojiPicker,
+                            onMute: () => context.read<RealCallBloc>().add(
+                              const RealCallMuteToggled(),
+                            ),
+                            onFlip: () => context.read<RealCallBloc>().add(
+                              const RealCallCameraFlipped(),
+                            ),
+                            onEnd: () => context.read<RealCallBloc>().add(
+                              const RealCallEndPressed(),
+                            ),
                           ),
-                        )
-                      else ...[
-                        if (inChannel &&
-                            _emojiPickerOpen &&
-                            _emojis.isNotEmpty)
-                          CallEmojiPickerBar(
-                            emojis: _emojis,
-                            onSelected: _onEmojiSelected,
-                          ),
-                        _Controls(
-                          muted: state.isMuted,
-                          canFlip: inChannel,
-                          showEmoji: inChannel && _emojis.isNotEmpty,
-                          emojiOpen: _emojiPickerOpen,
-                          onEmojiToggle: _toggleEmojiPicker,
-                          onMute: () => context.read<RealCallBloc>().add(
-                            const RealCallMuteToggled(),
-                          ),
-                          onFlip: () => context.read<RealCallBloc>().add(
-                            const RealCallCameraFlipped(),
-                          ),
-                          onEnd: () => context.read<RealCallBloc>().add(
-                            const RealCallEndPressed(),
-                          ),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                ),
-                // Your camera, once the channel is joined.
-                if (state.status == RealCallStatus.active ||
-                    state.status == RealCallStatus.connecting)
-                  Positioned(
-                    top: MediaQuery.paddingOf(context).top + AppDimensions.md,
-                    right: AppDimensions.lg,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        key: const ValueKey('real-call-self'),
-                        width: 104,
-                        height: 140,
-                        decoration: BoxDecoration(
-                          color: Colors.black,
-                          border: Border.all(color: Colors.white, width: 2),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: widget.engine.localView(),
-                      ),
                     ),
                   ),
-              ],
-            );
-          },
+                  // Your camera, once the channel is joined.
+                  if (state.status == RealCallStatus.active ||
+                      state.status == RealCallStatus.connecting)
+                    Positioned(
+                      top: MediaQuery.paddingOf(context).top + AppDimensions.md,
+                      right: AppDimensions.lg,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: Container(
+                          key: const ValueKey('real-call-self'),
+                          width: 106,
+                          height: 150,
+                          decoration: BoxDecoration(
+                            color: AppColors.vipDark,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              width: 2,
+                            ),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: widget.engine.localView(),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ),
       ),
-    ),
+    );
+  }
+}
+
+/// Partner name, the call status or running time, and the free-call pill:
+/// centered under the photo while [ringing], a small bar once talking.
+class _CallInfo extends StatelessWidget {
+  const _CallInfo({required this.state, required this.ringing});
+
+  final RealCallState state;
+  final bool ringing;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = state.profile;
+    final showStatus = state.status != RealCallStatus.active || state.showTimer;
+    final text = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: ringing
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        Text(
+          profile?.name ?? '',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.sectionTitle.copyWith(
+            color: Colors.white,
+            fontSize: ringing ? 32 : 16,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        if (ringing) const SizedBox(height: 6),
+        if (showStatus)
+          Text(
+            key: const ValueKey('real-call-status'),
+            switch (state.status) {
+              RealCallStatus.starting => AppStrings.realCallCalling,
+              RealCallStatus.ringing => AppStrings.realCallWaiting,
+              RealCallStatus.incoming => AppStrings.incomingCall,
+              RealCallStatus.connecting => AppStrings.realCallConnecting,
+              _ => RealCallScreen._time(state.seconds),
+            },
+            style: AppTypography.bodyBold.copyWith(
+              color: Colors.white,
+              fontSize: ringing ? 16 : 13.5,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+      ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: ringing
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        if (ringing)
+          text
+        else
+          Container(
+            padding: const EdgeInsets.fromLTRB(6, 6, 18, 6),
+            decoration: Glass.onPhoto(shape: BoxShape.rectangle),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipOval(
+                  child: SizedBox.square(
+                    dimension: 42,
+                    child: NetworkImageFallback(url: profile?.selfieUrl),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(child: text),
+              ],
+            ),
+          ),
+        if (state.isFreeCall) ...[
+          SizedBox(height: ringing ? 14 : AppDimensions.sm),
+          Container(
+            key: const ValueKey('real-call-free-trial-pill'),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+            decoration: BoxDecoration(
+              gradient: AppColors.goldGradient,
+              borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+            ),
+            child: Text(
+              AppStrings.freeTrialBanner(
+                state.freeCallSeconds > 0 ? state.freeCallSeconds : 30,
+              ),
+              style: AppTypography.caption.copyWith(
+                color: AppColors.onGold,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -499,36 +566,33 @@ class _IncomingControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        AppDimensions.lg,
-        0,
-        AppDimensions.lg,
-        AppDimensions.lg,
-      ),
-      padding: const EdgeInsets.all(AppDimensions.md),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(28),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _Button(
-            key: const ValueKey('real-call-decline'),
-            icon: Icons.call_end_rounded,
-            label: AppStrings.callDecline,
-            background: const Color(0xFFE53935),
-            onTap: onDecline,
-          ),
-          _Button(
-            key: const ValueKey('real-call-accept'),
-            icon: Icons.call_rounded,
-            label: AppStrings.callAccept,
-            background: AppColors.online,
-            onTap: onAccept,
-          ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, AppDimensions.lg),
+      child: GlassBar(
+        dark: true,
+        radius: 36,
+        blur: false,
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            RingButton(
+              key: const ValueKey('real-call-decline'),
+              icon: Icons.call_end_rounded,
+              label: AppStrings.callDecline,
+              colors: RingButton.decline,
+              onTap: onDecline,
+            ),
+            RingButton(
+              key: const ValueKey('real-call-accept'),
+              icon: Icons.videocam_rounded,
+              label: AppStrings.callAccept,
+              colors: RingButton.accept,
+              onTap: onAccept,
+              pulse: true,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -558,50 +622,47 @@ class _Controls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        AppDimensions.lg,
-        0,
-        AppDimensions.lg,
-        AppDimensions.lg,
-      ),
-      padding: const EdgeInsets.all(AppDimensions.md),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(28),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _Button(
-            key: const ValueKey('real-call-flip'),
-            icon: Icons.cameraswitch_rounded,
-            label: AppStrings.callFlip,
-            onTap: canFlip ? onFlip : null,
-          ),
-          _Button(
-            key: const ValueKey('real-call-mute'),
-            icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            label: muted ? AppStrings.callUnmute : AppStrings.callMute,
-            active: muted,
-            onTap: onMute,
-          ),
-          if (showEmoji)
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, AppDimensions.lg),
+      child: GlassBar(
+        dark: true,
+        radius: 34,
+        // Live video moves behind it.
+        blur: false,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
             _Button(
-              key: const ValueKey('real-call-emoji'),
-              icon: Icons.emoji_emotions_rounded,
-              label: AppStrings.callEmoji,
-              active: emojiOpen,
-              onTap: onEmojiToggle,
+              key: const ValueKey('real-call-flip'),
+              icon: Icons.cameraswitch_rounded,
+              label: AppStrings.callFlip,
+              onTap: canFlip ? onFlip : null,
             ),
-          _Button(
-            key: const ValueKey('real-call-end'),
-            icon: Icons.call_end_rounded,
-            label: AppStrings.callEnd,
-            background: const Color(0xFFE53935),
-            onTap: onEnd,
-          ),
-        ],
+            _Button(
+              key: const ValueKey('real-call-mute'),
+              icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+              label: muted ? AppStrings.callUnmute : AppStrings.callMute,
+              active: muted,
+              onTap: onMute,
+            ),
+            if (showEmoji)
+              _Button(
+                key: const ValueKey('real-call-emoji'),
+                icon: Icons.emoji_emotions_rounded,
+                label: AppStrings.callEmoji,
+                active: emojiOpen,
+                onTap: onEmojiToggle,
+              ),
+            _Button(
+              key: const ValueKey('real-call-end'),
+              icon: Icons.call_end_rounded,
+              label: AppStrings.callEnd,
+              background: const Color(0xFFE11D48),
+              onTap: onEnd,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -627,7 +688,7 @@ class _Button extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg =
         background ??
-        (active ? Colors.white : Colors.white.withValues(alpha: 0.18));
+        (active ? Colors.white : Colors.white.withValues(alpha: 0.22));
     final fg = background != null
         ? Colors.white
         : (active ? AppColors.vipDark : Colors.white);
@@ -654,7 +715,8 @@ class _Button extends StatelessWidget {
             label,
             style: AppTypography.caption.copyWith(
               color: Colors.white,
-              fontSize: 11,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],

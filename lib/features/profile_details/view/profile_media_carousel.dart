@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/config/startup_popups.dart';
-import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/shimmer.dart';
 import '../../../data/models/profile_media.dart';
@@ -192,12 +191,12 @@ class _PageDots extends StatelessWidget {
           AnimatedContainer(
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOut,
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            width: 9,
-            height: 9,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            width: i == active ? 22 : 7,
+            height: 7,
             decoration: BoxDecoration(
-              color: i == active ? AppColors.pinkDeep : Colors.white,
-              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: i == active ? 1 : 0.6),
+              borderRadius: BorderRadius.circular(4),
             ),
           ),
       ],

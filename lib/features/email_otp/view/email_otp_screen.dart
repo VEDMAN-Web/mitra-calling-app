@@ -100,8 +100,8 @@ class _EmailOtpView extends StatelessWidget {
                   key: const ValueKey('otp-error'),
                   textAlign: TextAlign.center,
                   style: AppTypography.caption.copyWith(
-                    color: AppColors.pinkLight,
-                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFFB3123B),
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -111,9 +111,7 @@ class _EmailOtpView extends StatelessWidget {
                 Text(
                   'The code works for ${args.expiresInMinutes} minutes',
                   textAlign: TextAlign.center,
-                  style: AppTypography.captionSmall.copyWith(
-                    color: Colors.white.withValues(alpha: 0.7),
-                  ),
+                  style: AppTypography.captionSmall,
                 ),
               ],
               const SizedBox(height: AppDimensions.xl),
@@ -124,8 +122,8 @@ class _EmailOtpView extends StatelessWidget {
                   key: const ValueKey('verify-otp'),
                   label: AppStrings.verifyOtp,
                   height: OutlinePillButton.height,
-                  borderRadius: 14,
-                  labelStyle: AppTypography.button.copyWith(fontSize: 20),
+                  borderRadius: 19,
+                  labelStyle: AppTypography.button.copyWith(fontSize: 18),
                   isLoading: state.isVerifying,
                   onPressed: state.canVerify
                       ? () => bloc.add(const VerifyPressed())
@@ -138,10 +136,7 @@ class _EmailOtpView extends StatelessWidget {
                 alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(
-                    AppStrings.otpDidntGet,
-                    style: AppTypography.caption.copyWith(color: Colors.white),
-                  ),
+                  Text(AppStrings.otpDidntGet, style: AppTypography.caption),
                   TextButton(
                     key: const ValueKey('resend-otp'),
                     onPressed: state.isBusy
@@ -153,13 +148,13 @@ class _EmailOtpView extends StatelessWidget {
                             height: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: AppColors.pinkDeep,
                             ),
                           )
                         : Text(
                             AppStrings.resendOtp,
                             style: AppTypography.caption.copyWith(
-                              color: AppColors.pinkLight,
+                              color: const Color(0xFFB80F61),
                               fontWeight: FontWeight.w800,
                             ),
                           ),

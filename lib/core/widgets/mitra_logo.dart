@@ -10,6 +10,7 @@ class MitraLogo extends StatelessWidget {
     this.fontSize = 56,
     this.heartColor = AppColors.pinkLight,
     this.name = AppStrings.appName,
+    this.color = AppColors.white,
   });
 
   final double fontSize;
@@ -17,6 +18,9 @@ class MitraLogo extends StatelessWidget {
 
   /// Wordmark text (the app name by default).
   final String name;
+
+  /// Wordmark color (white by default; dark on the light headers).
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +30,13 @@ class MitraLogo extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(name, style: AppTypography.logo.copyWith(fontSize: fontSize)),
+          Text(
+            name,
+            style: AppTypography.logo.copyWith(
+              fontSize: fontSize,
+              color: color,
+            ),
+          ),
           SizedBox(width: fontSize * 0.06),
           Padding(
             padding: EdgeInsets.only(bottom: fontSize * 0.08),

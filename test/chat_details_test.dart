@@ -601,11 +601,12 @@ void main() {
         // The More (three-dot) icon, same as Profile Details' header menu.
         expect(find.byKey(const ValueKey('chat-more')), findsOneWidget);
         expect(find.byIcon(Icons.more_vert_rounded), findsOneWidget);
-        // The More icon ends at the header's right padding: no empty space.
+        // The More icon ends at the header card's right padding (10 px margin,
+        // the card's 1.2 px border, 6 px padding): no empty space.
         final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
         expect(
           tester.getRect(find.byKey(const ValueKey('chat-more'))).right,
-          closeTo(screen.width - AppDimensions.lg, 0.5),
+          closeTo(screen.width - 17.2, 0.5),
         );
         expect(tester.takeException(), isNull);
       },

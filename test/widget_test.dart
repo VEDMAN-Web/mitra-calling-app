@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mitra_user_app/core/widgets/diamond_price_text.dart';
 import 'package:mitra_user_app/app.dart';
+import 'package:mitra_user_app/core/constants/app_dimensions.dart';
 import 'package:mitra_user_app/core/call/real_call_engine.dart';
 import 'package:mitra_user_app/features/discover/view/discover_profile_card.dart';
 import 'package:mitra_user_app/core/config/startup_popups.dart';
@@ -1262,7 +1263,10 @@ void main() {
           of: find.byType(BottomSheet),
           matching: find.byType(PrimaryButton),
         );
-        expect(tester.getSize(continueButton).height, 46);
+        expect(
+          tester.getSize(continueButton).height,
+          AppDimensions.buttonHeight,
+        );
 
         // Compact: only a small gap remains under "Not now".
         final screenH =
@@ -1273,7 +1277,7 @@ void main() {
       },
     );
 
-    testWidgets('bottom panel holds the buttons and checkbox, top-rounded', (
+    testWidgets('bottom card holds the buttons and checkbox', (
       tester,
     ) async {
       await _openLogin(tester);
@@ -1285,7 +1289,7 @@ void main() {
                   w is Container &&
                   w.decoration is BoxDecoration &&
                   (w.decoration! as BoxDecoration).borderRadius ==
-                      const BorderRadius.vertical(top: Radius.circular(28)),
+                      BorderRadius.circular(AppDimensions.radiusXl),
             ),
           )
           .first;
@@ -1298,8 +1302,9 @@ void main() {
       }
       final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
       final rect = tester.getRect(panel);
-      expect(rect.width, screen.width);
-      expect(rect.bottom, closeTo(screen.height, 1));
+      // Floats with the same small margin on the sides and the bottom.
+      expect(rect.width, screen.width - 28);
+      expect(rect.bottom, closeTo(screen.height - 14, 1));
       // The title stays on the screen center, above the panel.
       expect(tester.getRect(find.byType(MitraLogo)).bottom, lessThan(rect.top));
     });
@@ -1347,8 +1352,8 @@ void main() {
             )
             .first,
       );
-      expect(quick.height, 46);
-      expect(more.height, 46);
+      expect(quick.height, AppDimensions.buttonHeight);
+      expect(more.height, AppDimensions.buttonHeight);
       expect(quick.width, more.width);
     });
 
@@ -1396,11 +1401,11 @@ void main() {
         expect(find.text('Mitra'), findsNothing);
         expect(find.textContaining('Meet new people'), findsNothing);
         expect(find.byIcon(Icons.bolt_rounded), findsNothing);
-        // The whole logo (text + heart) is centered on the full screen.
+        // The logo (text + heart) is centered, near the top.
         final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
         final logo = tester.getRect(find.byType(MitraLogo));
         expect(logo.center.dx, closeTo(screen.width / 2, 1));
-        expect(logo.center.dy, closeTo(screen.height / 2, 1));
+        expect(logo.center.dy, lessThan(screen.height / 2));
 
         await tester.tap(find.text('Quick Login'));
         await tester.pumpAndSettle();
@@ -2868,12 +2873,12 @@ void main() {
       int page(WidgetTester tester) =>
           tester.widget<PageView>(carousel).controller!.page!.round();
 
-      /// The active page dot is the pink one.
+      /// The active page dot is the solid white one.
       bool dotActive(WidgetTester tester, int i) =>
           (tester.widget<AnimatedContainer>(dots().at(i)).decoration
                   as BoxDecoration)
               .color ==
-          const Color(0xFFF0268A);
+          Colors.white;
 
       Future<void> tapUser1(WidgetTester tester, _FakeApiService api) async {
         await goToDiscover(tester, api);

@@ -77,6 +77,8 @@ class EmailLoginScreen extends StatelessWidget {
 class _EmailLoginView extends StatelessWidget {
   const _EmailLoginView();
 
+  static const Color _error = Color(0xFFB3123B);
+
   @override
   Widget build(BuildContext context) {
     return AuthPanelScaffold(
@@ -103,37 +105,35 @@ class _EmailLoginView extends StatelessWidget {
                 inputFormatters: [
                   FilteringTextInputFormatter.deny(RegExp(r'\s')),
                 ],
-                style: AppTypography.body.copyWith(color: Colors.white),
-                cursorColor: AppColors.pinkLight,
+                style: AppTypography.body.copyWith(fontSize: 15),
+                cursorColor: AppColors.pinkDeep,
                 onChanged: (v) => bloc.add(EmailChanged(v)),
                 onSubmitted: (_) => bloc.add(const SendOtpPressed()),
                 decoration: InputDecoration(
                   hintText: AppStrings.emailHint,
                   hintStyle: AppTypography.body.copyWith(
-                    color: Colors.white.withValues(alpha: 0.5),
+                    color: AppColors.textSecondary,
                   ),
                   labelText: AppStrings.emailLabel,
-                  labelStyle: AppTypography.caption.copyWith(
-                    color: Colors.white.withValues(alpha: 0.85),
-                  ),
-                  prefixIcon: Icon(
+                  labelStyle: AppTypography.caption,
+                  prefixIcon: const Icon(
                     Icons.mail_outline_rounded,
-                    color: Colors.white.withValues(alpha: 0.8),
+                    color: AppColors.sayHelloText,
                   ),
                   filled: true,
-                  fillColor: Colors.white.withValues(alpha: 0.12),
+                  fillColor: AppColors.background,
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: AppDimensions.lg,
                     vertical: AppDimensions.lg,
                   ),
-                  enabledBorder: _border(Colors.white.withValues(alpha: 0.6)),
-                  focusedBorder: _border(AppColors.pinkLight, width: 1.8),
-                  disabledBorder: _border(Colors.white.withValues(alpha: 0.3)),
-                  errorBorder: _border(AppColors.pinkLight),
-                  focusedErrorBorder: _border(AppColors.pinkLight, width: 1.8),
+                  enabledBorder: _border(const Color(0xFFE5D5F1), width: 1.5),
+                  focusedBorder: _border(AppColors.pinkDeep, width: 1.8),
+                  disabledBorder: _border(AppColors.border),
+                  errorBorder: _border(_error),
+                  focusedErrorBorder: _border(_error, width: 1.8),
                   errorText: state.validationError,
                   errorStyle: AppTypography.caption.copyWith(
-                    color: AppColors.pinkLight,
+                    color: _error,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -143,8 +143,8 @@ class _EmailLoginView extends StatelessWidget {
                 key: const ValueKey('send-otp'),
                 label: AppStrings.sendOtp,
                 height: OutlinePillButton.height,
-                borderRadius: 14,
-                labelStyle: AppTypography.button.copyWith(fontSize: 20),
+                borderRadius: 19,
+                labelStyle: AppTypography.button.copyWith(fontSize: 18),
                 isLoading: state.isSending,
                 onPressed: () => bloc.add(const SendOtpPressed()),
               ),
@@ -157,7 +157,7 @@ class _EmailLoginView extends StatelessWidget {
 
   static OutlineInputBorder _border(Color color, {double width = 1}) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide(color: color, width: width),
       );
 }

@@ -44,6 +44,28 @@ android {
         versionName = flutter.versionName
     }
 
+    // Optional Agora extensions this app never uses (voice/face beauty, screen
+    // sharing, spatial audio, background effects...). Leaving them out makes
+    // the download about a third smaller. If one of these features is added
+    // later, remove its line here.
+    packaging {
+        jniLibs {
+            excludes += listOf(
+                "audio_beauty",
+                "clear_vision",
+                "content_inspect",
+                "face_capture",
+                "face_detection",
+                "lip_sync",
+                "screen_capture",
+                "segmentation",
+                "spatial_audio",
+                "video_av1_encoder",
+                "video_quality_analyzer",
+            ).map { "**/libagora_${it}_extension.so" }
+        }
+    }
+
     signingConfigs {
         create("release") {
             if (keystorePropertiesFile.exists()) {

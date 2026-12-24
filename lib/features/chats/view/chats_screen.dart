@@ -8,6 +8,7 @@ import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/avatar_image.dart';
 import '../../../core/widgets/fade_slide_in.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/screen_header.dart';
 import '../../../core/widgets/shimmer.dart';
@@ -19,104 +20,113 @@ class ChatsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ScreenHeader(
-            title: AppStrings.messagesTitle,
-            subtitle: AppStrings.messagesSubtitle,
-          ),
-          const SizedBox(height: AppDimensions.md),
-          Expanded(
-            child: BlocConsumer<ChatsBloc, ChatsState>(
-              // A refresh error while chats are on screen: tell the user.
-              listenWhen: (a, b) =>
-                  a.errorMessage != b.errorMessage &&
-                  b.errorMessage != null &&
-                  b.status == ChatsStatus.success,
-              listener: (context, state) => ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(
-                  SnackBar(
-                    content: Text(state.errorMessage!),
-                    behavior: SnackBarBehavior.floating,
+    return SoftBackdrop(
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ScreenHeader(
+              title: AppStrings.messagesTitle,
+              subtitle: AppStrings.messagesSubtitle,
+            ),
+            Expanded(
+              child: BlocConsumer<ChatsBloc, ChatsState>(
+                // A refresh error while chats are on screen: tell the user.
+                listenWhen: (a, b) =>
+                    a.errorMessage != b.errorMessage &&
+                    b.errorMessage != null &&
+                    b.status == ChatsStatus.success,
+                listener: (context, state) => ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(state.errorMessage!),
+                      behavior: SnackBarBehavior.floating,
+                    ),
                   ),
-                ),
-              builder: (context, state) {
-                if (state.isLoading) return const _ChatsShimmer();
-                if (state.status == ChatsStatus.failure) {
-                  return _ErrorView(
-                    message: state.errorMessage ?? AppStrings.somethingWentWrong,
-                    onRetry: () =>
-                        context.read<ChatsBloc>().add(const ChatsLoaded()),
-                  );
-                }
-                return RefreshIndicator(
-                  color: AppColors.pinkDeep,
-                  onRefresh: () {
-                    final bloc = context.read<ChatsBloc>();
-                    bloc.add(const ChatsRefreshed(fromFirstPage: true));
-                    return bloc.stream
-                        .firstWhere((s) => !s.isRefreshing && !s.isLoading)
-                        .timeout(
-                          const Duration(seconds: 30),
-                          onTimeout: () => bloc.state,
-                        );
-                  },
-                  child: state.chats.isEmpty
-                      ? const _EmptyView()
-                      : NotificationListener<Notification>(
-                          onNotification: (n) {
-                            _maybeLoadNextPage(context, n);
-                            return false;
-                          },
-                          child: ListView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppDimensions.pagePadding,
-                            ),
-                            children: [
-                              for (final (i, chat) in state.chats.indexed)
-                                FadeSlideIn(
-                                  key: ValueKey('chat-${chat.id}'),
-                                  // Stagger within each page, so appended
-                                  // pages animate in without a long wait.
-                                  delay: Duration(
-                                    milliseconds: (i % ChatsBloc.pageSize) * 70,
+                builder: (context, state) {
+                  if (state.isLoading) return const _ChatsShimmer();
+                  if (state.status == ChatsStatus.failure) {
+                    return _ErrorView(
+                      message:
+                          state.errorMessage ?? AppStrings.somethingWentWrong,
+                      onRetry: () =>
+                          context.read<ChatsBloc>().add(const ChatsLoaded()),
+                    );
+                  }
+                  return RefreshIndicator(
+                    color: AppColors.pinkDeep,
+                    onRefresh: () {
+                      final bloc = context.read<ChatsBloc>();
+                      bloc.add(const ChatsRefreshed(fromFirstPage: true));
+                      return bloc.stream
+                          .firstWhere((s) => !s.isRefreshing && !s.isLoading)
+                          .timeout(
+                            const Duration(seconds: 30),
+                            onTimeout: () => bloc.state,
+                          );
+                    },
+                    child: state.chats.isEmpty
+                        ? const _EmptyView()
+                        : NotificationListener<Notification>(
+                            onNotification: (n) {
+                              _maybeLoadNextPage(context, n);
+                              return false;
+                            },
+                            child: ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: EdgeInsets.fromLTRB(
+                                AppDimensions.md,
+                                AppDimensions.xs,
+                                AppDimensions.md,
+                                // Room for the floating bottom bar.
+                                MediaQuery.paddingOf(context).bottom +
+                                    AppDimensions.md,
+                              ),
+                              children: [
+                                for (final (i, chat) in state.chats.indexed)
+                                  FadeSlideIn(
+                                    key: ValueKey('chat-${chat.id}'),
+                                    // Stagger within each page, so appended
+                                    // pages animate in without a long wait.
+                                    delay: Duration(
+                                      milliseconds:
+                                          (i % ChatsBloc.pageSize) * 70,
+                                    ),
+                                    child: GestureDetector(
+                                      key: ValueKey('chat-tile-${chat.id}'),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _openChat(context, chat),
+                                      child: _ChatTile(chat: chat),
+                                    ),
                                   ),
-                                  child: GestureDetector(
-                                    key: ValueKey('chat-tile-${chat.id}'),
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => _openChat(context, chat),
-                                    child: _ChatTile(chat: chat),
-                                  ),
-                                ),
-                              if (state.isLoadingMore)
-                                const Padding(
-                                  key: ValueKey('chats-loading-more'),
-                                  padding: EdgeInsets.symmetric(
-                                    vertical: AppDimensions.md,
-                                  ),
-                                  child: Center(
-                                    child: SizedBox(
-                                      width: 24,
-                                      height: 24,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: AppColors.pinkDeep,
+                                if (state.isLoadingMore)
+                                  const Padding(
+                                    key: ValueKey('chats-loading-more'),
+                                    padding: EdgeInsets.symmetric(
+                                      vertical: AppDimensions.md,
+                                    ),
+                                    child: Center(
+                                      child: SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: AppColors.pinkDeep,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -164,9 +174,7 @@ class _ChatsShimmer extends StatelessWidget {
       child: ListView.builder(
         key: const ValueKey('chats-loading'),
         physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppDimensions.pagePadding,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: AppDimensions.xl),
         itemCount: 6,
         itemBuilder: (_, _) => const Padding(
           padding: EdgeInsets.symmetric(vertical: AppDimensions.md),
@@ -175,7 +183,7 @@ class _ChatsShimmer extends StatelessWidget {
               ShimmerBox(
                 width: AppDimensions.avatarSize,
                 height: AppDimensions.avatarSize,
-                radius: 18,
+                radius: AppDimensions.avatarSize / 2,
               ),
               SizedBox(width: AppDimensions.md),
               Expanded(
@@ -281,49 +289,92 @@ class _ChatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: AppDimensions.md),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.divider)),
+      margin: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppDimensions.md,
+        vertical: 11,
       ),
+      decoration: Glass.card(radius: 24),
       child: Row(
         children: [
-          AvatarImage(asset: chat.avatar, size: AppDimensions.avatarSize),
+          // A pink ring marks unread chats.
+          Container(
+            padding: const EdgeInsets.all(2.5),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.sayHelloBg,
+              gradient: chat.unread > 0 ? AppColors.buttonGradient : null,
+            ),
+            child: Container(
+              padding: const EdgeInsets.all(2),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+              ),
+              child: AvatarImage(
+                asset: chat.avatar,
+                size: AppDimensions.avatarSize - 4,
+                radius: AppDimensions.avatarSize / 2,
+              ),
+            ),
+          ),
           const SizedBox(width: AppDimensions.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(chat.name, style: AppTypography.bodyBold),
+                Text(
+                  chat.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.bodyBold.copyWith(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   chat.message,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTypography.caption,
+                  style: AppTypography.caption.copyWith(
+                    fontSize: 13.5,
+                    color: chat.unread > 0 ? AppColors.heading : null,
+                    fontWeight: chat.unread > 0 ? FontWeight.w700 : null,
+                  ),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: AppDimensions.sm),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(chat.time, style: AppTypography.captionSmall),
+              Text(
+                chat.time,
+                style: AppTypography.captionSmall.copyWith(
+                  color: chat.unread > 0 ? const Color(0xFFB80F61) : null,
+                ),
+              ),
               if (chat.unread > 0) ...[
                 const SizedBox(height: 6),
                 Container(
-                  width: 18,
-                  height: 18,
+                  constraints: const BoxConstraints(
+                    minWidth: 22,
+                    minHeight: 22,
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    color: AppColors.pinkDeep,
-                    shape: BoxShape.circle,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD3126F),
+                    borderRadius: BorderRadius.circular(11),
                   ),
                   child: Text(
                     '${chat.unread}',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),

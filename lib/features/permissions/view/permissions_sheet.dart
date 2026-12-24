@@ -6,6 +6,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/app_bottom_sheet_container.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/outline_pill_button.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../data/models/permission_item.dart';
@@ -109,11 +110,11 @@ class _PermissionsSheetState extends State<_PermissionsSheet>
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 36,
-            height: 4,
+            width: 44,
+            height: 5,
             decoration: BoxDecoration(
-              color: AppColors.border,
-              borderRadius: BorderRadius.circular(2),
+              color: const Color(0xFFDCCBEB),
+              borderRadius: BorderRadius.circular(3),
             ),
           ),
           const SizedBox(height: AppDimensions.md),
@@ -121,8 +122,9 @@ class _PermissionsSheetState extends State<_PermissionsSheet>
             AppStrings.permissionsTitle,
             style: AppTypography.sectionTitle.copyWith(
               color: AppColors.title,
-              fontSize: 20,
+              fontSize: 22,
               fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
             ),
           ),
           const SizedBox(height: AppDimensions.md),
@@ -151,7 +153,6 @@ class _PermissionsSheetState extends State<_PermissionsSheet>
                 PrimaryButton(
                   label: AppStrings.continueLabel,
                   height: OutlinePillButton.height,
-                  borderRadius: 14,
                   isLoading: state.isBusy,
                   onPressed: () => context.read<PermissionsBloc>().add(
                     const PermissionsAllowPressed(),
@@ -174,8 +175,9 @@ class _PermissionsSheetState extends State<_PermissionsSheet>
                   child: Text(
                     AppStrings.notNow,
                     style: AppTypography.bodyBold.copyWith(
-                      color: AppColors.title,
-                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
@@ -204,41 +206,31 @@ class _PermissionTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppDimensions.md,
-        vertical: 10,
+        vertical: 11,
       ),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMd - 2),
-        border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.purpleMid.withValues(alpha: 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+      decoration: Glass.card(radius: AppDimensions.radiusMd),
       child: Row(
         children: [
           Container(
-            width: 30,
-            height: 30,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [Color(0xFFFBE4F6), Color(0xFFEBDDFB)],
               ),
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(15),
             ),
-            child: Icon(icon, size: 19, color: AppColors.purpleBright),
+            child: Icon(icon, size: 23, color: AppColors.sayHelloText),
           ),
           const SizedBox(width: AppDimensions.md),
           Expanded(
             child: Text(
               item.title,
               style: AppTypography.bodyBold.copyWith(
-                fontSize: 14,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
                 color: AppColors.heading,
               ),
             ),

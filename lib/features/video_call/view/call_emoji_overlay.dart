@@ -4,8 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../data/models/call_emoji.dart';
 
 /// Data for one active floating emoji reaction on top of a video call.
@@ -217,21 +217,7 @@ class CallEmojiPickerBar extends StatelessWidget {
         horizontal: AppDimensions.md,
         vertical: AppDimensions.xs,
       ),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.48),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: AppColors.pinkSoft.withValues(alpha: 0.35),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.purpleDeep.withValues(alpha: 0.25),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
+      decoration: Glass.onPhoto(shape: BoxShape.rectangle),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -239,7 +225,9 @@ class CallEmojiPickerBar extends StatelessWidget {
           children: [
             for (final item in emojis)
               _EmojiPickerTile(
-                key: ValueKey('call-emoji-item-${item.id.isNotEmpty ? item.id : item.emoji}'),
+                key: ValueKey(
+                  'call-emoji-item-${item.id.isNotEmpty ? item.id : item.emoji}',
+                ),
                 emoji: item,
                 onTap: () => onSelected(item),
               ),

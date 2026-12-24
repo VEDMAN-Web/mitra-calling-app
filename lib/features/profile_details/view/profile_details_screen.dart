@@ -11,7 +11,7 @@ import '../../../core/constants/app_typography.dart';
 import '../../../core/network/chat_log.dart';
 import '../../../core/widgets/coin_chip.dart';
 import '../../../core/widgets/fade_slide_in.dart';
-import '../../../core/widgets/mitra_logo.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer.dart';
@@ -38,11 +38,10 @@ import 'profile_media_carousel.dart';
 String profileHeroTag(String profileId) => 'profile-image-$profileId';
 
 /// Corner radius at the bottom of the photo.
-const double _mediaRadius = AppDimensions.radiusXl;
 
 /// Height of the fixed Message / Call Me bar (used to place toasts above it).
 const double _bottomBarHeight =
-    AppDimensions.lg + AppDimensions.buttonHeight + AppDimensions.md;
+    AppDimensions.buttonHeight + 20 + AppDimensions.md;
 
 class ProfileDetailsScreen extends StatelessWidget {
   const ProfileDetailsScreen({super.key, required this.profile});
@@ -105,7 +104,7 @@ class _ProfileDetailsViewState extends State<_ProfileDetailsView> {
         if (!didPop) _leave();
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        // Light status-bar icons over the purple header.
+        // Light status-bar icons over the photo.
         value: SystemUiOverlayStyle.light.copyWith(
           statusBarColor: Colors.transparent,
         ),
@@ -119,28 +118,18 @@ class _ProfileDetailsViewState extends State<_ProfileDetailsView> {
           builder: (context, state) {
             final p = state.profile;
             return Scaffold(
-              backgroundColor: AppColors.surface,
-              body: Column(
+              backgroundColor: AppColors.background,
+              // The profile runs behind the floating bottom buttons.
+              extendBody: true,
+              body: Stack(
+                fit: StackFit.expand,
                 children: [
-                  const _AppHeader(),
-                  Expanded(
+                  Positioned.fill(
                     child: SingleChildScrollView(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _MediaHeader(
-                            profile: p,
-                            status: state.status,
-                            onBack: _leave,
-                            onFavorite: () => context
-                                .read<ProfileDetailsBloc>()
-                                .add(const ProfileFavoriteToggled()),
-                            onMore: () => showPartnerSafetySheet(
-                              context,
-                              partnerId: p.id,
-                              partnerName: p.name,
-                            ),
-                          ),
+                          _MediaHeader(profile: p, status: state.status),
                           switch (state.status) {
                             ProfileDetailsStatus.loaded => _Content(profile: p),
                             ProfileDetailsStatus.loading =>
@@ -152,7 +141,31 @@ class _ProfileDetailsViewState extends State<_ProfileDetailsView> {
                                   .add(const ProfileDetailsRequested()),
                             ),
                           },
+                          // Room for the floating bottom buttons.
+                          Builder(
+                            builder: (context) => SizedBox(
+                              height: MediaQuery.paddingOf(context).bottom,
+                            ),
+                          ),
                         ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    child: _TopBar(
+                      profile: p,
+                      status: state.status,
+                      onBack: _leave,
+                      onFavorite: () => context.read<ProfileDetailsBloc>().add(
+                        const ProfileFavoriteToggled(),
+                      ),
+                      onMore: () => showPartnerSafetySheet(
+                        context,
+                        partnerId: p.id,
+                        partnerName: p.name,
                       ),
                     ),
                   ),
@@ -167,58 +180,12 @@ class _ProfileDetailsViewState extends State<_ProfileDetailsView> {
   }
 }
 
-/// The app's purple top bar: Crush Calls logo and the Diamond balance chip.
-/// Same chip, icon, spacing and tap-to-buy behavior as the Discover header;
+/// Fixed over the photo: back, the diamond balance chip, favorite and more.
+/// The chip has the same tap-to-buy behavior as the Discover header; it is
 /// scoped with its own [DiamondBloc] since this screen is pushed on top of
 /// Home and doesn't share Home's instance.
-class _AppHeader extends StatelessWidget {
-  const _AppHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(gradient: AppColors.headerGradient),
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: AppDimensions.headerHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const MitraLogo(fontSize: 24),
-                BlocBuilder<DiamondBloc, DiamondState>(
-                  buildWhen: (a, b) => a.balance != b.balance,
-                  builder: (context, state) => CoinChip(
-                    coins: state.balance,
-                    onTap: () async {
-                      final diamonds = context.read<DiamondBloc>();
-                      await showDiamondPurchaseDialog(context);
-                      if (!diamonds.isClosed) {
-                        diamonds.add(
-                          const DiamondBalanceRequested(silent: true),
-                        );
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-double _mediaHeight(BuildContext context) =>
-    (MediaQuery.sizeOf(context).width * 1.18).clamp(320.0, 560.0);
-
-/// Full-width media carousel, rounded at the bottom, with the back and
-/// favorite buttons on top.
-class _MediaHeader extends StatelessWidget {
-  const _MediaHeader({
+class _TopBar extends StatelessWidget {
+  const _TopBar({
     required this.profile,
     required this.status,
     required this.onBack,
@@ -234,65 +201,127 @@ class _MediaHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(
-        bottom: Radius.circular(_mediaRadius),
-      ),
-      child: SizedBox(
-        height: _mediaHeight(context),
-        child: Stack(
-          fit: StackFit.expand,
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDimensions.lg,
+          vertical: AppDimensions.sm,
+        ),
+        child: Row(
           children: [
-            // The photo stays under the carousel: it is the Hero image and
-            // the media placeholder while the details load.
-            Hero(
-              tag: profileHeroTag(profile.id),
-              child: NetworkImageFallback(url: profile.imageUrl),
+            _CircleIconButton(
+              icon: Icons.arrow_back_rounded,
+              onPressed: onBack,
             ),
-            if (status == ProfileDetailsStatus.loaded)
-              ProfileMediaCarousel(
-                media: profile.media,
-                poster: NetworkImageFallback(url: profile.imageUrl),
-                indicatorBottom: AppDimensions.lg,
+            const Spacer(),
+            BlocBuilder<DiamondBloc, DiamondState>(
+              buildWhen: (a, b) => a.balance != b.balance,
+              builder: (context, state) => CoinChip(
+                coins: state.balance,
+                onTap: () async {
+                  final diamonds = context.read<DiamondBloc>();
+                  await showDiamondPurchaseDialog(context);
+                  if (!diamonds.isClosed) {
+                    diamonds.add(const DiamondBalanceRequested(silent: true));
+                  }
+                },
               ),
-            Positioned(
-              top: AppDimensions.md,
-              left: AppDimensions.md,
-              right: AppDimensions.md,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _CircleIconButton(
-                    icon: Icons.arrow_back_rounded,
-                    onPressed: onBack,
-                  ),
-                  Row(
-                    children: [
-                      // Shown once the details API reports the real state.
-                      if (status == ProfileDetailsStatus.loaded)
-                        _CircleIconButton(
-                          key: const ValueKey('details-favorite'),
-                          icon: profile.isFavorited
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          iconColor: profile.isFavorited
-                              ? AppColors.pink
-                              : Colors.white,
-                          onPressed: onFavorite,
-                        ),
-                      const SizedBox(width: AppDimensions.sm),
-                      _CircleIconButton(
-                        key: const ValueKey('details-more'),
-                        icon: Icons.more_vert_rounded,
-                        onPressed: onMore,
-                      ),
-                    ],
-                  ),
-                ],
+            ),
+            // Shown once the details API reports the real state.
+            if (status == ProfileDetailsStatus.loaded) ...[
+              const SizedBox(width: AppDimensions.sm),
+              _CircleIconButton(
+                key: const ValueKey('details-favorite'),
+                icon: profile.isFavorited
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                iconColor: profile.isFavorited ? AppColors.pink : Colors.white,
+                onPressed: onFavorite,
               ),
+            ],
+            const SizedBox(width: AppDimensions.sm),
+            _CircleIconButton(
+              key: const ValueKey('details-more'),
+              icon: Icons.more_vert_rounded,
+              onPressed: onMore,
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+double _mediaHeight(BuildContext context) =>
+    (MediaQuery.sizeOf(context).width * 1.24).clamp(320.0, 600.0);
+
+/// Height of the content sheet's rounded top that overlaps the photo.
+const double _sheetOverlap = AppDimensions.radiusXl;
+
+/// Full-width media carousel up to the top of the screen; the content sheet's
+/// rounded top overlaps its bottom edge.
+class _MediaHeader extends StatelessWidget {
+  const _MediaHeader({required this.profile, required this.status});
+
+  final ProfileModel profile;
+  final ProfileDetailsStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: _mediaHeight(context),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // The photo stays under the carousel: it is the Hero image and
+          // the media placeholder while the details load.
+          Hero(
+            tag: profileHeroTag(profile.id),
+            child: NetworkImageFallback(url: profile.imageUrl),
+          ),
+          if (status == ProfileDetailsStatus.loaded)
+            ProfileMediaCarousel(
+              media: profile.media,
+              poster: NetworkImageFallback(url: profile.imageUrl),
+              indicatorBottom: AppDimensions.md + _sheetOverlap,
+            ),
+          // Keeps the status bar readable on any photo.
+          const Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 120,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x801A082C), Color(0x001A082C)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const Positioned(
+            left: 0,
+            right: 0,
+            // Overlaps the content below by a hair: no seam between them.
+            bottom: -1,
+            height: _sheetOverlap + 1,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(_sheetOverlap),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -312,16 +341,30 @@ class _CircleIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black.withValues(alpha: 0.35),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onPressed,
-        child: SizedBox(
-          width: 42,
-          height: 42,
-          child: Icon(icon, size: 21, color: iconColor),
+    return DecoratedBox(
+      decoration: Glass.onPhoto(),
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 260),
+              switchInCurve: Curves.easeOutBack,
+              transitionBuilder: (child, animation) =>
+                  ScaleTransition(scale: animation, child: child),
+              child: Icon(
+                icon,
+                key: ValueKey(icon),
+                size: 22,
+                color: iconColor,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -331,7 +374,7 @@ class _CircleIconButton extends StatelessWidget {
 /// Padding shared by the content below the photo.
 const EdgeInsets _contentPadding = EdgeInsets.fromLTRB(
   AppDimensions.pagePadding,
-  AppDimensions.xl,
+  0,
   AppDimensions.pagePadding,
   AppDimensions.xxl,
 );
@@ -398,8 +441,9 @@ class _NameRow extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.sectionTitle.copyWith(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 28,
+                  letterSpacing: -0.6,
+                  height: 1.15,
                   color: AppColors.heading,
                 ),
               ),
@@ -432,8 +476,7 @@ class _SectionTitle extends StatelessWidget {
           child: Text(
             title,
             style: AppTypography.sectionTitle.copyWith(
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
+              fontSize: 17,
               color: AppColors.title,
             ),
           ),
@@ -453,26 +496,21 @@ class _AboutSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionTitle(
-          icon: Icons.person_rounded,
-          title: AppStrings.aboutMe,
-        ),
+        _SectionTitle(icon: Icons.person_rounded, title: AppStrings.aboutMe),
         if (bio.isNotEmpty) ...[
-          const SizedBox(height: AppDimensions.md),
+          const SizedBox(height: 10),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(
               horizontal: AppDimensions.lg,
               vertical: AppDimensions.md + 2,
             ),
-            decoration: BoxDecoration(
-              color: AppColors.pinkTint,
-              borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
-            ),
+            decoration: Glass.card(radius: AppDimensions.radiusMd),
             child: Text(
               bio,
               style: AppTypography.body.copyWith(
-                color: AppColors.sayHelloText,
+                fontSize: 14.5,
+                color: const Color(0xFF4A3D5E),
                 height: 1.5,
               ),
             ),
@@ -506,12 +544,11 @@ class _LanguagesSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppDimensions.lg,
-                  vertical: 6,
+                  vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.pinkTint,
+                  color: AppColors.sayHelloBg,
                   borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-                  border: Border.all(color: AppColors.sayHelloBg),
                 ),
                 child: Text(
                   language,
@@ -554,9 +591,7 @@ class _CallRateSection extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppDimensions.sm,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: AppDimensions.sm),
               child: Text(AppStrings.forLabel, style: AppTypography.caption),
             ),
             Expanded(
@@ -591,10 +626,7 @@ class _RateTile extends StatelessWidget {
         horizontal: AppDimensions.md,
         vertical: AppDimensions.lg,
       ),
-      decoration: BoxDecoration(
-        color: AppColors.pinkTint,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
-      ),
+      decoration: Glass.card(radius: AppDimensions.radiusMd),
       child: Column(
         children: [
           Icon(icon, size: 22, color: AppColors.purpleBright),
@@ -793,18 +825,17 @@ class _BottomActionsState extends State<_BottomActions> {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: AppColors.surface,
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: AppDimensions.md),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppDimensions.pagePadding,
-            AppDimensions.sm,
-            AppDimensions.pagePadding,
-            0,
-          ),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppDimensions.md,
+          0,
+          AppDimensions.md,
+          AppDimensions.md,
+        ),
+        child: GlassBar(
+          padding: const EdgeInsets.all(10),
           child: Row(
             children: [
               Expanded(
@@ -853,26 +884,11 @@ class _SayHelloButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(AppDimensions.radiusPill);
+    final radius = BorderRadius.circular(19);
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [AppColors.sayHelloBg, AppColors.pinkTint],
-        ),
+        color: AppColors.sayHelloBg,
         borderRadius: radius,
-        border: Border.all(
-          color: AppColors.purpleBright.withValues(alpha: 0.28),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.purpleBright.withValues(alpha: 0.18),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
       ),
       child: Material(
         color: Colors.transparent,
@@ -888,51 +904,30 @@ class _SayHelloButton extends StatelessWidget {
                 children: [
                   if (isSending)
                     const SizedBox(
-                      width: 16,
-                      height: 16,
+                      width: 18,
+                      height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.purpleMid,
+                        color: AppColors.sayHelloText,
                       ),
                     )
                   else
-                    Container(
-                      width: 26,
-                      height: 26,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [AppColors.purpleBright, AppColors.pinkDeep],
-                        ),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.purpleBright.withValues(
-                              alpha: 0.28,
-                            ),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.waving_hand_rounded,
-                        size: 14,
-                        color: Colors.white,
-                      ),
+                    const Icon(
+                      Icons.waving_hand_rounded,
+                      size: 19,
+                      color: AppColors.sayHelloText,
                     ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 7),
                   Flexible(
-                    child: Text(
-                      AppStrings.sayHello,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.button.copyWith(
-                        color: AppColors.purpleDeep,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
-                        letterSpacing: 0.1,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        AppStrings.sayHello,
+                        maxLines: 1,
+                        style: AppTypography.button.copyWith(
+                          color: AppColors.sayHelloText,
+                          fontSize: 14.5,
+                        ),
                       ),
                     ),
                   ),
@@ -953,36 +948,28 @@ class _GiftActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: AppDimensions.buttonHeight,
+    final radius = BorderRadius.circular(19);
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.pinkTint,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-        border: Border.all(color: AppColors.pink.withValues(alpha: 0.5)),
+        gradient: AppColors.goldGradient,
+        borderRadius: radius,
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+          borderRadius: radius,
           onTap: onPressed,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.md),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.card_giftcard_rounded,
-                  size: 20,
-                  color: AppColors.pinkDeep,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  AppStrings.giftButtonLabel,
-                  style: AppTypography.button.copyWith(
-                    color: AppColors.pinkDeep,
-                  ),
-                ),
-              ],
+          child: Tooltip(
+            message: AppStrings.giftButtonLabel,
+            child: SizedBox(
+              width: AppDimensions.buttonHeight,
+              height: AppDimensions.buttonHeight,
+              child: Icon(
+                Icons.card_giftcard_rounded,
+                size: 24,
+                color: AppColors.onGold,
+                semanticLabel: AppStrings.giftButtonLabel,
+              ),
             ),
           ),
         ),

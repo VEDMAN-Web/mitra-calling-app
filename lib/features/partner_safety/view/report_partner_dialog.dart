@@ -185,13 +185,15 @@ class _ReportForm extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppDimensions.md),
-          Text(
-            AppStrings.reportPartnerTitle(partnerName),
-            textAlign: TextAlign.center,
-            style: AppTypography.sectionTitle.copyWith(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: AppColors.title,
+          Center(
+            child: Text(
+              AppStrings.reportPartnerTitle(partnerName),
+              textAlign: TextAlign.center,
+              style: AppTypography.sectionTitle.copyWith(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: AppColors.title,
+              ),
             ),
           ),
           const SizedBox(height: AppDimensions.sm),

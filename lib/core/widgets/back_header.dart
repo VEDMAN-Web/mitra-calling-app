@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/app_dimensions.dart';
 import '../constants/app_typography.dart';
+import 'glass.dart';
 import 'pressable_scale.dart';
 
-/// Purple gradient bar with a round back button and a title (same gradient
-/// as the Discover header).
+/// Light bar with a round back button and a title.
 class BackHeader extends StatelessWidget {
   const BackHeader({super.key, required this.title, this.onBack, this.backKey});
 
@@ -18,8 +19,8 @@ class BackHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
       child: SafeArea(
         bottom: false,
         child: SizedBox(
@@ -32,16 +33,13 @@ class BackHeader extends StatelessWidget {
                   key: backKey,
                   onTap: onBack ?? () => Navigator.of(context).maybePop(),
                   child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
-                      shape: BoxShape.circle,
-                    ),
+                    width: 44,
+                    height: 44,
+                    decoration: Glass.card(radius: 22),
                     child: const Icon(
                       Icons.arrow_back_ios_new_rounded,
                       size: 18,
-                      color: Colors.white,
+                      color: AppColors.heading,
                     ),
                   ),
                 ),
@@ -52,8 +50,8 @@ class BackHeader extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.sectionTitle.copyWith(
-                      color: Colors.white,
-                      fontSize: 20,
+                      color: AppColors.heading,
+                      fontSize: 21,
                       fontWeight: FontWeight.w800,
                     ),
                   ),

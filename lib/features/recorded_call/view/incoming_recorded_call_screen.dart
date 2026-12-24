@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,14 +8,16 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
-import '../../../core/widgets/coin_icon.dart';
-import '../../../core/widgets/network_image_fallback.dart';
+import '../../../core/widgets/fade_slide_in.dart';
+import '../../../core/widgets/glass.dart';
+import '../../../core/widgets/ring_stage.dart';
 import '../../../core/widgets/status_indicator.dart';
 import '../../../data/models/profile_model.dart';
 
 /// Ringing screen of an automatic recorded-video call. Shows the partner's
-/// profile image, name/age, languages/bio, recorded-video notice, and pricing
-/// before Accept; nothing is connected or billed until Receive is tapped.
+/// uploaded preview clip (or, without one, their profile picture), name/age,
+/// languages/bio and the recorded-video notice before Accept; nothing is
+/// connected or billed until Accept is tapped.
 /// Unanswered for [ringTimeout], it declines itself.
 class IncomingRecordedCallScreen extends StatefulWidget {
   const IncomingRecordedCallScreen({
@@ -25,6 +26,7 @@ class IncomingRecordedCallScreen extends StatefulWidget {
     required this.onAccept,
     required this.onDecline,
     this.onTimeout,
+    this.previewVideoUrl,
   });
 
   static const Duration ringTimeout = Duration(seconds: 10);
@@ -34,24 +36,26 @@ class IncomingRecordedCallScreen extends StatefulWidget {
   final VoidCallback onDecline;
   final VoidCallback? onTimeout;
 
+  /// The partner's uploaded preview clip, played muted behind the buttons.
+  /// Null when nothing was uploaded: the profile picture shows instead.
+  final String? previewVideoUrl;
+
   @override
   State<IncomingRecordedCallScreen> createState() =>
       _IncomingRecordedCallScreenState();
 }
 
-class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1600),
-  )..repeat();
-
+class _IncomingRecordedCallScreenState
+    extends State<IncomingRecordedCallScreen> {
   late final Timer _timeout = Timer(
     IncomingRecordedCallScreen.ringTimeout,
     _handleTimeout,
   );
 
   bool _handled = false;
+
+  /// The preview clip is showing, so the big photo steps aside.
+  bool _clipPlaying = false;
 
   void _handleAccept() {
     if (_handled) return;
@@ -88,7 +92,6 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
   void dispose() {
     _timeout.cancel();
     unawaited(RingtoneService.instance.stop());
-    _pulse.dispose();
     super.dispose();
   }
 
@@ -110,136 +113,63 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
           body: Stack(
             fit: StackFit.expand,
             children: [
-              if (photoUrl != null)
-                ClipRect(
-                  child: Transform.scale(
-                    scale: 1.18,
-                    child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                      child: NetworkImageFallback(url: photoUrl),
-                    ),
-                  ),
-                ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      AppColors.purpleDeep.withValues(alpha: 0.78),
-                      AppColors.purpleMid.withValues(alpha: 0.68),
-                      AppColors.vipDark.withValues(alpha: 0.90),
-                    ],
-                    stops: const [0.0, 0.48, 1.0],
-                  ),
-                ),
+              RingBackdrop(
+                photoUrl: photoUrl,
+                videoUrl: widget.previewVideoUrl,
+                onVideoPlaying: (playing) =>
+                    setState(() => _clipPlaying = playing),
               ),
               SafeArea(
-                child: LayoutBuilder(
-                  // Scrolls on screens too short for everything.
-                  builder: (context, constraints) => SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppDimensions.xl,
-                          AppDimensions.lg,
-                          AppDimensions.xl,
-                          AppDimensions.xl,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _TopCallBadge(isOnline: profile.isOnline),
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(height: AppDimensions.lg),
-                                _PulsingAvatar(pulse: _pulse, url: photoUrl),
-                                const SizedBox(height: AppDimensions.lg),
-                                Text(
-                                  profile.title,
-                                  textAlign: TextAlign.center,
-                                  style: AppTypography.sectionTitle.copyWith(
-                                    color: Colors.white,
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.3,
-                                  ),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: LayoutBuilder(
+                        // Scrolls on screens too short for everything.
+                        builder: (context, constraints) =>
+                            SingleChildScrollView(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppDimensions.xl,
+                              ),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: constraints.maxHeight,
+                                  minWidth: constraints.maxWidth,
                                 ),
-                                if (profile.languages.isNotEmpty) ...[
-                                  const SizedBox(height: AppDimensions.sm),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    alignment: WrapAlignment.center,
-                                    children: [
-                                      for (final lang in profile.languages.take(3))
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.14,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              AppDimensions.radiusPill,
-                                            ),
-                                            border: Border.all(
-                                              color: Colors.white.withValues(
-                                                alpha: 0.22,
-                                              ),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            lang,
-                                            style: AppTypography.captionSmall
-                                                .copyWith(
-                                                  color: Colors.white,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                                if (profile.bio.trim().isNotEmpty) ...[
-                                  const SizedBox(height: AppDimensions.sm),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppDimensions.md,
-                                    ),
-                                    child: Text(
-                                      profile.bio.trim(),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: AppTypography.body.copyWith(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.84,
-                                        ),
-                                        fontSize: 13.5,
-                                        height: 1.35,
+                                child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    _TopBadges(isOnline: profile.isOnline),
+                                    // Photo and name in the middle; over a
+                                    // clip only the name, low down, so her
+                                    // face stays clear.
+                                    if (!_clipPlaying)
+                                      _CallerInfo(
+                                        profile: profile,
+                                        photoUrl: photoUrl,
+                                        showPhoto: true,
                                       ),
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: AppDimensions.lg),
-                              ],
+                                    if (_clipPlaying)
+                                      FadeSlideIn(
+                                        child: _CallerInfo(
+                                          profile: profile,
+                                          photoUrl: photoUrl,
+                                          showPhoto: false,
+                                        ),
+                                      )
+                                    else
+                                      const SizedBox.shrink(),
+                                  ],
+                                ),
+                              ),
                             ),
-                            _ActionBar(
-                              onDecline: _handleDecline,
-                              onAccept: _handleAccept,
-                            ),
-                          ],
-                        ),
                       ),
                     ),
-                  ),
+                    _ActionBar(
+                      onDecline: _handleDecline,
+                      onAccept: _handleAccept,
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -250,37 +180,148 @@ class _IncomingRecordedCallScreenState extends State<IncomingRecordedCallScreen>
   }
 }
 
-class _TopCallBadge extends StatelessWidget {
-  const _TopCallBadge({required this.isOnline});
+/// "Incoming call" and, under it, that the video was recorded earlier.
+class _TopBadges extends StatelessWidget {
+  const _TopBadges({required this.isOnline});
 
   final bool isOnline;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.28),
-        borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    return Padding(
+      padding: const EdgeInsets.only(top: AppDimensions.xl),
+      child: Column(
         children: [
-          StatusDot(isOnline: isOnline, size: 8),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              AppStrings.incomingCall,
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyBold.copyWith(
-                color: Colors.white,
-                fontSize: 13.5,
-              ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            decoration: Glass.onPhoto(shape: BoxShape.rectangle),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                StatusDot(isOnline: isOnline, size: 10),
+                const SizedBox(width: 9),
+                Flexible(
+                  child: Text(
+                    AppStrings.incomingCall,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.bodyBold.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            key: const ValueKey('recorded-video-badge'),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+            decoration: BoxDecoration(
+              gradient: AppColors.goldGradient,
+              borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.play_circle_outline_rounded,
+                  size: 16,
+                  color: AppColors.onGold,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  AppStrings.recordedVideo,
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.onGold,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Big profile picture (when no clip plays), name, languages and bio.
+class _CallerInfo extends StatelessWidget {
+  const _CallerInfo({
+    required this.profile,
+    required this.photoUrl,
+    required this.showPhoto,
+  });
+
+  final ProfileModel profile;
+  final String? photoUrl;
+  final bool showPhoto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showPhoto)
+          RingAvatar(
+            url: photoUrl,
+            // Smaller on a short phone, so the name still fits below.
+            size: (MediaQuery.sizeOf(context).height * 0.2).clamp(104, 164),
+          ),
+        Text(
+          profile.title,
+          textAlign: TextAlign.center,
+          style: AppTypography.screenTitle.copyWith(
+            color: Colors.white,
+            fontSize: 32,
+            letterSpacing: -0.7,
+          ),
+        ),
+        if (profile.languages.isNotEmpty) ...[
+          const SizedBox(height: AppDimensions.md),
+          Wrap(
+            spacing: AppDimensions.sm,
+            runSpacing: AppDimensions.sm,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final lang in profile.languages.take(3))
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 5,
+                  ),
+                  decoration: Glass.onPhoto(shape: BoxShape.rectangle),
+                  child: Text(
+                    lang,
+                    style: AppTypography.caption.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+        if (profile.bio.trim().isNotEmpty) ...[
+          const SizedBox(height: AppDimensions.md),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.md),
+            child: Text(
+              profile.bio.trim(),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: AppTypography.body.copyWith(
+                color: const Color(0xFFEFE2F9),
+                fontWeight: FontWeight.w600,
+                height: 1.45,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: AppDimensions.lg),
+      ],
     );
   }
 }
@@ -293,156 +334,36 @@ class _ActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppDimensions.xl,
-        vertical: AppDimensions.lg,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.34),
-        borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          _CallButton(
-            key: const ValueKey('recorded-call-decline'),
-            label: AppStrings.callDecline,
-            icon: Icons.call_end_rounded,
-            color: const Color(0xFFE53935),
-            onTap: onDecline,
-          ),
-          _CallButton(
-            key: const ValueKey('recorded-call-accept'),
-            label: AppStrings.callAccept,
-            icon: Icons.videocam_rounded,
-            color: AppColors.online,
-            onTap: onAccept,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PulsingAvatar extends StatelessWidget {
-  const _PulsingAvatar({required this.pulse, required this.url});
-
-  final Animation<double> pulse;
-  final String? url;
-
-  static const double _size = 132;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: _size * 1.5,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          AnimatedBuilder(
-            animation: pulse,
-            builder: (_, _) => Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  width: _size * (1 + pulse.value * 0.5),
-                  height: _size * (1 + pulse.value * 0.5),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.pink.withValues(
-                      alpha: 0.28 * (1 - pulse.value),
-                    ),
-                  ),
-                ),
-                Container(
-                  width: _size * (1 + ((pulse.value + 0.5) % 1.0) * 0.42),
-                  height: _size * (1 + ((pulse.value + 0.5) % 1.0) * 0.42),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Colors.white.withValues(
-                        alpha: 0.35 * (1 - ((pulse.value + 0.5) % 1.0)),
-                      ),
-                      width: 2,
-                    ),
-                  ),
-                ),
-              ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, AppDimensions.lg),
+      child: GlassBar(
+        dark: true,
+        radius: 36,
+        // A clip may be moving behind it.
+        blur: false,
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            RingButton(
+              key: const ValueKey('recorded-call-decline'),
+              label: AppStrings.callDecline,
+              icon: Icons.call_end_rounded,
+              colors: RingButton.decline,
+              onTap: onDecline,
             ),
-          ),
-          Container(
-            width: _size,
-            height: _size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3.5),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.pinkDeep.withValues(alpha: 0.4),
-                  blurRadius: 24,
-                  spreadRadius: 2,
-                ),
-              ],
+            RingButton(
+              key: const ValueKey('recorded-call-accept'),
+              label: AppStrings.callAccept,
+              icon: Icons.videocam_rounded,
+              colors: RingButton.accept,
+              onTap: onAccept,
+              pulse: true,
+              alwaysPulse: true,
             ),
-            child: ClipOval(child: NetworkImageFallback(url: url)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CallButton extends StatelessWidget {
-  const _CallButton({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: color.withValues(alpha: 0.45),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Material(
-            color: color,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onTap,
-              child: SizedBox.square(
-                dimension: 68,
-                child: Icon(icon, size: 30, color: Colors.white),
-              ),
-            ),
-          ),
+          ],
         ),
-        const SizedBox(height: AppDimensions.sm),
-        Text(
-          label,
-          style: AppTypography.bodyBold.copyWith(color: Colors.white),
-        ),
-      ],
+      ),
     );
   }
 }

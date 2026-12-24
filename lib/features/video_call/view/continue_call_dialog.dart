@@ -357,9 +357,7 @@ class _ContinueCallDialogState extends State<_ContinueCallDialog> {
                     height: 48,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [AppColors.purpleBright, AppColors.purpleMid],
-                        ),
+                        gradient: AppColors.buttonGradient,
                         borderRadius: BorderRadius.circular(24),
                       ),
                       child: ElevatedButton(

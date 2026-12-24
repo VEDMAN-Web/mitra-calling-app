@@ -1,4 +1,5 @@
 import '../../../core/widgets/diamond_price_text.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -9,6 +10,7 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/fade_slide_in.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer.dart';
@@ -76,49 +78,53 @@ class _WalletView extends StatelessWidget {
           listener: (context, state) => _showNotice(context, state.notice!),
         ),
       ],
-      child: Column(
-        children: [
-          const _Header(),
-          Expanded(
-            child: RefreshIndicator(
-              color: AppColors.pinkDeep,
-              onRefresh: () async {
-                final bloc = context.read<DiamondBloc>()
-                  ..add(const DiamondBalanceRequested(silent: true))
-                  ..add(const DiamondPackagesRequested());
-                await bloc.stream.firstWhere(
-                  (s) => s.packsStatus != DiamondPacksStatus.loading,
-                );
-              },
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(
-                  AppDimensions.lg,
-                  AppDimensions.xl,
-                  AppDimensions.lg,
-                  AppDimensions.xxl,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const FadeSlideIn(child: _BalanceCard()),
-                    const SizedBox(height: AppDimensions.xxl),
-                    Text(
-                      AppStrings.chooseDiamondPack,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.title,
+      child: SoftBackdrop(
+        topLight: const Color(0xFFFFE39A),
+        child: Column(
+          children: [
+            const _Header(),
+            Expanded(
+              child: RefreshIndicator(
+                color: AppColors.pinkDeep,
+                onRefresh: () async {
+                  final bloc = context.read<DiamondBloc>()
+                    ..add(const DiamondBalanceRequested(silent: true))
+                    ..add(const DiamondPackagesRequested());
+                  await bloc.stream.firstWhere(
+                    (s) => s.packsStatus != DiamondPacksStatus.loading,
+                  );
+                },
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(
+                    AppDimensions.lg,
+                    AppDimensions.sm,
+                    AppDimensions.lg,
+                    // Room for the floating bottom bar.
+                    MediaQuery.paddingOf(context).bottom + AppDimensions.lg,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const FadeSlideIn(child: _BalanceCard()),
+                      const SizedBox(height: AppDimensions.xxl),
+                      Text(
+                        AppStrings.chooseDiamondPack,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.title,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: AppDimensions.md),
-                    const _PackGrid(),
-                  ],
+                      const SizedBox(height: AppDimensions.md),
+                      const _PackGrid(),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -149,69 +155,62 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(gradient: AppColors.headerGradient),
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: AppDimensions.headerHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    AppStrings.myWalletTitle,
-                    style: AppTypography.sectionTitle.copyWith(
-                      color: Colors.white,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                    ),
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: AppDimensions.headerHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  AppStrings.myWalletTitle,
+                  style: AppTypography.sectionTitle.copyWith(
+                    color: AppColors.heading,
+                    fontSize: 25,
+                    letterSpacing: -0.5,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                BlocBuilder<DiamondBloc, DiamondState>(
-                  buildWhen: (a, b) =>
-                      a.balance != b.balance ||
-                      a.balanceStatus != b.balanceStatus,
-                  builder: (context, state) => Container(
-                    key: const ValueKey('wallet-balance-chip'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppDimensions.md,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(
-                        AppDimensions.radiusPill,
-                      ),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const _Diamond(size: 16),
-                        const SizedBox(width: 6),
-                        Text(
-                          state.balanceStatus == DiamondBalanceStatus.success
-                              ? DiamondPackageModel.groupThousands(
-                                  '${state.balance}',
-                                )
-                              : '—',
-                          style: AppTypography.bodyBold.copyWith(
-                            color: Colors.white,
-                            fontSize: 13,
-                          ),
+              ),
+              BlocBuilder<DiamondBloc, DiamondState>(
+                buildWhen: (a, b) =>
+                    a.balance != b.balance ||
+                    a.balanceStatus != b.balanceStatus,
+                builder: (context, state) => Container(
+                  key: const ValueKey('wallet-balance-chip'),
+                  height: 42,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppDimensions.md,
+                  ),
+                  decoration: Glass.card(radius: AppDimensions.radiusPill),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const _Diamond(size: 19),
+                      const SizedBox(width: 6),
+                      Text(
+                        state.balanceStatus == DiamondBalanceStatus.success
+                            ? DiamondPackageModel.groupThousands(
+                                '${state.balance}',
+                              )
+                            : '—',
+                        style: AppTypography.bodyBold.copyWith(
+                          fontWeight: FontWeight.w800,
                         ),
-                        const SizedBox(width: 6),
-                        const Icon(Icons.add, color: Colors.white, size: 16),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.add_rounded,
+                        color: AppColors.pinkDeep,
+                        size: 18,
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -229,12 +228,13 @@ class _BalanceCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         gradient: AppColors.walletCardGradient,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
-        boxShadow: [
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.7)),
+        boxShadow: const [
           BoxShadow(
-            color: AppColors.purpleMid.withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Color(0x52B7791F),
+            blurRadius: 30,
+            offset: Offset(0, 14),
           ),
         ],
       ),
@@ -251,7 +251,7 @@ class _BalanceCard extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    Colors.white.withValues(alpha: 0.28),
+                    Colors.white.withValues(alpha: 0.65),
                     Colors.white.withValues(alpha: 0),
                   ],
                 ),
@@ -333,8 +333,9 @@ class _BalanceDetails extends StatelessWidget {
             Text(
               AppStrings.yourDiamonds,
               style: AppTypography.body.copyWith(
-                color: Colors.white.withValues(alpha: 0.9),
+                color: AppColors.onGold,
                 fontSize: 15,
+                fontWeight: FontWeight.w800,
               ),
             ),
             const SizedBox(height: AppDimensions.sm),
@@ -358,9 +359,10 @@ class _BalanceDetails extends StatelessWidget {
                                     '${state.balance}',
                                   ),
                             style: const TextStyle(
-                              fontSize: 34,
+                              fontSize: 38,
                               fontWeight: FontWeight.w800,
-                              color: Colors.white,
+                              letterSpacing: -1,
+                              color: AppColors.onGold,
                               height: 1.1,
                             ),
                           ),
@@ -379,8 +381,8 @@ class _BalanceDetails extends StatelessWidget {
                 child: Text(
                   '${state.balanceError ?? ''} ${AppStrings.tapToRetry}',
                   style: AppTypography.captionSmall.copyWith(
-                    color: Colors.white,
-                    fontSize: 11.5,
+                    color: AppColors.onGold,
+                    fontSize: 12,
                   ),
                 ),
               )
@@ -388,8 +390,8 @@ class _BalanceDetails extends StatelessWidget {
               Text(
                 AppStrings.diamondsBalanceHint,
                 style: AppTypography.captionSmall.copyWith(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  fontSize: 11.5,
+                  color: AppColors.onGold,
+                  fontSize: 12,
                   height: 1.3,
                 ),
               ),
@@ -400,7 +402,7 @@ class _BalanceDetails extends StatelessWidget {
   }
 }
 
-const double _cardHeight = 124;
+const double _cardHeight = 128;
 
 class _PackGrid extends StatelessWidget {
   const _PackGrid();
@@ -420,7 +422,7 @@ class _PackGrid extends StatelessWidget {
 
         if (state.packsStatus == DiamondPacksStatus.loading) {
           return Shimmer(
-            child: _gridOf([
+            child: _gridOf(context, [
               for (var i = 0; i < 6; i++)
                 const ShimmerBox(radius: AppDimensions.radiusMd),
             ], key: const ValueKey('packs-shimmer')),
@@ -447,7 +449,7 @@ class _PackGrid extends StatelessWidget {
         }
         return Column(
           children: [
-            _gridOf([
+            _gridOf(context, [
               for (final (i, pack) in state.packs.indexed)
                 FadeSlideIn(
                   delay: Duration(milliseconds: 100 + i * 60),
@@ -464,11 +466,8 @@ class _PackGrid extends StatelessWidget {
               key: const ValueKey('diamond-continue'),
               label: AppStrings.buyDiamondsContinue,
               trailingIcon: Icons.arrow_forward_rounded,
-              height: 48,
+              height: 56,
               isLoading: state.isPurchasing,
-              labelStyle: AppTypography.button.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
               onPressed: state.selectedPack == null
                   ? null
                   : () => context.read<DiamondBloc>().add(
@@ -481,18 +480,24 @@ class _PackGrid extends StatelessWidget {
     );
   }
 
-  static Widget _gridOf(List<Widget> children, {Key? key}) {
+  static Widget _gridOf(
+    BuildContext context,
+    List<Widget> children, {
+    Key? key,
+  }) {
     return GridView(
       key: key,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       // Room for the discount badge that sticks out above the first row.
       padding: const EdgeInsets.only(top: 10),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         mainAxisSpacing: AppDimensions.lg,
         crossAxisSpacing: AppDimensions.md,
-        mainAxisExtent: _cardHeight,
+        // Grows with the phone's text size.
+        mainAxisExtent:
+            _cardHeight - 50 + MediaQuery.textScalerOf(context).scale(50),
       ),
       children: children,
     );
@@ -532,20 +537,18 @@ class _PackCard extends StatelessWidget {
                 AppDimensions.md,
               ),
               decoration: BoxDecoration(
-                color: selected
-                    ? AppColors.pinkTint.withValues(alpha: 0.55)
-                    : AppColors.background,
+                color: selected ? const Color(0xFFFFF0F8) : AppColors.surface,
                 borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
                 border: Border.all(
-                  color: selected ? AppColors.packBestValue : AppColors.border,
-                  width: selected ? 1.5 : 1,
+                  color: selected ? AppColors.packBestValue : Colors.white,
+                  width: 2,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: (selected ? AppColors.pinkDeep : AppColors.purpleMid)
-                        .withValues(alpha: selected ? 0.12 : 0.06),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
+                    color: (selected ? AppColors.pinkDeep : AppColors.navy)
+                        .withValues(alpha: selected ? 0.22 : 0.08),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
                   ),
                 ],
               ),
@@ -564,7 +567,8 @@ class _PackCard extends StatelessWidget {
                           ),
                           style: const TextStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
                             color: AppColors.heading,
                             height: 1.1,
                           ),
@@ -609,11 +613,9 @@ class _PackCard extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: selected
-                          ? AppColors.packBestValue
-                          : AppColors.purpleBright,
-                      borderRadius: BorderRadius.circular(
-                        AppDimensions.radiusPill,
-                      ),
+                          ? const Color(0xFFD3126F)
+                          : AppColors.sayHelloBg,
+                      borderRadius: BorderRadius.circular(13),
                     ),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -633,7 +635,10 @@ class _PackCard extends StatelessWidget {
                             : pack.priceLabel,
                         iconSize: 16,
                         style: AppTypography.bodyBold.copyWith(
-                          color: Colors.white,
+                          color: selected
+                              ? Colors.white
+                              : AppColors.sayHelloText,
+                          fontWeight: FontWeight.w800,
                           fontSize: pack.priceLabel == 'Free' ? 11 : 15,
                         ),
                       ),
@@ -646,7 +651,7 @@ class _PackCard extends StatelessWidget {
           if (discount != null)
             Positioned(
               top: -10,
-              left: 0,
+              left: 10,
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppDimensions.md,
@@ -655,9 +660,9 @@ class _PackCard extends StatelessWidget {
                 decoration: const BoxDecoration(
                   gradient: AppColors.buttonGradient,
                   borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(AppDimensions.radiusMd),
-                    topRight: Radius.circular(10),
-                    bottomRight: Radius.circular(10),
+                    topLeft: Radius.circular(12),
+                    topRight: Radius.circular(12),
+                    bottomRight: Radius.circular(12),
                     bottomLeft: Radius.circular(4),
                   ),
                 ),

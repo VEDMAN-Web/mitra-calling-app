@@ -32,6 +32,9 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   Future<void> init() async {}
 
   @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+
+  @override
   Future<int?> createWithOptions(VideoCreationOptions options) async {
     opened.add(options.dataSource.uri!);
     final id = _next++;

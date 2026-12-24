@@ -180,12 +180,11 @@ class _ToastCard extends StatelessWidget {
           AppDimensions.sm,
         ),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppColors.navy,
           borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-          border: Border.all(color: AppColors.border),
           boxShadow: [
             BoxShadow(
-              color: AppColors.purpleMid.withValues(alpha: 0.18),
+              color: AppColors.purpleMid.withValues(alpha: 0.32),
               blurRadius: 20,
               offset: const Offset(0, 8),
             ),
@@ -211,7 +210,7 @@ class _ToastCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.bodyBold.copyWith(
                   fontSize: 13,
-                  color: AppColors.heading,
+                  color: Colors.white,
                 ),
               ),
             ),

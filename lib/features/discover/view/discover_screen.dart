@@ -7,6 +7,7 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/coin_chip.dart';
 import '../../../core/widgets/fade_slide_in.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/mitra_logo.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer.dart';
@@ -59,37 +60,39 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     );
     return TickerMode(
       enabled: onScreen,
-      child: Column(
-        children: [
-          const _DiscoverHeader(),
-          Expanded(
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (_) {
-                _scrollTick.ping();
-                return false;
-              },
-              child: DiscoverScrollTick(
-                notifier: _scrollTick,
-                child: BlocListener<DiscoverBloc, DiscoverState>(
-                  // A new list arrived (pull-to-refresh, or a first load /
-                  // retry): its videos load fresh. Loading more keeps the
-                  // cached ones.
-                  listenWhen: (a, b) =>
-                      b.status == DiscoverStatus.success &&
-                      (a.status != DiscoverStatus.success ||
-                          (a.isRefreshing &&
-                              !b.isRefreshing &&
-                              b.errorMessage == null)),
-                  listener: (_, _) => _videos.clear(),
-                  child: DiscoverVideoScope(
-                    cache: _videos,
-                    child: const _TabBody(),
+      child: SoftBackdrop(
+        child: Column(
+          children: [
+            const _DiscoverHeader(),
+            Expanded(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (_) {
+                  _scrollTick.ping();
+                  return false;
+                },
+                child: DiscoverScrollTick(
+                  notifier: _scrollTick,
+                  child: BlocListener<DiscoverBloc, DiscoverState>(
+                    // A new list arrived (pull-to-refresh, or a first load /
+                    // retry): its videos load fresh. Loading more keeps the
+                    // cached ones.
+                    listenWhen: (a, b) =>
+                        b.status == DiscoverStatus.success &&
+                        (a.status != DiscoverStatus.success ||
+                            (a.isRefreshing &&
+                                !b.isRefreshing &&
+                                b.errorMessage == null)),
+                    listener: (_, _) => _videos.clear(),
+                    child: DiscoverVideoScope(
+                      cache: _videos,
+                      child: const _TabBody(),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -104,8 +107,7 @@ class _TabBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(color: AppColors.background),
+    return SizedBox.expand(
       child: BlocListener<DiscoverBloc, DiscoverState>(
         listenWhen: (a, b) => a.toast != b.toast && b.toast != null,
         listener: (context, state) => showFavoriteToast(context, state.toast!),
@@ -167,41 +169,42 @@ class _DiscoverHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(gradient: AppColors.headerGradient),
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: AppDimensions.headerHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const MitraLogo(fontSize: 24),
-                // Same DiamondBloc as the Coins tab (provided by Home).
-                KeyedSubtree(
-                  key: DiscoverSpotlightTour.diamondChipKey,
-                  child: BlocBuilder<DiamondBloc, DiamondState>(
-                    buildWhen: (a, b) => a.balance != b.balance,
-                    builder: (context, state) => CoinChip(
-                      coins: state.balance,
-                      onTap: () async {
-                        final diamonds = context.read<DiamondBloc>();
-                        await showDiamondPurchaseDialog(context);
-                        // The dialog buys with its own bloc; reload the shared
-                        // balance so Discover and Coins show the new number.
-                        if (!diamonds.isClosed) {
-                          diamonds.add(
-                            const DiamondBalanceRequested(silent: true),
-                          );
-                        }
-                      },
-                    ),
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: AppDimensions.headerHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppDimensions.lg),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const MitraLogo(
+                fontSize: 24,
+                color: AppColors.heading,
+                heartColor: AppColors.pinkDeep,
+              ),
+              // Same DiamondBloc as the Coins tab (provided by Home).
+              KeyedSubtree(
+                key: DiscoverSpotlightTour.diamondChipKey,
+                child: BlocBuilder<DiamondBloc, DiamondState>(
+                  buildWhen: (a, b) => a.balance != b.balance,
+                  builder: (context, state) => CoinChip(
+                    coins: state.balance,
+                    onTap: () async {
+                      final diamonds = context.read<DiamondBloc>();
+                      await showDiamondPurchaseDialog(context);
+                      // The dialog buys with its own bloc; reload the shared
+                      // balance so Discover and Coins show the new number.
+                      if (!diamonds.isClosed) {
+                        diamonds.add(
+                          const DiamondBalanceRequested(silent: true),
+                        );
+                      }
+                    },
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -287,7 +290,12 @@ class _ProfileGridState extends State<_ProfileGrid> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.all(AppDimensions.lg),
+            padding: const EdgeInsets.fromLTRB(
+              AppDimensions.lg,
+              AppDimensions.sm,
+              AppDimensions.lg,
+              AppDimensions.lg,
+            ),
             sliver: SliverGrid(
               gridDelegate: discoverGridDelegate,
               delegate: SliverChildBuilderDelegate((_, i) {
@@ -356,7 +364,8 @@ class _GridFooter extends StatelessWidget {
       child = const SizedBox.shrink();
     }
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppDimensions.xxl),
+      // Room for the floating bottom bar.
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
       child: Center(child: child),
     );
   }
@@ -372,7 +381,12 @@ class _DiscoverShimmerGrid extends StatelessWidget {
       child: GridView.builder(
         key: const ValueKey('discover-shimmer'),
         physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppDimensions.lg),
+        padding: const EdgeInsets.fromLTRB(
+          AppDimensions.lg,
+          AppDimensions.sm,
+          AppDimensions.lg,
+          AppDimensions.lg,
+        ),
         gridDelegate: discoverGridDelegate,
         itemCount: 8,
         itemBuilder: (_, _) => const _ShimmerCard(),

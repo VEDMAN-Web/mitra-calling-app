@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app.dart';
@@ -61,6 +62,7 @@ import '../../wallet/view/wallet_screen.dart';
 import '../bloc/home_bloc.dart';
 import '../home_actions.dart';
 import 'exit_app_dialog.dart';
+import 'home_tab_stack.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -309,6 +311,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       transitionDuration: const Duration(milliseconds: 350),
       pageBuilder: (_, _, _) => IncomingRecordedCallScreen(
         profile: partner,
+        previewVideoUrl: context.read<StartupPopups>().profileVideo
+            ? partner.videoUrl
+            : null,
         onAccept: () => _acceptRecordedCall(route, partner),
         onDecline: () {
           if (_dismissRecordedCall(route)) {
@@ -1286,8 +1291,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   static const _navItems = [
     NavItem('Discover', Icons.home_outlined),
     NavItem('Reels', Icons.play_circle_outline_rounded),
-    NavItem('Chats', Icons.view_agenda_rounded),
-    NavItem('Diamonds', Icons.diamond_rounded),
+    NavItem('Chats', Icons.chat_bubble_outline_rounded),
+    NavItem('Diamonds', Icons.diamond_outlined),
     NavItem('Me', Icons.person_outline_rounded),
   ];
 
@@ -1587,12 +1592,21 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           if (!didPop) showExitAppDialog(context);
         },
         child: BlocBuilder<HomeBloc, HomeState>(
-          builder: (context, state) => Scaffold(
-            body: IndexedStack(index: state.tabIndex, children: _tabs),
-            bottomNavigationBar: AppBottomNav(
-              items: _navItems,
-              currentIndex: state.tabIndex,
-              onTap: (i) => context.read<HomeBloc>().add(HomeTabChanged(i)),
+          builder: (context, state) => AnnotatedRegion<SystemUiOverlayStyle>(
+            // Light status-bar icons over the full-screen Reels videos only.
+            value: state.tabIndex == 1
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: Scaffold(
+              // Pages run behind the floating bottom bar.
+              extendBody: true,
+              body: HomeTabStack(index: state.tabIndex, children: _tabs),
+              bottomNavigationBar: AppBottomNav(
+                items: _navItems,
+                currentIndex: state.tabIndex,
+                dark: state.tabIndex == 1,
+                onTap: (i) => context.read<HomeBloc>().add(HomeTabChanged(i)),
+              ),
             ),
           ),
         ),

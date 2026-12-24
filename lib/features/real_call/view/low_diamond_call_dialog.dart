@@ -253,12 +253,7 @@ class _LowDiamondCallDialogState extends State<_LowDiamondCallDialog> {
                         height: 48,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [
-                                AppColors.purpleBright,
-                                AppColors.purpleMid,
-                              ],
-                            ),
+                            gradient: AppColors.buttonGradient,
                             borderRadius: BorderRadius.circular(24),
                           ),
                           child: ElevatedButton(

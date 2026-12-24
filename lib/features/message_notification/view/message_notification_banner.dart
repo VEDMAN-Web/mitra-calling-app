@@ -8,6 +8,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/avatar_image.dart';
+import '../../../core/widgets/glass.dart';
 import '../../../data/models/profile_model.dart';
 
 /// "New message" banner at the top of the screen, in the app's toast style
@@ -123,8 +124,8 @@ class _BannerViewState extends State<_BannerView>
   Widget build(BuildContext context) {
     return Positioned(
       key: const ValueKey('message-notification'),
-      left: AppDimensions.pagePadding,
-      right: AppDimensions.pagePadding,
+      left: AppDimensions.md,
+      right: AppDimensions.md,
       top: widget.topOffset,
       child: AnimatedBuilder(
         animation: _controller,
@@ -133,7 +134,7 @@ class _BannerViewState extends State<_BannerView>
           return Opacity(
             opacity: appear * (1 - _fadeOut.value),
             child: Transform.translate(
-              offset: Offset(0, (1 - appear) * -24),
+              offset: Offset(0, (1 - appear) * -70),
               child: child,
             ),
           );
@@ -147,7 +148,10 @@ class _BannerViewState extends State<_BannerView>
               widget.onFinished();
               widget.onTap?.call();
             },
-            child: _BannerCard(partner: widget.partner, message: widget.message),
+            child: _BannerCard(
+              partner: widget.partner,
+              message: widget.message,
+            ),
           ),
         ),
       ),
@@ -166,22 +170,19 @@ class _BannerCard extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: Container(
-        padding: const EdgeInsets.all(AppDimensions.sm),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
-          border: Border.all(color: AppColors.border),
-          boxShadow: [
+        padding: const EdgeInsets.all(AppDimensions.md),
+        decoration: Glass.card().copyWith(
+          boxShadow: const [
             BoxShadow(
-              color: AppColors.purpleMid.withValues(alpha: 0.18),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
+              color: Color(0x3D2A0F4F),
+              blurRadius: 30,
+              offset: Offset(0, 14),
             ),
           ],
         ),
         child: Row(
           children: [
-            AvatarImage(asset: partner.imageUrl ?? '', size: 44, radius: 14),
+            AvatarImage(asset: partner.imageUrl ?? '', size: 48, radius: 24),
             const SizedBox(width: AppDimensions.md),
             Expanded(
               child: Column(
@@ -193,7 +194,8 @@ class _BannerCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.bodyBold.copyWith(
-                      fontSize: 14,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
                       color: AppColors.heading,
                     ),
                   ),
@@ -211,16 +213,16 @@ class _BannerCard extends StatelessWidget {
             ),
             const SizedBox(width: AppDimensions.sm),
             Container(
-              width: 32,
-              height: 32,
+              width: 36,
+              height: 36,
               decoration: const BoxDecoration(
-                color: AppColors.pinkTint,
+                gradient: AppColors.buttonGradient,
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.chat_bubble_rounded,
-                size: 16,
-                color: AppColors.pinkDeep,
+                size: 17,
+                color: Colors.white,
               ),
             ),
           ],

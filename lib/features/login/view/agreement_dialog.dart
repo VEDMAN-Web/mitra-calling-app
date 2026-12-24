@@ -65,8 +65,9 @@ class _AgreementDialog extends StatelessWidget {
               AppStrings.agreeTitle,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
                 color: AppColors.heading,
                 height: 1.3,
               ),
@@ -75,7 +76,6 @@ class _AgreementDialog extends StatelessWidget {
             PrimaryButton(
               label: AppStrings.agreeAndContinue,
               height: OutlinePillButton.height,
-              borderRadius: 14,
               onPressed: () => Navigator.of(context).pop(true),
             ),
             const SizedBox(height: AppDimensions.lg)

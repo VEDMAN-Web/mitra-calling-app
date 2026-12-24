@@ -1,7 +1,9 @@
 import 'package:audioplayers/audioplayers.dart';
 
 /// Plays the incoming call ringtone (`assets/audio/ringtone.wav`) in a loop
-/// and the foreground message notification tone (`assets/audio/message_tone.wav`).
+/// and the short one-off tones: a foreground message
+/// (`assets/audio/message_tone.wav`) and a sent gift
+/// (`assets/audio/gift_sent.wav`).
 ///
 /// All platform calls are guarded so missing audio channels (e.g. in unit /
 /// widget tests) never throw.
@@ -12,6 +14,7 @@ class RingtoneService {
 
   static const String _ringtoneAsset = 'audio/ringtone.wav';
   static const String _messageToneAsset = 'audio/message_tone.wav';
+  static const String _giftToneAsset = 'audio/gift_sent.wav';
 
   AudioPlayer? _ringPlayer;
   AudioPlayer? _tonePlayer;
@@ -65,7 +68,12 @@ class RingtoneService {
   }
 
   /// Plays the short foreground message notification chime once.
-  Future<void> playNotificationTone() async {
+  Future<void> playNotificationTone() => _playTone(_messageToneAsset);
+
+  /// Plays the "gift sent" chime once. Gifts are only sent outside calls.
+  Future<void> playGiftTone() => _playTone(_giftToneAsset);
+
+  Future<void> _playTone(String asset) async {
     try {
       final player = _tonePlayer ??= AudioPlayer(playerId: 'message_tone');
       await player.setAudioContext(
@@ -84,7 +92,7 @@ class RingtoneService {
       await player.stop();
       await player.setReleaseMode(ReleaseMode.release);
       await player.setVolume(1.0);
-      await player.play(AssetSource(_messageToneAsset));
+      await player.play(AssetSource(asset));
     } catch (_) {}
   }
 }

@@ -4,7 +4,7 @@ import '../constants/app_colors.dart';
 import '../constants/app_dimensions.dart';
 import '../constants/app_typography.dart';
 
-/// Light pink pill button (same look as "Say hello" on Discover cards).
+/// Light lilac button for the second choice in a dialog.
 class SoftButton extends StatelessWidget {
   const SoftButton({
     super.key,
@@ -12,6 +12,8 @@ class SoftButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
   });
+
+  static const double _radius = 19;
 
   final String label;
   final VoidCallback? onPressed;
@@ -23,12 +25,12 @@ class SoftButton extends StatelessWidget {
       height: AppDimensions.buttonHeight,
       decoration: BoxDecoration(
         color: AppColors.sayHelloBg,
-        borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+        borderRadius: BorderRadius.circular(_radius),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
+          borderRadius: BorderRadius.circular(_radius),
           onTap: onPressed,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
