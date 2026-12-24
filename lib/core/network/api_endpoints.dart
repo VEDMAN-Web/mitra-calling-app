@@ -12,6 +12,8 @@ class ApiEndpoints {
   static const String me = '/partners/me';
   static const String previewVideo = '/partners/me/preview-video';
   static const String videos = '/partners/me/videos';
+  static String videoAt(int index) => '/partners/me/videos/$index';
+  static const String uploadLimits = '/partners/upload-limits';
   static const String assets = '/partners/me/assets';
   static const String reels = '/partners/me/reels';
   static const String verification = '/partners/verification';

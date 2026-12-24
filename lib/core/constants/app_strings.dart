@@ -99,6 +99,37 @@ class AppStrings {
             'upload again.'
       : '$serverMessage. Please remove the bad file and upload again.';
   static const String previewVideoRequired = 'Please add a preview video';
+  static const String previewVideoCardHint =
+      'Short intro clip shown on your profile card (1 video)';
+  static const String addPreviewVideo = 'Add preview video';
+  static const String replacePreviewVideo = 'Replace';
+  static const String tapToPreviewVideo = 'Tap play to preview';
+  static const String previewVideoReady = 'Ready';
+  static const String previewVideoProcessing = 'Processing';
+  static const String previewVideoFailedBadge = 'Failed';
+  static const String previewVideoUploaded = 'Preview video uploaded';
+  static const String previewVideoDeleted = 'Preview video deleted';
+  static const String deletePreviewVideoTitle = 'Delete preview video?';
+  static const String deletePreviewVideoMessage =
+      'This will remove your preview video from your profile card.';
+  static const String editProfileVideosHint =
+      'Showcase videos on your profile. Tap play to watch or remove anytime.';
+  static const String addVideo = 'Add video';
+  static const String uploadingVideo = 'Uploading video…';
+  static const String deletingVideo = 'Removing video…';
+  static const String profileVideoUploaded = 'Video added to your profile';
+  static const String profileVideoDeleted = 'Video removed from your profile';
+  static const String deleteVideoTitle = 'Delete video?';
+  static String deleteVideoMessage(int number) =>
+      'Video #$number will be permanently removed from your profile.';
+  static const String delete = 'Delete';
+  static const String videosLoadFailed = 'Could not load videos.';
+  static String fileTooLarge(String label, num maxMb) {
+    final formatted = maxMb == maxMb.roundToDouble()
+        ? '${maxMb.toInt()}'
+        : '$maxMb';
+    return '$label is too large. Please choose a file under $formatted MB.';
+  }
   static const String profileVideos = 'Profile videos';
   static const String profileVideosHint = 'Add exactly 3 videos from gallery';
   static const String profileVideosRequired = 'Please add all 3 videos';

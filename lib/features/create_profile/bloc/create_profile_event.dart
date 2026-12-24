@@ -90,3 +90,40 @@ class CreateProfileGalleryPhotoRemoved extends CreateProfileEvent {
 class CreateProfileSubmitted extends CreateProfileEvent {
   const CreateProfileSubmitted();
 }
+
+/// Reloads profile videos in Edit Profile mode (`GET /partners/me/videos`).
+class CreateProfileVideosReloadRequested extends CreateProfileEvent {
+  const CreateProfileVideosReloadRequested();
+}
+
+/// Uploads one profile video (`POST /partners/me/videos`, field `video`).
+class CreateProfileSingleVideoUploaded extends CreateProfileEvent {
+  const CreateProfileSingleVideoUploaded(this.path);
+  final String path;
+
+  @override
+  List<Object?> get props => [path];
+}
+
+/// Deletes the profile video at 0-based [index] (`DELETE /partners/me/videos/{index}`).
+class CreateProfileVideoDeleted extends CreateProfileEvent {
+  const CreateProfileVideoDeleted(this.index);
+  final int index;
+
+  @override
+  List<Object?> get props => [index];
+}
+
+/// Uploads or replaces the single preview video (`POST /partners/me/preview-video`).
+class CreateProfilePreviewVideoUploaded extends CreateProfileEvent {
+  const CreateProfilePreviewVideoUploaded(this.path);
+  final String path;
+
+  @override
+  List<Object?> get props => [path];
+}
+
+/// Deletes the single preview video (`DELETE /partners/me/preview-video`).
+class CreateProfilePreviewVideoDeleted extends CreateProfileEvent {
+  const CreateProfilePreviewVideoDeleted();
+}

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../../core/constants/app_strings.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
@@ -25,6 +27,41 @@ class PartnerRepository {
   final PartnerApiService _api;
   final SessionStorage _storage;
 
+  PartnerUploadLimits _uploadLimits = const PartnerUploadLimits();
+  bool _uploadLimitsLoaded = false;
+
+  /// Latest known upload size limits in MB (falls back to server defaults).
+  PartnerUploadLimits get uploadLimits => _uploadLimits;
+
+  /// Fetches live admin-configured upload size limits from
+  /// `GET /partners/upload-limits`. Falls back to the last known/default
+  /// limits if the request fails so uploads are not blocked.
+  Future<PartnerUploadLimits> fetchUploadLimits({
+    bool forceRefresh = false,
+  }) async {
+    if (_uploadLimitsLoaded && !forceRefresh) return _uploadLimits;
+    try {
+      final body = await _api.getUploadLimits();
+      _uploadLimits = PartnerUploadLimits.fromJson(body);
+      _uploadLimitsLoaded = true;
+    } catch (_) {
+      // Keep cached or default limits.
+    }
+    return _uploadLimits;
+  }
+
+  Future<void> _checkFileSize(String path, num maxMb, String label) async {
+    final file = File(path);
+    if (!await file.exists()) return;
+    final maxBytes = (maxMb * 1024 * 1024).round();
+    if (await file.length() > maxBytes) {
+      throw ApiException(
+        AppStrings.fileTooLarge(label, maxMb),
+        type: ApiErrorType.badRequest,
+      );
+    }
+  }
+
   /// Languages a partner can pick on the profile form.
   static const List<String> availableLanguages = [
     'Hindi',
@@ -51,6 +88,10 @@ class PartnerRepository {
       'age': ?age,
     };
     try {
+      if (avatarPath != null) {
+        final limits = await fetchUploadLimits();
+        await _checkFileSize(avatarPath, limits.profilePhotoMb, 'Profile photo');
+      }
       final body = avatarPath == null
           ? await _api.updateMe(fields)
           : await _api.updateMeWithAvatar(
@@ -83,6 +124,8 @@ class PartnerRepository {
     void Function(int sent, int total)? onProgress,
   }) async {
     try {
+      final limits = await fetchUploadLimits();
+      await _checkFileSize(path, limits.previewVideoMb, 'Preview video');
       final body = await _api.uploadPreviewVideo(
         path,
         onSendProgress: onProgress,
@@ -114,13 +157,73 @@ class PartnerRepository {
         Json.string(Json.map(map['partner'])['previewVideoStatus']);
   }
 
-  /// Replaces the partner's profile videos (up to 3). If any video is
-  /// rejected with 422, the whole request fails and nothing is saved.
+  /// Deletes the partner's single preview video (`DELETE /partners/me/preview-video`).
+  Future<void> deletePreviewVideo() async {
+    await _api.deletePreviewVideo();
+  }
+
+  /// Fetches preview video, profile videos, and reels from
+  /// `GET /partners/me/videos`.
+  Future<PartnerVideosInfo> fetchPartnerVideos() async =>
+      PartnerVideosInfo.fromResponse(await _api.getProfileVideos());
+
+  /// Fetches profile videos (`GET /partners/me/videos`) in 0-based upload order.
+  Future<List<PartnerMedia>> fetchProfileVideos() async =>
+      (await fetchPartnerVideos()).videos;
+
+  /// Uploads one profile video (`POST /partners/me/videos`, field `video`).
+  /// Returns the updated video list if the response includes it, else null.
+  Future<List<PartnerMedia>?> uploadProfileVideo(
+    String path, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    try {
+      final limits = await fetchUploadLimits();
+      await _checkFileSize(path, limits.profileVideoMb, 'Profile video');
+      final body = await _api.uploadProfileVideo(
+        path,
+        onSendProgress: onProgress,
+      );
+      final parsed = PartnerVideosInfo.fromResponse(body).videos;
+      return parsed.isEmpty ? null : parsed;
+    } on ApiException catch (e) {
+      if (e.isContentRejected &&
+          e.message == ApiException.contentRejectedFallbackMessage) {
+        throw ApiException(
+          AppStrings.videoNotAllowed,
+          type: e.type,
+          statusCode: e.statusCode,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Deletes the profile video at 0-based [index] (`DELETE /partners/me/videos/{index}`).
+  /// Returns the updated video list if the response includes it, else null.
+  Future<List<PartnerMedia>?> deleteProfileVideo(int index) async {
+    final body = await _api.deleteProfileVideo(index);
+    final map = Json.map(body);
+    final hasVideosKey =
+        body is List ||
+        map.containsKey('videos') ||
+        (map['data'] is List) ||
+        Json.map(map['data']).containsKey('videos') ||
+        Json.map(map['partner']).containsKey('videos');
+    return hasVideosKey ? PartnerVideosInfo.fromResponse(body).videos : null;
+  }
+
+  /// Uploads profile videos one at a time (`POST /partners/me/videos`, field
+  /// `video`), appending new videos without deleting existing ones.
   Future<void> uploadProfileVideos(
     List<String> paths, {
     void Function(int sent, int total)? onProgress,
   }) async {
     try {
+      final limits = await fetchUploadLimits();
+      for (final p in paths) {
+        await _checkFileSize(p, limits.profileVideoMb, 'Profile video');
+      }
       await _api.uploadProfileVideos(paths, onSendProgress: onProgress);
     } on ApiException catch (e) {
       if (e.isContentRejected) {
@@ -140,6 +243,8 @@ class PartnerRepository {
     void Function(int sent, int total)? onProgress,
   }) async {
     try {
+      final limits = await fetchUploadLimits();
+      await _checkFileSize(path, limits.reelMb, 'Reel');
       await _api.uploadReel(path, onSendProgress: onProgress);
     } on ApiException catch (e) {
       if (e.isContentRejected &&
@@ -160,6 +265,10 @@ class PartnerRepository {
     void Function(int sent, int total)? onProgress,
   }) async {
     try {
+      final limits = await fetchUploadLimits();
+      for (final p in paths) {
+        await _checkFileSize(p, limits.galleryImageMb, 'Gallery image');
+      }
       await _api.uploadGalleryAssets(paths, onSendProgress: onProgress);
     } on ApiException catch (e) {
       if (e.isContentRejected) {

@@ -63,24 +63,56 @@ class PartnerApiService {
     };
   }
 
-  /// Replaces the profile videos. Must be up to 3, field `videos`.
-  Future<dynamic> uploadProfileVideos(
-    List<String> paths, {
+  /// Deletes the partner's preview video (`DELETE /partners/me/preview-video`).
+  Future<dynamic> deletePreviewVideo() =>
+      _client.delete(ApiEndpoints.previewVideo);
+
+  /// Fetches the partner's uploaded profile videos in 0-based upload order.
+  Future<dynamic> getProfileVideos() => _client.get(ApiEndpoints.videos);
+
+  /// Uploads one profile video (`POST /partners/me/videos`, field `video`).
+  Future<dynamic> uploadProfileVideo(
+    String path, {
     ProgressCallback? onSendProgress,
   }) => _client.multipart(
     ApiEndpoints.videos,
     files: [
-      for (final p in paths)
-        UploadFile(
-          field: 'videos',
-          path: p,
-          contentType: _videoMimeType(p),
-        ),
+      UploadFile(
+        field: 'video',
+        path: path,
+        contentType: _videoMimeType(path),
+      ),
     ],
     onSendProgress: onSendProgress,
-    sendTimeout: ApiConfig.multiVideoUploadTimeout,
-    receiveTimeout: ApiConfig.multiVideoUploadTimeout,
+    sendTimeout: ApiConfig.videoUploadTimeout,
+    receiveTimeout: ApiConfig.videoUploadTimeout,
   );
+
+  /// Removes the profile video at the 0-based [index] in upload order.
+  Future<dynamic> deleteProfileVideo(int index) =>
+      _client.delete(ApiEndpoints.videoAt(index));
+
+  /// Fetches admin-configured upload size limits in MB.
+  Future<dynamic> getUploadLimits() => _client.get(ApiEndpoints.uploadLimits);
+
+  /// Uploads profile videos one at a time (`POST /partners/me/videos`, field
+  /// `video`). Each request appends a video without deleting existing ones.
+  Future<void> uploadProfileVideos(
+    List<String> paths, {
+    void Function(int sent, int total)? onSendProgress,
+  }) async {
+    for (var i = 0; i < paths.length; i++) {
+      await uploadProfileVideo(
+        paths[i],
+        onSendProgress: onSendProgress == null
+            ? null
+            : (sent, total) => onSendProgress(
+                i * 1000 + (total <= 0 ? 0 : (sent * 1000 ~/ total)),
+                paths.length * 1000,
+              ),
+      );
+    }
+  }
 
   /// Adds one reel: `multipart/form-data`, video file in field `reel`.
   Future<dynamic> uploadReel(String path, {ProgressCallback? onSendProgress}) =>

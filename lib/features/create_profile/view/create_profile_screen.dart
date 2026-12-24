@@ -22,6 +22,7 @@ import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/step_dots.dart';
 import '../../../data/models/partner_profile.dart';
 import '../../../data/repositories/partner_repository.dart';
+import '../../profile/view/profile_media_detail_screen.dart';
 import '../bloc/create_profile_bloc.dart';
 
 class CreateProfileScreen extends StatelessWidget {
@@ -37,25 +38,41 @@ class CreateProfileScreen extends StatelessWidget {
         repository: ctx.read<PartnerRepository>(),
         isEditing: isEditing,
       )..add(const CreateProfileStarted()),
-      child: BlocListener<CreateProfileBloc, CreateProfileState>(
-        listenWhen: (p, c) => p.status != c.status,
-        listener: (context, state) {
-          if (state.status == CreateProfileStatus.failure &&
-              state.error != null) {
-            AppSnackbar.error(context, state.error!);
-          }
-          if (state.status != CreateProfileStatus.saved) return;
-          if (isEditing) {
-            AppSnackbar.show(context, AppStrings.profileSaved);
-            Navigator.of(context).pop();
-          } else {
-            Navigator.of(context).pushNamed(AppRoutes.identityVerification);
-          }
-        },
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<CreateProfileBloc, CreateProfileState>(
+            listenWhen: (p, c) => p.status != c.status,
+            listener: (context, state) {
+              if (state.status == CreateProfileStatus.failure &&
+                  state.error != null) {
+                AppSnackbar.error(context, state.error!);
+              }
+              if (state.status != CreateProfileStatus.saved) return;
+              if (isEditing) {
+                AppSnackbar.show(context, AppStrings.profileSaved);
+                Navigator.of(context).pop();
+              } else {
+                Navigator.of(context).pushNamed(AppRoutes.identityVerification);
+              }
+            },
+          ),
+          BlocListener<CreateProfileBloc, CreateProfileState>(
+            listenWhen: (p, c) =>
+                p.mediaNoticeId != c.mediaNoticeId && c.mediaNotice != null,
+            listener: (context, state) {
+              if (state.mediaNoticeIsError) {
+                AppSnackbar.error(context, state.mediaNotice!);
+              } else {
+                AppSnackbar.show(context, state.mediaNotice!);
+              }
+            },
+          ),
+        ],
         child: BlocSelector<CreateProfileBloc, CreateProfileState, bool>(
-          selector: (s) => s.status == CreateProfileStatus.saving,
-          builder: (context, isSaving) => PopScope(
-            canPop: !isSaving,
+          selector: (s) =>
+              s.status == CreateProfileStatus.saving || s.isMediaBusy,
+          builder: (context, isBusy) => PopScope(
+            canPop: !isBusy,
             child: Scaffold(
               body: LightBackground(
                 child: SafeArea(
@@ -65,11 +82,11 @@ class CreateProfileScreen extends StatelessWidget {
                         title: isEditing
                             ? AppStrings.editProfile
                             : AppStrings.createProfile,
-                        onBack: isSaving ? () {} : null,
+                        onBack: isBusy ? () {} : null,
                       ),
                       Expanded(
                         child: AbsorbPointer(
-                          absorbing: isSaving,
+                          absorbing: isBusy,
                           child: BlocBuilder<CreateProfileBloc, CreateProfileState>(
                             buildWhen: (p, c) =>
                                 (p.profile == null) != (c.profile == null) ||
@@ -156,6 +173,60 @@ class _FormState extends State<_Form> {
     } catch (_) {
       if (mounted) AppSnackbar.error(context, AppStrings.photoPickFailed);
     }
+  }
+
+  Future<void> _pickEditPreviewVideo() async {
+    final bloc = context.read<CreateProfileBloc>();
+    try {
+      final path = await context.read<MediaPicker>().pickVideo();
+      if (path != null) bloc.add(CreateProfilePreviewVideoUploaded(path));
+    } catch (_) {
+      if (mounted) AppSnackbar.error(context, AppStrings.videoPickFailed);
+    }
+  }
+
+  Future<void> _pickEditProfileVideo() async {
+    final bloc = context.read<CreateProfileBloc>();
+    try {
+      final path = await context.read<MediaPicker>().pickVideo();
+      if (path != null) bloc.add(CreateProfileSingleVideoUploaded(path));
+    } catch (_) {
+      if (mounted) AppSnackbar.error(context, AppStrings.videoPickFailed);
+    }
+  }
+
+  Future<void> _confirmDeletePreviewVideo() async {
+    final bloc = context.read<CreateProfileBloc>();
+    final confirmed = await _showDeleteVideoDialog(
+      context,
+      title: AppStrings.deletePreviewVideoTitle,
+      message: AppStrings.deletePreviewVideoMessage,
+    );
+    if (confirmed && mounted) {
+      bloc.add(const CreateProfilePreviewVideoDeleted());
+    }
+  }
+
+  Future<void> _confirmDeleteProfileVideo(int index) async {
+    final bloc = context.read<CreateProfileBloc>();
+    final confirmed = await _showDeleteVideoDialog(
+      context,
+      title: AppStrings.deleteVideoTitle,
+      message: AppStrings.deleteVideoMessage(index + 1),
+    );
+    if (confirmed && mounted) {
+      bloc.add(CreateProfileVideoDeleted(index));
+    }
+  }
+
+  void _playVideo(String url) {
+    if (!url.startsWith('http')) {
+      AppSnackbar.show(context, AppStrings.previewVideoProcessing);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ReelFullScreenPlayer(url: url)),
+    );
   }
 
   @override
@@ -308,6 +379,19 @@ class _FormState extends State<_Form> {
               // _PreviewVideoSection(onTap: _pickPreviewVideo),
               // const SizedBox(height: 22),
               _GalleryPhotosSection(onAddPhotos: _pickGalleryPhotos),
+            ] else ...[
+              const SizedBox(height: 22),
+              _EditPreviewVideoSection(
+                onPick: _pickEditPreviewVideo,
+                onDelete: _confirmDeletePreviewVideo,
+                onPlay: _playVideo,
+              ),
+              const SizedBox(height: 22),
+              _EditProfileVideosSection(
+                onAdd: _pickEditProfileVideo,
+                onDelete: _confirmDeleteProfileVideo,
+                onPlay: _playVideo,
+              ),
             ],
             const SizedBox(height: 14),
             const Text(AppStrings.profileNote, style: AppTypography.caption),
@@ -349,6 +433,728 @@ class _FormState extends State<_Form> {
             const SizedBox(height: AppDimensions.xxl),
           ],
         ),
+      ),
+    );
+  }
+}
+
+Future<bool> _showDeleteVideoDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => Dialog(
+      backgroundColor: AppColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: const BoxDecoration(
+                color: AppColors.giftTint,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.delete_outline_rounded,
+                color: AppColors.decline,
+                size: 26,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: AppColors.heading,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: const BorderSide(color: AppColors.border),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppDimensions.radiusPill,
+                        ),
+                      ),
+                      foregroundColor: AppColors.textSecondary,
+                    ),
+                    child: const Text(
+                      AppStrings.cancel,
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    key: const Key('confirm-delete-video'),
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      backgroundColor: AppColors.decline,
+                      foregroundColor: AppColors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppDimensions.radiusPill,
+                        ),
+                      ),
+                    ),
+                    child: const Text(
+                      AppStrings.delete,
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  return result == true;
+}
+
+/// Edit Profile section for the single preview video (`POST` / `DELETE
+/// /partners/me/preview-video`).
+class _EditPreviewVideoSection extends StatelessWidget {
+  const _EditPreviewVideoSection({
+    required this.onPick,
+    required this.onDelete,
+    required this.onPlay,
+  });
+
+  final VoidCallback onPick;
+  final VoidCallback onDelete;
+  final ValueChanged<String> onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<CreateProfileBloc, CreateProfileState>(
+      buildWhen: (p, c) =>
+          p.previewVideoUrl != c.previewVideoUrl ||
+          p.previewVideoStatus != c.previewVideoStatus ||
+          p.isUploadingPreviewVideo != c.isUploadingPreviewVideo ||
+          p.previewVideoUploadProgress != c.previewVideoUploadProgress ||
+          p.isDeletingPreviewVideo != c.isDeletingPreviewVideo,
+      builder: (context, state) {
+        final hasVideo = state.hasPreviewVideoUrl;
+        final busy =
+            state.isUploadingPreviewVideo || state.isDeletingPreviewVideo;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _SectionHeader(
+              label: AppStrings.previewVideo,
+              count: hasVideo ? '1/1' : '0/1',
+            ),
+            const SizedBox(height: 4),
+            Text(AppStrings.previewVideoCardHint, style: AppTypography.caption),
+            const SizedBox(height: AppDimensions.sm),
+            if (!hasVideo && !state.isUploadingPreviewVideo)
+              PressableScale(
+                key: const Key('edit-preview-video-add'),
+                onTap: busy ? null : onPick,
+                scale: 0.98,
+                child: DashedBorderBox(
+                  color: AppColors.dashedBorder,
+                  background: AppColors.requestCardBg,
+                  radius: AppDimensions.radiusMd,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 15,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: const BoxDecoration(
+                            gradient: AppColors.purpleButtonGradient,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.videocam_rounded,
+                            size: 20,
+                            color: AppColors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 13),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                AppStrings.addPreviewVideo,
+                                style: AppTypography.rowTitle.copyWith(
+                                  fontSize: 14,
+                                  color: AppColors.purpleDeep,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                AppStrings.tapToUploadVideo,
+                                style: AppTypography.caption,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.add_rounded,
+                          color: AppColors.purpleBright,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else
+              Container(
+                key: const Key('edit-preview-video-card'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+                  border: Border.all(color: AppColors.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.purpleBright.withValues(alpha: 0.08),
+                      blurRadius: 14,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        PressableScale(
+                          onTap: (!hasVideo || busy)
+                              ? null
+                              : () => onPlay(state.previewVideoUrl!),
+                          scale: 0.96,
+                          child: Container(
+                            width: 60,
+                            height: 60,
+                            decoration: BoxDecoration(
+                              gradient: AppColors.remoteTileGradient,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Center(
+                              child: busy
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: AppColors.white,
+                                      ),
+                                    )
+                                  : Container(
+                                      width: 30,
+                                      height: 30,
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.play_arrow_rounded,
+                                        color: AppColors.white,
+                                        size: 20,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                AppStrings.previewVideo,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.heading,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              _VideoStatusBadge(
+                                status: state.isUploadingPreviewVideo
+                                    ? 'UPLOADING'
+                                    : state.previewVideoStatus,
+                              ),
+                              if (!busy && hasVideo) ...[
+                                const SizedBox(height: 4),
+                                const Text(
+                                  AppStrings.tapToPreviewVideo,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (!busy) ...[
+                          PressableScale(
+                            key: const Key('edit-preview-video-replace'),
+                            onTap: onPick,
+                            scale: 0.92,
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: const BoxDecoration(
+                                color: AppColors.iconTint,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.swap_horiz_rounded,
+                                size: 18,
+                                color: AppColors.purpleMid,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          PressableScale(
+                            key: const Key('edit-preview-video-delete'),
+                            onTap: onDelete,
+                            scale: 0.92,
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: const BoxDecoration(
+                                color: AppColors.giftTint,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: AppColors.decline,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (state.isUploadingPreviewVideo) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: state.previewVideoUploadProgress,
+                          minHeight: 5,
+                          backgroundColor: AppColors.iconTint,
+                          color: AppColors.purpleBright,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _VideoStatusBadge extends StatelessWidget {
+  const _VideoStatusBadge({this.status});
+
+  final String? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = status?.toUpperCase() ?? 'READY';
+    final (label, bg, fg) = switch (normalized) {
+      'FAILED' => (
+        AppStrings.previewVideoFailedBadge,
+        AppColors.giftTint,
+        AppColors.decline,
+      ),
+      'PROCESSING' => (
+        AppStrings.previewVideoProcessing,
+        AppColors.iconTint,
+        AppColors.purpleMid,
+      ),
+      'UPLOADING' => (
+        AppStrings.uploadingVideo,
+        AppColors.iconTint,
+        AppColors.purpleMid,
+      ),
+      _ => (
+        AppStrings.previewVideoReady,
+        AppColors.successTint,
+        AppColors.success,
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: fg,
+        ),
+      ),
+    );
+  }
+}
+
+/// Edit Profile section for profile videos (`GET` / `POST` / `DELETE
+/// /partners/me/videos/{index}` with 0-based indices).
+class _EditProfileVideosSection extends StatelessWidget {
+  const _EditProfileVideosSection({
+    required this.onAdd,
+    required this.onDelete,
+    required this.onPlay,
+  });
+
+  final VoidCallback onAdd;
+  final ValueChanged<int> onDelete;
+  final ValueChanged<String> onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<CreateProfileBloc, CreateProfileState>(
+      buildWhen: (p, c) =>
+          p.profileVideos != c.profileVideos ||
+          p.isLoadingVideos != c.isLoadingVideos ||
+          p.videosLoadError != c.videosLoadError ||
+          p.isUploadingVideo != c.isUploadingVideo ||
+          p.videoUploadProgress != c.videoUploadProgress ||
+          p.deletingVideoIndex != c.deletingVideoIndex,
+      builder: (context, state) {
+        final videos = state.profileVideos;
+        final bloc = context.read<CreateProfileBloc>();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _SectionHeader(
+              label: AppStrings.profileVideos,
+              count: '${videos.length}',
+            ),
+            const SizedBox(height: 4),
+            Text(AppStrings.editProfileVideosHint, style: AppTypography.caption),
+            const SizedBox(height: AppDimensions.sm),
+            if (state.isLoadingVideos && videos.isEmpty)
+              AppShimmer(
+                child: Row(
+                  children: [
+                    for (var i = 0; i < 3; i++) ...[
+                      const ShimmerBox(width: 92, height: 112, radius: 14),
+                      if (i != 2) const SizedBox(width: 10),
+                    ],
+                  ],
+                ),
+              )
+            else if (state.videosLoadError != null && videos.isEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      size: 18,
+                      color: AppColors.decline,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        state.videosLoadError ?? AppStrings.videosLoadFailed,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          bloc.add(const CreateProfileVideosReloadRequested()),
+                      child: const Text(
+                        AppStrings.retry,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.purpleMid,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Wrap(
+                spacing: 10,
+                runSpacing: 12,
+                children: [
+                  for (var i = 0; i < videos.length; i++)
+                    _ProfileVideoTile(
+                      index: i,
+                      media: videos[i],
+                      isDeleting: state.deletingVideoIndex == i,
+                      disabled:
+                          state.deletingVideoIndex != null ||
+                          state.isUploadingVideo,
+                      onPlay: () => onPlay(videos[i].url),
+                      onDelete: () => onDelete(i),
+                    ),
+                  PressableScale(
+                    key: const Key('edit-profile-video-add'),
+                    onTap:
+                        (state.isUploadingVideo ||
+                            state.deletingVideoIndex != null)
+                        ? null
+                        : onAdd,
+                    scale: 0.96,
+                    child: DashedBorderBox(
+                      color: AppColors.dashedBorder,
+                      background: AppColors.requestCardBg,
+                      radius: 14,
+                      child: SizedBox(
+                        width: 92,
+                        height: 112,
+                        child: state.isUploadingVideo
+                            ? Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      value: state.videoUploadProgress,
+                                      strokeWidth: 2.4,
+                                      color: AppColors.purpleBright,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    state.videoUploadProgress != null
+                                        ? '${(state.videoUploadProgress! * 100).round()}%'
+                                        : '…',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.purpleMid,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.video_call_outlined,
+                                    size: 28,
+                                    color: AppColors.purpleBright,
+                                  ),
+                                  SizedBox(height: 6),
+                                  Text(
+                                    AppStrings.addVideo,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.purpleMid,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ProfileVideoTile extends StatelessWidget {
+  const _ProfileVideoTile({
+    required this.index,
+    required this.media,
+    required this.isDeleting,
+    required this.disabled,
+    required this.onPlay,
+    required this.onDelete,
+  });
+
+  final int index;
+  final PartnerMedia media;
+  final bool isDeleting;
+  final bool disabled;
+  final VoidCallback onPlay;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final thumb = media.thumbnailUrl;
+    return SizedBox(
+      width: 92,
+      height: 112,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          PressableScale(
+            key: ValueKey('profile-video-tile-$index'),
+            onTap: disabled ? null : onPlay,
+            scale: 0.96,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                width: 92,
+                height: 112,
+                decoration: const BoxDecoration(
+                  gradient: AppColors.remoteTileGradient,
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (thumb != null && thumb.isNotEmpty)
+                      Image.network(
+                        thumb,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.25),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.35),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Center(
+                      child: isDeleting
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.4,
+                                color: AppColors.white,
+                              ),
+                            )
+                          : Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.38),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.white.withValues(alpha: 0.8),
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 22,
+                                color: AppColors.white,
+                              ),
+                            ),
+                    ),
+                    Positioned(
+                      left: 6,
+                      bottom: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '#${index + 1}',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (!isDeleting)
+            Positioned(
+              top: -6,
+              right: -6,
+              child: PressableScale(
+                key: ValueKey('delete-profile-video-$index'),
+                onTap: disabled ? null : onDelete,
+                scale: 0.9,
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: AppColors.decline,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.white, width: 1.6),
+                  ),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: AppColors.white,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

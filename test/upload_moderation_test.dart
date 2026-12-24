@@ -322,10 +322,11 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
 
-        final api = FakeApi()
-          ..responseDelay = const Duration(milliseconds: 250)
-          ..routes['PATCH /partners/me'] = (_) =>
-              const FakeReply({'message': _photo422Message}, status: 422);
+        final api = FakeApi()..responseDelay = const Duration(milliseconds: 250);
+        api.routes['PATCH /partners/me'] = (_) =>
+            const FakeReply({'message': _photo422Message}, status: 422);
+        api.routes['GET /partners/me/videos'] = (_) =>
+            const FakeReply({'videos': <String>[]});
         final badAvatar = _tempMediaFile('bad-avatar.jpg');
         final deps = await fakeDependencies(api, imagePath: badAvatar.path);
 
@@ -336,6 +337,8 @@ void main() {
 
         // Pick the photo using the camera badge.
         await tester.tap(find.text('📷'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(AppStrings.save));
         await tester.pumpAndSettle();
 
         await tester.runAsync(() async {

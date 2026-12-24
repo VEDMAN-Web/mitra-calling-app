@@ -16,6 +16,20 @@ class CreateProfileState extends Equatable {
     this.isEditing = false,
     this.submitStepLabel,
     this.submitProgress,
+    this.profileVideos = const [],
+    this.isLoadingVideos = false,
+    this.videosLoadError,
+    this.isUploadingVideo = false,
+    this.videoUploadProgress,
+    this.deletingVideoIndex,
+    this.previewVideoUrl,
+    this.previewVideoStatus,
+    this.isUploadingPreviewVideo = false,
+    this.previewVideoUploadProgress,
+    this.isDeletingPreviewVideo = false,
+    this.mediaNotice,
+    this.mediaNoticeId = 0,
+    this.mediaNoticeIsError = false,
   });
 
   final CreateProfileStatus status;
@@ -52,6 +66,31 @@ class CreateProfileState extends Equatable {
   /// 0–1 progress for the step named by [submitStepLabel]; null when the
   /// current step has no byte-level progress to report (e.g. polling).
   final double? submitProgress;
+
+  // Edit-profile video management state.
+  final List<PartnerMedia> profileVideos;
+  final bool isLoadingVideos;
+  final String? videosLoadError;
+  final bool isUploadingVideo;
+  final double? videoUploadProgress;
+  final int? deletingVideoIndex;
+  final String? previewVideoUrl;
+  final String? previewVideoStatus;
+  final bool isUploadingPreviewVideo;
+  final double? previewVideoUploadProgress;
+  final bool isDeletingPreviewVideo;
+  final String? mediaNotice;
+  final int mediaNoticeId;
+  final bool mediaNoticeIsError;
+
+  bool get hasPreviewVideoUrl =>
+      previewVideoUrl != null && previewVideoUrl!.trim().isNotEmpty;
+
+  bool get isMediaBusy =>
+      isUploadingVideo ||
+      deletingVideoIndex != null ||
+      isUploadingPreviewVideo ||
+      isDeletingPreviewVideo;
 
   /// Max gallery photos the server accepts.
   static const int maxGalleryPhotos = 5;
@@ -107,6 +146,20 @@ class CreateProfileState extends Equatable {
     String? error,
     Object? submitStepLabel = _keep,
     Object? submitProgress = _keep,
+    List<PartnerMedia>? profileVideos,
+    bool? isLoadingVideos,
+    Object? videosLoadError = _keep,
+    bool? isUploadingVideo,
+    Object? videoUploadProgress = _keep,
+    Object? deletingVideoIndex = _keep,
+    Object? previewVideoUrl = _keep,
+    Object? previewVideoStatus = _keep,
+    bool? isUploadingPreviewVideo,
+    Object? previewVideoUploadProgress = _keep,
+    bool? isDeletingPreviewVideo,
+    Object? mediaNotice = _keep,
+    int? mediaNoticeId,
+    bool? mediaNoticeIsError,
   }) => CreateProfileState(
     status: status ?? this.status,
     profile: profile ?? this.profile,
@@ -128,6 +181,36 @@ class CreateProfileState extends Equatable {
     submitProgress: identical(submitProgress, _keep)
         ? this.submitProgress
         : submitProgress as double?,
+    profileVideos: profileVideos ?? this.profileVideos,
+    isLoadingVideos: isLoadingVideos ?? this.isLoadingVideos,
+    videosLoadError: identical(videosLoadError, _keep)
+        ? this.videosLoadError
+        : videosLoadError as String?,
+    isUploadingVideo: isUploadingVideo ?? this.isUploadingVideo,
+    videoUploadProgress: identical(videoUploadProgress, _keep)
+        ? this.videoUploadProgress
+        : videoUploadProgress as double?,
+    deletingVideoIndex: identical(deletingVideoIndex, _keep)
+        ? this.deletingVideoIndex
+        : deletingVideoIndex as int?,
+    previewVideoUrl: identical(previewVideoUrl, _keep)
+        ? this.previewVideoUrl
+        : previewVideoUrl as String?,
+    previewVideoStatus: identical(previewVideoStatus, _keep)
+        ? this.previewVideoStatus
+        : previewVideoStatus as String?,
+    isUploadingPreviewVideo:
+        isUploadingPreviewVideo ?? this.isUploadingPreviewVideo,
+    previewVideoUploadProgress: identical(previewVideoUploadProgress, _keep)
+        ? this.previewVideoUploadProgress
+        : previewVideoUploadProgress as double?,
+    isDeletingPreviewVideo:
+        isDeletingPreviewVideo ?? this.isDeletingPreviewVideo,
+    mediaNotice: identical(mediaNotice, _keep)
+        ? this.mediaNotice
+        : mediaNotice as String?,
+    mediaNoticeId: mediaNoticeId ?? this.mediaNoticeId,
+    mediaNoticeIsError: mediaNoticeIsError ?? this.mediaNoticeIsError,
   );
 
   @override
@@ -144,5 +227,19 @@ class CreateProfileState extends Equatable {
     isEditing,
     submitStepLabel,
     submitProgress,
+    profileVideos,
+    isLoadingVideos,
+    videosLoadError,
+    isUploadingVideo,
+    videoUploadProgress,
+    deletingVideoIndex,
+    previewVideoUrl,
+    previewVideoStatus,
+    isUploadingPreviewVideo,
+    previewVideoUploadProgress,
+    isDeletingPreviewVideo,
+    mediaNotice,
+    mediaNoticeId,
+    mediaNoticeIsError,
   ];
 }

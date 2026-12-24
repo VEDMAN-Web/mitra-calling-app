@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -39,6 +41,11 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
     on<CreateProfileGalleryPicked>(_onGalleryPicked);
     on<CreateProfileGalleryPhotoRemoved>(_onGalleryPhotoRemoved);
     on<CreateProfileSubmitted>(_onSubmitted);
+    on<CreateProfileVideosReloadRequested>(_onReloadVideos);
+    on<CreateProfileSingleVideoUploaded>(_onUploadSingleVideo);
+    on<CreateProfileVideoDeleted>(_onDeleteVideo);
+    on<CreateProfilePreviewVideoUploaded>(_onUploadPreviewVideo);
+    on<CreateProfilePreviewVideoDeleted>(_onDeletePreviewVideo);
   }
 
   final PartnerRepository _repository;
@@ -53,7 +60,13 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
     CreateProfileStarted event,
     Emitter<CreateProfileState> emit,
   ) async {
-    emit(state.copyWith(status: CreateProfileStatus.loading));
+    emit(
+      state.copyWith(
+        status: CreateProfileStatus.loading,
+        isLoadingVideos: state.isEditing,
+        videosLoadError: null,
+      ),
+    );
     try {
       final profile = await _repository.fetchProfile();
       emit(
@@ -61,15 +74,231 @@ class CreateProfileBloc extends Bloc<CreateProfileEvent, CreateProfileState> {
           status: CreateProfileStatus.ready,
           profile: profile,
           ageText: profile.age == null ? '' : '${profile.age}',
+          previewVideoUrl: profile.previewVideoUrl,
+          previewVideoStatus: profile.previewVideoStatus,
+        ),
+      );
+      unawaited(_repository.fetchUploadLimits(forceRefresh: true));
+      if (state.isEditing) {
+        await _loadVideos(emit);
+      }
+    } catch (e) {
+      emit(
+        state.copyWith(
+          status: CreateProfileStatus.loadFailure,
+          isLoadingVideos: false,
+          error: ApiException.messageOf(e),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onReloadVideos(
+    CreateProfileVideosReloadRequested event,
+    Emitter<CreateProfileState> emit,
+  ) => _loadVideos(emit);
+
+  Future<void> _loadVideos(Emitter<CreateProfileState> emit) async {
+    emit(state.copyWith(isLoadingVideos: true, videosLoadError: null));
+    try {
+      final info = await _repository.fetchPartnerVideos();
+      emit(
+        state.copyWith(
+          profileVideos: info.videos,
+          previewVideoUrl: info.previewVideo?.url ?? state.previewVideoUrl,
+          previewVideoStatus:
+              info.previewVideoStatus ?? state.previewVideoStatus,
+          isLoadingVideos: false,
+          videosLoadError: null,
         ),
       );
     } catch (e) {
       emit(
         state.copyWith(
-          status: CreateProfileStatus.loadFailure,
-          error: ApiException.messageOf(e),
+          isLoadingVideos: false,
+          videosLoadError: ApiException.messageOf(e),
         ),
       );
+    }
+  }
+
+  Future<void> _onUploadSingleVideo(
+    CreateProfileSingleVideoUploaded event,
+    Emitter<CreateProfileState> emit,
+  ) async {
+    if (state.isUploadingVideo) return;
+    emit(
+      state.copyWith(
+        isUploadingVideo: true,
+        videoUploadProgress: 0.0,
+      ),
+    );
+    try {
+      final updated = await _repository.uploadProfileVideo(
+        event.path,
+        onProgress: (sent, total) => emit(
+          state.copyWith(
+            videoUploadProgress: (total <= 0 || sent >= total)
+                ? null
+                : sent / total,
+          ),
+        ),
+      );
+      final videos = updated ?? await _safeFetchVideos(state.profileVideos);
+      emit(
+        state.copyWith(
+          isUploadingVideo: false,
+          videoUploadProgress: null,
+          profileVideos: videos,
+          videosLoadError: null,
+          mediaNotice: AppStrings.profileVideoUploaded,
+          mediaNoticeId: state.mediaNoticeId + 1,
+          mediaNoticeIsError: false,
+        ),
+      );
+    } catch (e) {
+      emit(
+        state.copyWith(
+          isUploadingVideo: false,
+          videoUploadProgress: null,
+          mediaNotice: ApiException.messageOf(e),
+          mediaNoticeId: state.mediaNoticeId + 1,
+          mediaNoticeIsError: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onDeleteVideo(
+    CreateProfileVideoDeleted event,
+    Emitter<CreateProfileState> emit,
+  ) async {
+    if (state.deletingVideoIndex != null) return;
+    if (event.index < 0 || event.index >= state.profileVideos.length) return;
+    emit(state.copyWith(deletingVideoIndex: event.index));
+    try {
+      final updated = await _repository.deleteProfileVideo(event.index);
+      List<PartnerMedia> videos;
+      if (updated != null) {
+        videos = updated;
+      } else {
+        final fallback = [...state.profileVideos]..removeAt(event.index);
+        videos = await _safeFetchVideos(fallback);
+      }
+      emit(
+        state.copyWith(
+          deletingVideoIndex: null,
+          profileVideos: videos,
+          mediaNotice: AppStrings.profileVideoDeleted,
+          mediaNoticeId: state.mediaNoticeId + 1,
+          mediaNoticeIsError: false,
+        ),
+      );
+    } catch (e) {
+      emit(
+        state.copyWith(
+          deletingVideoIndex: null,
+          mediaNotice: ApiException.messageOf(e),
+          mediaNoticeId: state.mediaNoticeId + 1,
+          mediaNoticeIsError: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onUploadPreviewVideo(
+    CreateProfilePreviewVideoUploaded event,
+    Emitter<CreateProfileState> emit,
+  ) async {
+    if (state.isUploadingPreviewVideo || state.isDeletingPreviewVideo) return;
+    emit(
+      state.copyWith(
+        isUploadingPreviewVideo: true,
+        previewVideoUploadProgress: 0.0,
+      ),
+    );
+    try {
+      final status = await _repository.uploadPreviewVideo(
+        event.path,
+        onProgress: (sent, total) => emit(
+          state.copyWith(
+            previewVideoUploadProgress: (total <= 0 || sent >= total)
+                ? null
+                : sent / total,
+          ),
+        ),
+      );
+      if (status == 'FAILED') {
+        throw const ApiException(AppStrings.previewVideoFailed);
+      }
+      String? freshUrl = state.previewVideoUrl;
+      String? freshStatus = status;
+      try {
+        final fresh = await _repository.fetchProfile();
+        freshUrl = fresh.previewVideoUrl ?? freshUrl;
+        freshStatus = fresh.previewVideoStatus ?? freshStatus;
+      } catch (_) {}
+      emit(
+        state.copyWith(
+          isUploadingPreviewVideo: false,
+          previewVideoUploadProgress: null,
+          previewVideoUrl: freshUrl ?? event.path,
+          previewVideoStatus: freshStatus,
+          mediaNotice: AppStrings.previewVideoUploaded,
+          mediaNoticeId: state.mediaNoticeId + 1,
+          mediaNoticeIsError: false,
+        ),
+      );
+    } catch (e) {
+      emit(
+        state.copyWith(
+          isUploadingPreviewVideo: false,
+          previewVideoUploadProgress: null,
+          mediaNotice: ApiException.messageOf(e),
+          mediaNoticeId: state.mediaNoticeId + 1,
+          mediaNoticeIsError: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onDeletePreviewVideo(
+    CreateProfilePreviewVideoDeleted event,
+    Emitter<CreateProfileState> emit,
+  ) async {
+    if (state.isDeletingPreviewVideo || state.isUploadingPreviewVideo) return;
+    emit(state.copyWith(isDeletingPreviewVideo: true));
+    try {
+      await _repository.deletePreviewVideo();
+      emit(
+        state.copyWith(
+          isDeletingPreviewVideo: false,
+          previewVideoUrl: null,
+          previewVideoStatus: null,
+          mediaNotice: AppStrings.previewVideoDeleted,
+          mediaNoticeId: state.mediaNoticeId + 1,
+          mediaNoticeIsError: false,
+        ),
+      );
+    } catch (e) {
+      emit(
+        state.copyWith(
+          isDeletingPreviewVideo: false,
+          mediaNotice: ApiException.messageOf(e),
+          mediaNoticeId: state.mediaNoticeId + 1,
+          mediaNoticeIsError: true,
+        ),
+      );
+    }
+  }
+
+  Future<List<PartnerMedia>> _safeFetchVideos(
+    List<PartnerMedia> fallback,
+  ) async {
+    try {
+      return await _repository.fetchProfileVideos();
+    } catch (_) {
+      return fallback;
     }
   }
 
