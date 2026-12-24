@@ -6,6 +6,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/media/image_picker_service.dart';
+import '../../../core/notifications/onesignal_push_service.dart';
 import '../../../core/widgets/avatar_image.dart';
 import '../../../core/widgets/coin_chip.dart';
 import '../../../core/widgets/network_image_fallback.dart';
@@ -71,17 +72,43 @@ class ChatDetailsScreen extends StatelessWidget {
   }
 }
 
-class _ChatDetailsView extends StatelessWidget {
+class _ChatDetailsView extends StatefulWidget {
   const _ChatDetailsView({required this.chat});
 
   final ChatPreview chat;
+
+  @override
+  State<_ChatDetailsView> createState() => _ChatDetailsViewState();
+}
+
+class _ChatDetailsViewState extends State<_ChatDetailsView> {
+  @override
+  void initState() {
+    super.initState();
+    OneSignalPushService.instance.setActiveConversation(widget.chat.id);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChatDetailsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chat.id != widget.chat.id) {
+      OneSignalPushService.instance.clearActiveConversation(oldWidget.chat.id);
+      OneSignalPushService.instance.setActiveConversation(widget.chat.id);
+    }
+  }
+
+  @override
+  void dispose() {
+    OneSignalPushService.instance.clearActiveConversation(widget.chat.id);
+    super.dispose();
+  }
 
   void _comingSoon(BuildContext context, String action) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(AppStrings.comingSoon(action, chat.name)),
+          content: Text(AppStrings.comingSoon(action, widget.chat.name)),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -89,6 +116,7 @@ class _ChatDetailsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chat = widget.chat;
     return Scaffold(
       backgroundColor: AppColors.surface,
       body: Column(

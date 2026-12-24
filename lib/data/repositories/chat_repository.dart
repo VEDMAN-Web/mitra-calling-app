@@ -191,6 +191,25 @@ class ChatRepository {
     return null;
   }
 
+  /// Finds an existing conversation by its [conversationId] from
+  /// `GET /api/chats` (used when opening a chat from a push notification).
+  Future<ChatPreview?> findChatById(
+    String conversationId, {
+    int limit = 50,
+    int maxPages = 20,
+  }) async {
+    final target = conversationId.trim();
+    if (target.isEmpty) return null;
+    for (var page = 1; page <= maxPages; page++) {
+      final chats = await getChats(page: page, limit: limit);
+      for (final chat in chats) {
+        if (chat.id == target) return chat;
+      }
+      if (chats.length < limit) return null;
+    }
+    return null;
+  }
+
   /// `GET /api/quick-messages`: returns non-empty `text` strings from the
   /// server's `{messages: [{id, text, sortOrder}]}` response. Throws
   /// `ApiException` on failure.

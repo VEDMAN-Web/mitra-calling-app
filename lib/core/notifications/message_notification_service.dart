@@ -50,8 +50,8 @@ class MessageNotificationService implements BackgroundMessageScheduler {
   static const int firstId = 47000;
   static const int maxPending = 60;
 
-  static const _channelId = 'partner_messages';
-  static const _channelName = 'Messages';
+  static const _channelId = 'partner_messages_v2';
+  static const _channelName = 'Chat Messages';
 
   Future<bool>? _ready;
 
@@ -200,6 +200,7 @@ class MessageNotificationService implements BackgroundMessageScheduler {
           importance: Importance.high,
           priority: Priority.high,
           playSound: true,
+          sound: RawResourceAndroidNotificationSound('message_tone'),
           enableVibration: true,
           audioAttributesUsage: AudioAttributesUsage.notification,
           category: AndroidNotificationCategory.message,

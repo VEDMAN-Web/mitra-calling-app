@@ -17,8 +17,12 @@ import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../core/network/token_manager.dart';
 import '../../../core/notifications/message_notification_service.dart';
+import '../../../core/notifications/onesignal_push_service.dart';
 import '../../../core/permissions/permission_service.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
+import '../../../data/models/chat_message.dart';
+import '../../../data/models/chat_preview.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
@@ -915,12 +919,21 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       userId: tokens.userId,
       isGuest: tokens.isGuest,
     );
+    OneSignalPushService.instance.login(tokens.userId);
+    OneSignalPushService.instance.attachChatTapHandler(_openPushConversation);
+    OneSignalPushService.instance.attachForegroundHandler(
+      _onOneSignalForegroundMessage,
+    );
     // Real-time chat for as long as the user is logged in (Home is open).
     _chatSocket = context.read<ChatSocketService>()..connect();
+    _incomingChatSub = context.read<ChatRepository>().incomingMessages.listen(
+      _onSocketIncomingMessage,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _showStartupPopups());
   }
 
   late final ChatSocketService _chatSocket;
+  StreamSubscription<IncomingChatMessage>? _incomingChatSub;
 
   /// Runs again whenever another screen or dialog covers or uncovers Home.
   @override
@@ -1025,6 +1038,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       await showPermissionsSheet(context);
     }
     if (!mounted) return;
+    unawaited(OneSignalPushService.instance.requestPermission());
     if (context.read<StartupPopups>().messageNotifications) {
       context.read<MessageNotificationBloc>().add(
         const MessageNotificationsStarted(),
@@ -1107,8 +1121,131 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openPushConversation(String conversationId) async {
+    if (!mounted || _openingNotificationChat || conversationId.isEmpty) return;
+    _openingNotificationChat = true;
+    try {
+      final chatsBloc = context.read<ChatsBloc>();
+      final chatRepo = context.read<ChatRepository>();
+      ChatPreview? found;
+      for (final chat in chatsBloc.state.chats) {
+        if (chat.id == conversationId) {
+          found = chat;
+          break;
+        }
+      }
+      if (found == null) {
+        try {
+          found = await chatRepo.findChatById(conversationId);
+        } catch (e, stack) {
+          ChatLog.failure('opening push chat $conversationId failed', e, stack);
+        }
+      }
+      if (!mounted) return;
+      final target =
+          found ??
+          ChatPreview(
+            id: conversationId,
+            partnerId: '',
+            name: '',
+            avatar: '',
+            message: '',
+            time: '',
+            unread: 0,
+          );
+      await Navigator.of(context, rootNavigator: true).pushNamed(
+        AppRoutes.chatDetails,
+        arguments: target,
+      );
+    } finally {
+      _openingNotificationChat = false;
+    }
+  }
+
+  void _onSocketIncomingMessage(IncomingChatMessage incoming) {
+    if (!mounted) return;
+    if (incoming.message.fromMe || incoming.message.type == ChatMessageType.call) {
+      return;
+    }
+    final body = incoming.message.type == ChatMessageType.image
+        ? '📷 Photo'
+        : incoming.message.text.trim();
+    if (!OneSignalPushService.instance.shouldDisplayMessageNotification(
+      conversationId: incoming.conversationId,
+      body: body,
+      messageId: incoming.message.id,
+    )) {
+      return;
+    }
+    if (!_canShowForegroundBanner()) return;
+    final chats = context.read<ChatsBloc>().state.chats;
+    ChatPreview? match;
+    for (final c in chats) {
+      if (c.id == incoming.conversationId) {
+        match = c;
+        break;
+      }
+    }
+    final partner = ProfileModel(
+      id: match?.partnerId ?? '',
+      name: (match != null && match.name.trim().isNotEmpty)
+          ? match.name
+          : 'New message',
+      avatarUrl: match?.avatar ?? '',
+    );
+    MessageNotificationBanner.show(
+      context,
+      partner: partner,
+      message: body.isNotEmpty ? body : 'New message',
+      onTap: () => _openPushConversation(incoming.conversationId),
+    );
+  }
+
+  void _onOneSignalForegroundMessage(PushChatMessage message) {
+    if (!mounted || !_canShowForegroundBanner()) return;
+    final chats = context.read<ChatsBloc>().state.chats;
+    ChatPreview? match;
+    for (final c in chats) {
+      if (c.id == message.conversationId) {
+        match = c;
+        break;
+      }
+    }
+    final partner = ProfileModel(
+      id: match?.partnerId ?? '',
+      name: message.title.trim().isNotEmpty
+          ? message.title.trim()
+          : ((match != null && match.name.trim().isNotEmpty)
+                ? match.name
+                : 'New message'),
+      avatarUrl: (message.avatarUrl != null && message.avatarUrl!.isNotEmpty)
+          ? message.avatarUrl!
+          : (match?.avatar ?? ''),
+    );
+    MessageNotificationBanner.show(
+      context,
+      partner: partner,
+      message: message.body.isNotEmpty ? message.body : 'New message',
+      onTap: () => _openPushConversation(message.conversationId),
+    );
+  }
+
+  bool _canShowForegroundBanner() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+      return false;
+    }
+    if (!_noCallGoingOn) return false;
+    if (_incomingRoute != null) return false;
+    return true;
+  }
+
   @override
   void dispose() {
+    _incomingChatSub?.cancel();
+    _incomingChatSub = null;
+    OneSignalPushService.instance.detachForegroundHandler();
+    OneSignalPushService.instance.detachChatTapHandler();
     WidgetsBinding.instance.removeObserver(this);
     _backgroundCallEndTimer?.cancel();
     _backgroundCallEndTimer = null;

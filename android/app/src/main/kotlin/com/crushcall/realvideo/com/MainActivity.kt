@@ -1,5 +1,8 @@
 package com.crushcall.realvideo.com
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -22,6 +25,39 @@ class MainActivity : FlutterActivity() {
     private var logger: AppEventsLogger? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        createMessageNotificationChannel()
+    }
+
+    private fun createMessageNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val soundUri = Uri.parse(
+                "${ContentResolver.SCHEME_ANDROID_RESOURCE}://$packageName/raw/message_tone"
+            )
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val channel = NotificationChannel(
+                MESSAGE_CHANNEL_ID,
+                "Chat Messages",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "New chat messages"
+                enableVibration(true)
+                enableLights(true)
+                setSound(soundUri, attrs)
+                setShowBadge(true)
+            }
+            nm.createNotificationChannel(channel)
+        } catch (e: Exception) {
+            Log.e(TAG, "createMessageNotificationChannel failed", e)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -220,6 +256,7 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        private const val MESSAGE_CHANNEL_ID = "partner_messages_v2"
         private const val APP_CHANNEL = "com.crushcall.realvideo/app"
         private const val AUDIO_CHANNEL = "com.crushcall.realvideo/audio"
         private const val AUDIO_TAG = "FakeCallAudio"

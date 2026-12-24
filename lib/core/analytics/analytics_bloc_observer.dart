@@ -19,6 +19,7 @@ import '../../features/reels/bloc/reels_bloc.dart';
 import '../../features/wallet/bloc/diamond_bloc.dart';
 import '../crash/crash_reporter.dart';
 import '../facebook/facebook_bloc_tracker.dart';
+import '../notifications/onesignal_push_service.dart';
 import 'analytics_service.dart';
 
 /// Central, read-only tap on every Bloc: turns user intents (events) and
@@ -183,12 +184,14 @@ class AnalyticsBlocObserver extends BlocObserver {
         if (f.status != t.status && t.status == LogoutStatus.success) {
           _a.logEvent(AnalyticsEvents.logout);
           _a.clearUser();
+          OneSignalPushService.instance.logout();
         }
       case (DeleteAccountState(), DeleteAccountState()):
         final f = from as DeleteAccountState, t = to as DeleteAccountState;
         if (f.status != t.status && t.status == DeleteAccountStatus.success) {
           _a.logEvent(AnalyticsEvents.accountDeleted);
           _a.clearUser();
+          OneSignalPushService.instance.logout();
         }
       case (DiscoverState(), DiscoverState()):
         _favoriteOutcome(

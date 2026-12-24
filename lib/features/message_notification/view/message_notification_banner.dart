@@ -138,12 +138,17 @@ class _BannerViewState extends State<_BannerView>
             ),
           );
         },
-        child: GestureDetector(
-          onTap: () {
-            widget.onFinished();
-            widget.onTap?.call();
-          },
-          child: _BannerCard(partner: widget.partner, message: widget.message),
+        child: Dismissible(
+          key: const ValueKey('message-notification-dismiss'),
+          direction: DismissDirection.up,
+          onDismissed: (_) => widget.onFinished(),
+          child: GestureDetector(
+            onTap: () {
+              widget.onFinished();
+              widget.onTap?.call();
+            },
+            child: _BannerCard(partner: widget.partner, message: widget.message),
+          ),
         ),
       ),
     );
