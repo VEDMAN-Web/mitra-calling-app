@@ -48,8 +48,8 @@ class AppStrings {
   static String get agreeRecordedTitle =>
       _t('Live and recorded calls', 'लाइव और रिकॉर्ड की गई कॉल');
   static String get agreeRecordedText => _t(
-    'Some calls are recorded videos. They always say so.',
-    'कुछ कॉल रिकॉर्ड किए गए वीडियो हैं। उन पर यह लिखा होता है।',
+    'Some calls are video messages recorded earlier.',
+    'कुछ कॉल पहले से रिकॉर्ड किए गए वीडियो मैसेज हैं।',
   );
   static String get userAgreement => _t('User agreement', 'उपयोगकर्ता समझौता');
   static String get privacyPolicy => _t('Privacy Policy', 'गोपनीयता नीति');
@@ -72,7 +72,8 @@ class AppStrings {
 
   static String get sayHello => _t('Say hello', 'नमस्ते कहें');
   /// Marks a ringing call whose video was recorded earlier.
-  static String get recordedVideo => _t('Recorded video', 'रिकॉर्ड किया वीडियो');
+  static String get recordedVideo =>
+      _t('Video message daily', 'रोज़ का वीडियो मैसेज');
   static String get incomingCall => _t('Incoming call', 'आने वाली कॉल');
   static String recordedCallPrice(int diamonds, int minutes) => _t(
     '$diamonds diamonds for $minutes min',

@@ -755,7 +755,7 @@ void main() {
       await seconds(tester, 4);
       expect(ringing, findsOneWidget);
       expect(find.text('Incoming call'), findsOneWidget);
-      expect(find.text('Recorded video'), findsOneWidget);
+      expect(find.text('Video message daily'), findsOneWidget);
 
       for (var n = 0; n < 6; n++) {
         await tester.tap(decline);
@@ -855,7 +855,7 @@ void main() {
       expect(ringing, findsNothing);
       expect(videoScreen, findsOneWidget);
       // The caller is a recording: the call says so.
-      expect(find.text('Recorded video'), findsOneWidget);
+      expect(find.text('Video message daily'), findsOneWidget);
       expect(
         api.tokenBodies.single,
         predicate<Object?>(
