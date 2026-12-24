@@ -21,6 +21,9 @@ class AnalyticsRouteObserver extends NavigatorObserver {
     '/favorites': 'favorites',
     '/chat-details': 'chat_details',
     '/web-view': 'web_view',
+    '/real-call': 'real_call',
+    '/video-call': 'video_call',
+    '/incoming-recorded-call': 'incoming_recorded_call',
   };
 
   void _track(Route<dynamic>? route) {

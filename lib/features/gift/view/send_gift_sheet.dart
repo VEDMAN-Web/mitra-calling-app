@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/analytics/analytics_service.dart';
 import '../../../core/facebook/facebook_events.dart';
 
 import '../../../core/constants/app_colors.dart';
@@ -153,6 +154,9 @@ class _SendGiftSheetState extends State<_SendGiftSheet> {
         } catch (_) {}
       }
       if (!mounted) return;
+      AnalyticsService.instance.logEvent(AnalyticsEvents.giftSent, {
+        'diamonds': gift.diamonds,
+      });
       FacebookEvents.instance.giftSent(
         giftId: gift.id,
         diamonds: gift.diamonds,
@@ -178,6 +182,7 @@ class _SendGiftSheetState extends State<_SendGiftSheet> {
       });
     } catch (_) {
       if (!mounted) return;
+      FacebookEvents.instance.giftFailed();
       setState(() {
         _sending = false;
         _errorMessage = AppStrings.somethingWentWrong;

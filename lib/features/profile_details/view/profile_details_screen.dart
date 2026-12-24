@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/analytics/analytics_service.dart';
+import '../../../core/facebook/facebook_events.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
@@ -756,6 +758,8 @@ class _BottomActionsState extends State<_BottomActions> {
   /// Details with that exact conversation so the message shows immediately.
   Future<void> _sayHello() async {
     if (_openingChat || profile.id.isEmpty) return;
+    AnalyticsService.instance.buttonTap('say_hello');
+    FacebookEvents.instance.sayHelloClicked(profile.id);
     setState(() => _openingChat = true);
     String? conversationId;
     try {

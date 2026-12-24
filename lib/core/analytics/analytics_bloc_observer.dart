@@ -12,6 +12,7 @@ import '../../features/home/bloc/home_bloc.dart';
 import '../../features/login/bloc/login_bloc.dart';
 import '../../features/logout/bloc/logout_bloc.dart';
 import '../../features/partner_safety/bloc/block_partner_bloc.dart';
+import '../../features/partner_safety/bloc/report_partner_bloc.dart';
 import '../../features/profile_details/bloc/profile_details_bloc.dart';
 import '../../features/real_call/bloc/real_call_bloc.dart';
 import '../../features/reels/bloc/reels_bloc.dart';
@@ -92,12 +93,22 @@ class AnalyticsBlocObserver extends BlocObserver {
         _a.buttonTap('change_profile_photo');
       case BlockPartnerRequested():
         _a.buttonTap('block_partner');
+      case ReportSubmitted():
+        _a.buttonTap('report_partner');
       case FavoriteToggled():
         _a.buttonTap('favorite_toggle', extra: {'source': 'discover'});
       case ProfileFavoriteToggled():
         _a.buttonTap('favorite_toggle', extra: {'source': 'profile_details'});
       case DiscoverVideoCallRequested():
         _a.logEvent(AnalyticsEvents.callRequested, {'source': 'discover'});
+      case DiscoverRecordedCallAccepted():
+        _a.buttonTap('incoming_call_accept');
+      case DiscoverVideoCallPlaybackStarted():
+        _a.logEvent(AnalyticsEvents.callStarted, {'call_type': 'direct_video'});
+      case DiscoverVideoCallEnded():
+        _a.logEvent(AnalyticsEvents.callCompleted, {
+          'call_type': 'direct_video',
+        });
       case RealCallAcceptPressed():
         _a.buttonTap('call_accept');
       case RealCallDeclinePressed():
@@ -108,6 +119,8 @@ class AnalyticsBlocObserver extends BlocObserver {
         _a.buttonTap('call_mute_toggle');
       case RealCallCameraFlipped():
         _a.buttonTap('call_camera_flip');
+      case ChatDetailsLoaded():
+        _a.logEvent(AnalyticsEvents.chatOpened);
       case ChatDetailsMessageSent():
         // Only that a message was sent: never its text.
         _a.logEvent(AnalyticsEvents.chatMessageSent);
@@ -197,6 +210,15 @@ class AnalyticsBlocObserver extends BlocObserver {
         );
       case (RealCallState(), RealCallState()):
         _callOutcome(from as RealCallState, to as RealCallState);
+      case (DiamondState(), DiamondState()):
+        final f = from as DiamondState, t = to as DiamondState;
+        if (t.notice != null && t.notice?.id != f.notice?.id) {
+          _a.logEvent(
+            t.notice!.isError
+                ? AnalyticsEvents.purchaseFailed
+                : AnalyticsEvents.purchaseCompleted,
+          );
+        }
       default:
         break;
     }

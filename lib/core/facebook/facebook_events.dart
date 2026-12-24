@@ -55,6 +55,7 @@ class FbEvent {
   // Chat
   static const chatScreenOpened = 'chat_screen_opened';
   static const chatStarted = 'chat_started';
+  static const sayHelloClicked = 'say_hello_clicked';
   static const messageSent = 'message_sent';
   static const imageMessageSent = 'image_message_sent';
   static const giftSent = 'gift_sent';
@@ -399,6 +400,9 @@ class FacebookEvents with WidgetsBindingObserver {
   // ---- chat / gifts ------------------------------------------------------
 
   void chatStarted() => log(FbEvent.chatStarted);
+
+  void sayHelloClicked(String partnerId) =>
+      log(FbEvent.sayHelloClicked, {'partner_id': partnerId});
 
   void messageSent() => log(FbEvent.messageSent, {'action': 'send_message'});
 

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../core/analytics/analytics_service.dart';
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
@@ -374,6 +375,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
     _lastEmojiSentAt = now;
     _resetEmojiAutoHide();
     _emojiController.spawn(item.emoji);
+    AnalyticsService.instance.buttonTap('video_call_emoji_send');
     unawaited(
       _calls.sendCallEmoji(
         callId: id,
@@ -1066,6 +1068,10 @@ class _VideoCallViewState extends State<VideoCallScreen>
     }
 
     if (_closed || _ended || _endedByServer || !mounted) return;
+    AnalyticsService.instance.buttonTap(
+      'low_diamond_dialog',
+      extra: {'action': outcome.name},
+    );
     if (outcome == LowDiamondDialogOutcome.ended) {
       _endCallOnce(sendCallEnd: true, leaveNow: true);
     } else if (outcome == LowDiamondDialogOutcome.dismissed) {
@@ -1273,6 +1279,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
   Future<void> _flipCamera() async {
     final current = _camera;
     if (current == null || _switchingCamera || _cameras.length < 2) return;
+    AnalyticsService.instance.buttonTap('video_call_camera_flip');
     _switchingCamera = true;
     final direction = current.description.lensDirection;
     final next = _cameras.firstWhere(
@@ -1364,6 +1371,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
   /// Speaker on: the partner is heard. Speaker off: the stream is silent.
   void _toggleSpeaker() {
     setState(() => _speakerOn = !_speakerOn);
+    AnalyticsService.instance.buttonTap('video_call_speaker_toggle');
     ChatLog.fakeCall(
       'speaker toggled speakerOn=$_speakerOn isDirectVideo=$_isDirectVideo',
       partnerId: widget.profile.id,
@@ -1424,12 +1432,16 @@ class _VideoCallViewState extends State<VideoCallScreen>
     }
   }
 
-  void _toggleMute() => _setMuted(!_muted);
+  void _toggleMute() {
+    AnalyticsService.instance.buttonTap('video_call_mute_toggle');
+    _setMuted(!_muted);
+  }
 
   /// Hang up now.
   void _onEndPressed() {
     // Ignore the tap that opened the call carrying over onto End.
     if (_closed || !_endArmed || _ended) return;
+    AnalyticsService.instance.buttonTap('video_call_end');
     ChatLog.fakeCall('End pressed', partnerId: widget.profile.id);
     _endCallOnce(sendCallEnd: true, leaveNow: false);
   }

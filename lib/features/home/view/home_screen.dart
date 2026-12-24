@@ -8,6 +8,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app.dart';
 import '../../../core/analytics/analytics_service.dart';
+import '../../../core/facebook/facebook_events.dart';
 import '../../../core/call/real_call_engine.dart';
 import '../../../core/config/startup_popups.dart';
 import '../../../core/constants/app_strings.dart';
@@ -298,12 +299,22 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     MessageNotificationBanner.hide();
     late final Route<void> route;
     route = PageRouteBuilder<void>(
+      settings: const RouteSettings(name: '/incoming-recorded-call'),
       transitionDuration: const Duration(milliseconds: 350),
       pageBuilder: (_, _, _) => IncomingRecordedCallScreen(
         profile: partner,
         onAccept: () => _acceptRecordedCall(route, partner),
         onDecline: () {
           if (_dismissRecordedCall(route)) {
+            AnalyticsService.instance.logEvent(
+              AnalyticsEvents.callDeclined,
+              {'source': 'incoming_recorded'},
+            );
+            FacebookEvents.instance.callEvent(
+              FbEvent.callRejected,
+              partnerId: partner.id,
+              callType: 'recorded',
+            );
             unawaited(
               _handleIncomingRecordedCallFinished(
                 partner,
@@ -660,6 +671,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final bloc = context.read<RealCallBloc>();
     final engine = context.read<RealCallEngine>();
     final route = PageRouteBuilder<void>(
+      settings: const RouteSettings(name: '/real-call'),
       opaque: true,
       transitionDuration: const Duration(milliseconds: 350),
       reverseTransitionDuration: const Duration(milliseconds: 200),
@@ -757,6 +769,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
     var allVideosWatched = false;
     final route = PageRouteBuilder<void>(
+      settings: const RouteSettings(name: '/video-call'),
       opaque: true,
       transitionDuration: const Duration(milliseconds: 350),
       reverseTransitionDuration: const Duration(milliseconds: 200),

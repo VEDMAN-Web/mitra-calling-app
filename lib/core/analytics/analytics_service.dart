@@ -37,6 +37,9 @@ class AnalyticsEvents {
   static const String chatImageSent = 'chat_image_sent';
 
   static const String purchaseStarted = 'purchase_started';
+  static const String purchaseCompleted = 'purchase'; // Firebase recommended name
+  static const String purchaseFailed = 'purchase_failed';
+  static const String giftSent = 'gift_sent';
   static const String reelViewed = 'reel_viewed';
 }
 

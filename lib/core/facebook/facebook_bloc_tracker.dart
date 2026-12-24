@@ -49,6 +49,8 @@ class FacebookBlocTracker {
         );
       case DiscoverVideoCallPlaybackStarted():
         _fb.callEvent(FbEvent.callConnected, callType: 'recorded');
+      case DiscoverVideoCallEnded():
+        _fb.callEvent(FbEvent.callEnded, callType: 'recorded');
       case DiscoverVideoCallPlaybackFailed():
         _fb.callEvent(
           FbEvent.callFailed,
