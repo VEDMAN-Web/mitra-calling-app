@@ -14,6 +14,7 @@ import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../data/models/earnings_models.dart';
 import '../../../data/models/partner_profile.dart';
+import '../../../data/repositories/chat_repository.dart';
 import '../bloc/profile_bloc.dart';
 import 'profile_media_detail_screen.dart';
 import 'profile_settings_screen.dart';
@@ -51,6 +52,7 @@ class ProfileScreen extends StatelessWidget {
                 (p.logoutError != c.logoutError && c.logoutError != null),
             listener: (context, state) {
               if (state.loggedOut) {
+                context.read<ChatRepository>().clearCache();
                 AppSnackbar.show(context, AppStrings.loggedOut);
                 // Drop every screen so Back can't return to the app.
                 Navigator.of(context)

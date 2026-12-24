@@ -5,12 +5,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
+import '../../../core/notifications/push_notification_service.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/services/sound_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/partner_repository.dart';
 import '../../../data/repositories/wallet_repository.dart';
+import '../../call/bloc/call_bloc.dart';
 import '../../chats/bloc/chats_bloc.dart';
 import '../../chats/view/chats_screen.dart';
 import '../../dashboard/bloc/dashboard_bloc.dart';
@@ -132,26 +135,28 @@ class HomeScreen extends StatelessWidget {
               onPopInvokedWithResult: (didPop, _) {
                 if (!didPop && !uploadingMedia) selectTab(HomeTab.home);
               },
-              child: Scaffold(
-                body: IndexedStack(
-                  index: state.tabIndex,
-                  children: [
-                    DashboardScreen(
-                      onOpenRewards: () => selectTab(HomeTab.rewards),
-                      onOpenUsers: () => selectTab(HomeTab.users),
-                    ),
-                    const UsersScreen(),
-                    const ChatsScreen(),
-                    GiftRewardsScreen(onBack: () => selectTab(HomeTab.home)),
-                    ProfileScreen(
-                      onOpenAvailability: () => selectTab(HomeTab.home),
-                    ),
-                  ],
-                ),
-                bottomNavigationBar: AppBottomNav(
-                  items: _items,
-                  currentIndex: state.tabIndex,
-                  onTap: (i) => selectTab(HomeTab.values[i]),
+              child: _ChatPushListener(
+                child: Scaffold(
+                  body: IndexedStack(
+                    index: state.tabIndex,
+                    children: [
+                      DashboardScreen(
+                        onOpenRewards: () => selectTab(HomeTab.rewards),
+                        onOpenUsers: () => selectTab(HomeTab.users),
+                      ),
+                      const UsersScreen(),
+                      const ChatsScreen(),
+                      GiftRewardsScreen(onBack: () => selectTab(HomeTab.home)),
+                      ProfileScreen(
+                        onOpenAvailability: () => selectTab(HomeTab.home),
+                      ),
+                    ],
+                  ),
+                  bottomNavigationBar: AppBottomNav(
+                    items: _items,
+                    currentIndex: state.tabIndex,
+                    onTap: (i) => selectTab(HomeTab.values[i]),
+                  ),
                 ),
               ),
             ),
@@ -160,4 +165,55 @@ class HomeScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Opens a conversation when the partner taps a chat push notification,
+/// including cold-start taps received before [HomeScreen] mounted.
+class _ChatPushListener extends StatefulWidget {
+  const _ChatPushListener({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ChatPushListener> createState() => _ChatPushListenerState();
+}
+
+class _ChatPushListenerState extends State<_ChatPushListener> {
+  StreamSubscription<ChatPushTap>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = PushNotificationService.instance.chatTaps.listen((_) {
+      _openPendingChat();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingChat());
+  }
+
+  void _openPendingChat() {
+    if (!mounted) return;
+    final tap = PushNotificationService.instance.consumePendingChatTap();
+    if (tap == null) return;
+    final chats = context.read<ChatRepository>();
+    if (chats.openConversationId == tap.conversationId) return;
+    try {
+      if (context.read<CallBloc>().state.phase != CallPhase.idle) return;
+    } catch (_) {
+      // Widget tests may mount HomeScreen without CallBloc.
+    }
+    final preview = chats.resolveChatPreview(
+      tap.conversationId,
+      senderName: tap.senderName,
+    );
+    Navigator.of(context).pushNamed(AppRoutes.chatDetails, arguments: preview);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

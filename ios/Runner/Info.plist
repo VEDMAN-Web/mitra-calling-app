@@ -8,6 +8,10 @@
 	<string>Mitra Partner uses the microphone so callers can hear you on video calls.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose your profile photo and ID document.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

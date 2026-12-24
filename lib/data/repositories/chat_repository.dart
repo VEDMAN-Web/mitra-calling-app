@@ -35,6 +35,32 @@ class ChatRepository {
   /// to the unread badge in the chat list.
   String? openConversationId;
 
+  final Map<String, ChatPreview> _cachedChats = {};
+
+  /// Last loaded preview for [conversationId], if already fetched.
+  ChatPreview? cachedChat(String conversationId) =>
+      _cachedChats[conversationId];
+
+  /// Returns a cached [ChatPreview] for [conversationId], or a minimal
+  /// fallback (using [senderName] when available) for push navigation.
+  ChatPreview resolveChatPreview(
+    String conversationId, {
+    String? senderName,
+  }) {
+    final cached = _cachedChats[conversationId];
+    if (cached != null) return cached;
+    final cleanName = senderName?.trim();
+    return ChatPreview(
+      id: conversationId,
+      name: (cleanName != null && cleanName.isNotEmpty) ? cleanName : 'User',
+      lastMessage: '',
+      time: '',
+    );
+  }
+
+  /// Drops cached chat previews (e.g. on logout or session expiry).
+  void clearCache() => _cachedChats.clear();
+
   static const int messagesPageSize = 50;
 
   /// Fallback max chat image size (in MB) when the server hasn't returned
@@ -58,13 +84,17 @@ class ChatRepository {
     if (serverLimit != null && serverLimit > 0) {
       _maxImageMb = serverLimit;
     }
-    return PaginatedList.fromJson(
+    final result = PaginatedList.fromJson(
       body,
       itemsKey: 'conversations',
       itemFromJson: ChatPreview.fromJson,
       fallbackPage: page,
       fallbackLimit: limit,
     );
+    for (final chat in result.items) {
+      if (chat.id.isNotEmpty) _cachedChats[chat.id] = chat;
+    }
+    return result;
   }
 
   /// A page of messages, oldest to newest. Also marks the chat as read.

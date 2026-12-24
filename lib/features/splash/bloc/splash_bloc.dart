@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/router/app_router.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/partner_repository.dart';
@@ -34,11 +35,17 @@ class SplashBloc extends Bloc<SplashEvent, SplashState> {
   Future<String> _resolveRoute() async {
     if (!_auth.isLoggedIn) return AppRoutes.login;
     try {
-      return AppRoutes.forPartner(await _partners.fetchProfile());
+      final partner = await _partners.fetchProfile();
+      PushNotificationService.instance.login(partner.id);
+      return AppRoutes.forPartner(partner);
     } on ApiException catch (e) {
-      if (e.type == ApiErrorType.unauthorized) return AppRoutes.login;
+      if (e.type == ApiErrorType.unauthorized) {
+        PushNotificationService.instance.logout();
+        return AppRoutes.login;
+      }
       // Offline or server trouble: continue with the last known profile.
       final cached = _auth.cachedPartner;
+      PushNotificationService.instance.login(cached?.id);
       return cached == null ? AppRoutes.home : AppRoutes.forPartner(cached);
     }
   }

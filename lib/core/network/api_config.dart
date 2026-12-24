@@ -28,6 +28,13 @@ class ApiConfig {
     defaultValue: 'fa73773f29f541fca5eb60784e228236',
   );
 
+  /// OneSignal App ID for chat push notifications. Not secret, so it ships
+  /// with the build. Override with `--dart-define=ONESIGNAL_APP_ID=…`.
+  static const String oneSignalAppId = String.fromEnvironment(
+    'ONESIGNAL_APP_ID',
+    defaultValue: 'c7f660ff-d530-4af7-a5dd-715c3e4d95f0',
+  );
+
   /// How long to wait for the server to acknowledge an emitted event.
   static const Duration socketAckTimeout = Duration(seconds: 15);
 

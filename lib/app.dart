@@ -12,6 +12,7 @@ import 'core/config/splash_duration.dart';
 import 'core/constants/app_colors.dart';
 import 'core/constants/app_dimensions.dart';
 import 'core/constants/app_strings.dart';
+import 'core/notifications/push_notification_service.dart';
 import 'core/router/app_router.dart';
 import 'core/services/sound_service.dart';
 import 'core/theme/app_theme.dart';
@@ -59,6 +60,8 @@ class _MitraPartnerAppState extends State<MitraPartnerApp>
     unawaited(_checkForceUpdateOnce());
     // A rejected token anywhere sends the partner back to login.
     _unauthorized = widget.dependencies.client.onUnauthorized.listen((_) {
+      PushNotificationService.instance.logout();
+      widget.dependencies.chats.clearCache();
       final navigator = _navigatorKey.currentState;
       if (navigator == null) return;
       navigator.pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
