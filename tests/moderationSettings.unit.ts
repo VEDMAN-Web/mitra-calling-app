@@ -6,6 +6,8 @@ import { moderationConfig, moderationEnvDefaults } from "../src/common/moderatio
 import { setModerationOverrides } from "../src/common/moderation/overrides";
 import { HttpError } from "../src/common/utils/HttpError";
 import { videoDecidedAlready, videoRisk } from "../src/common/moderation/videoRisk";
+import { createLimiter } from "../src/common/moderation/limiter";
+import { errorHandler } from "../src/common/middleware/errorHandler";
 import { cachedScore, clearScoreCache, hashFile, rememberScore } from "../src/common/moderation/scoreCache";
 import fs from "fs";
 import os from "os";
@@ -124,5 +126,27 @@ console.log("PASS video rule: 2 frames over the limit, or one 97%+ frame, reject
   assert.strictEqual(moderationConfig().concurrency, 5, ".env overrides the automatic concurrency");
   process.env = savedEnv;
   console.log("PASS threads / concurrency: automatic from CPU cores, .env wins");
+  // --- lines: first come first served, a full line refuses at once
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const order: string[] = [];
+  const lane = createLimiter(1, 2, () => new HttpError(429, "busy", 30));
+  const job = (name: string, ms: number) => lane(async () => { order.push(`${name}-start`); await wait(ms); order.push(`${name}-end`); return name; });
+  const j1 = job("a", 60), j2 = job("b", 10), j3 = job("c", 10);
+  await assert.rejects(job("d", 10), (e: unknown) => e instanceof HttpError && e.status === 429 && e.retryAfterSec === 30, "a 4th upload is refused when 1 runs and 2 wait");
+  assert.deepStrictEqual(await Promise.all([j1, j2, j3]), ["a", "b", "c"]);
+  assert.deepStrictEqual(order, ["a-start", "a-end", "b-start", "b-end", "c-start", "c-end"], "one at a time, in arrival order");
+  assert.strictEqual(await job("e", 1), "e", "the line works again after it empties");
+  const slowLane = createLimiter(1, 0, () => new HttpError(429, "busy"));
+  const fastLane = createLimiter(1, 0, () => new HttpError(429, "busy"));
+  const slow = slowLane(() => wait(80));
+  assert.strictEqual(await fastLane(async () => "photo"), "photo", "a photo is not held up by a video in the other line");
+  await slow;
+  console.log("PASS lines: arrival order, full line refuses with 429, photo and video lines are separate");
+
+  let header = "", code = 0, body: unknown;
+  const res = { setHeader: (k: string, v: string) => { if (k === "Retry-After") header = v; }, status(c: number) { code = c; return this; }, json(b: unknown) { body = b; } };
+  errorHandler(new HttpError(429, "busy", 45), {} as never, res as never, (() => {}) as never);
+  assert.ok(code === 429 && header === "45" && (body as { message: string }).message === "busy", "429 carries a Retry-After header");
+  console.log("PASS 429 answer has Retry-After");
   console.log("ALL MODERATION SETTINGS CHECKS PASSED");
 })().catch((e) => { console.error(e); process.exit(1); });

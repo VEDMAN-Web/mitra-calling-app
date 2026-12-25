@@ -8,6 +8,7 @@ export function notFoundHandler(_req: Request, res: Response) {
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
+    if (err.retryAfterSec) res.setHeader("Retry-After", String(err.retryAfterSec));
     res.status(err.status).json({ message: err.message });
     return;
   }

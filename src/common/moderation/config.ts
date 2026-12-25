@@ -55,6 +55,12 @@ export function moderationConfig() {
     failOpen: process.env.MODERATION_FAIL_OPEN !== "false",
     // Checks running at the same time; extra uploads wait in line. Default: 2 on a server with 4+ cores, otherwise 1.
     concurrency: Math.max(1, Math.floor(envNumber("MODERATION_CONCURRENCY", AUTO_CONCURRENCY))),
+    // Videos wait in their own line, so a photo never waits behind a video. Only this many videos are checked at once.
+    videoConcurrency: Math.max(1, Math.floor(envNumber("MODERATION_VIDEO_CONCURRENCY", 1))),
+    // How many uploads may wait in each line. A new upload past this is refused at once with 429 "server busy, try again"
+    // instead of waiting minutes. (6 videos waiting is about 2 minutes of checking.)
+    maxQueueImages: Math.max(0, Math.floor(envNumber("MODERATION_MAX_QUEUE_IMAGES", 40))),
+    maxQueueVideos: Math.max(0, Math.floor(envNumber("MODERATION_MAX_QUEUE_VIDEOS", 6))),
     // CPU threads the model may use (shared by all checks running at once). Default: half of the cores, at least 1.
     // This model needs about 2.8 s per image on 1 thread. Threads are what makes one check faster.
     threads: Math.max(1, Math.floor(envNumber("MODERATION_THREADS", AUTO_THREADS))),

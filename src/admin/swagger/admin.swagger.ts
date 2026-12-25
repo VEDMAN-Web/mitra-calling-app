@@ -31,6 +31,7 @@ const spec = swaggerJsdoc({
     `${routesDir}/appLinks.routes.{ts,js}`,
     `${routesDir}/moderationSettings.routes.{ts,js}`,
     `${routesDir}/quickMessages.routes.{ts,js}`,
+    `${routesDir}/uploadLimits.routes.{ts,js}`,
   ],
 }) as any;
 
@@ -50,4 +51,5 @@ export default keepTag(spec, [
   "Admin Quick Messages",
   "Admin Dashboard",
   "Admin Razorpay",
+  "Admin Upload Limits",
 ]);

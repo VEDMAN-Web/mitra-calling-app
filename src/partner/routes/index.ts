@@ -10,6 +10,7 @@ import notificationsRoutes from "./notifications.routes";
 import safetyRoutes from "./safety.routes";
 import usersRoutes from "./users.routes";
 import appLinksRoutes from "./appLinks.routes";
+import uploadLimitsRoutes from "./uploadLimits.routes";
 
 const router = Router();
 
@@ -25,5 +26,6 @@ router.use("/", callsRoutes);
 router.use("/", chatRoutes);
 router.use("/notifications", notificationsRoutes);
 router.use("/", safetyRoutes);
+router.use("/", uploadLimitsRoutes);
 
 export default router;

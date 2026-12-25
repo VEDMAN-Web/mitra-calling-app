@@ -15,6 +15,7 @@ import quickMessagesRoutes from "./quickMessages.routes";
 import storageRoutes from "./storage.routes";
 import dashboardRoutes from "./dashboard.routes";
 import razorpayRoutes from "./razorpay.routes";
+import uploadLimitsRoutes from "./uploadLimits.routes";
 
 const router = Router();
 
@@ -34,5 +35,6 @@ router.use("/", quickMessagesRoutes);
 router.use("/", storageRoutes);
 router.use("/", dashboardRoutes);
 router.use("/", razorpayRoutes);
+router.use("/", uploadLimitsRoutes);
 
 export default router;

@@ -1,8 +1,19 @@
 import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { User } from "../../models/User";
+import { PaymentOrder } from "../../models/PaymentOrder";
 import { HttpError } from "../../common/utils/HttpError";
 import { uploadedUserFileUrl, deleteUserImage } from "../../config/upload";
+
+// Real money each user has paid (only orders Razorpay confirmed as paid), in paise.
+async function spentByUser(userIds: Types.ObjectId[]): Promise<Map<string, number>> {
+  if (userIds.length === 0) return new Map();
+  const rows = await PaymentOrder.aggregate<{ _id: Types.ObjectId; total: number }>([
+    { $match: { status: "paid", userId: { $in: userIds } } },
+    { $group: { _id: "$userId", total: { $sum: "$amountPaise" } } },
+  ]);
+  return new Map(rows.map((r) => [String(r._id), r.total]));
+}
 
 export async function listUsers(req: Request, res: Response) {
   const page = Math.max(1, Number(req.query.page) || 1);
@@ -23,7 +34,13 @@ export async function listUsers(req: Request, res: Response) {
     User.countDocuments(filter),
   ]);
 
-  res.json({ page, limit, total, users });
+  const spent = await spentByUser(users.map((u) => u._id));
+  res.json({
+    page,
+    limit,
+    total,
+    users: users.map((u) => ({ ...u.toJSON(), totalSpentPaise: spent.get(String(u._id)) ?? 0 })),
+  });
 }
 
 export async function getUser(req: Request, res: Response) {
@@ -33,7 +50,8 @@ export async function getUser(req: Request, res: Response) {
   const user = await User.findById(id);
   if (!user) throw new HttpError(404, "User not found");
 
-  res.json({ user });
+  const spent = await spentByUser([user._id]);
+  res.json({ user: { ...user.toJSON(), totalSpentPaise: spent.get(String(user._id)) ?? 0 } });
 }
 
 export async function createUser(req: Request, res: Response) {

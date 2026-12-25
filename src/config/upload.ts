@@ -1,10 +1,11 @@
 import fs from "fs";
 import path from "path";
 import multer from "multer";
-import { NextFunction, Request, Response } from "express";
+import { NextFunction, Request, RequestHandler, Response } from "express";
 import { HttpError } from "../common/utils/HttpError";
 import { uploadToStorage, isStorageUrl, deleteFromStorage } from "../common/utils/storage";
 import { getChatImageMaxMb } from "../shared/services/callRate.service";
+import { getUploadLimits, UploadLimitsConfig } from "../shared/services/uploadLimits.service";
 
 export { toAbsoluteMediaUrl } from "../common/utils/storage";
 
@@ -41,52 +42,67 @@ export const uploadUserImage = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-export const uploadPartnerAssets = multer({
+// Partner photo/video uploads: the max size is read from the admin-configured upload limits on every request.
+function limitedUpload(limit: keyof UploadLimitsConfig, label: string, options: multer.Options) {
+  const handle =
+    (run: (uploader: multer.Multer) => RequestHandler): RequestHandler =>
+    async (req, res, next) => {
+      let maxMb: number;
+      try {
+        maxMb = (await getUploadLimits())[limit];
+      } catch (err) {
+        next(err);
+        return;
+      }
+
+      const uploader = multer({ ...options, limits: { fileSize: Math.round(maxMb * 1024 * 1024) } });
+      run(uploader)(req, res, (err?: unknown) => {
+        if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+          next(new HttpError(400, `${label} size must not exceed ${maxMb} MB`));
+          return;
+        }
+        next(err);
+      });
+    };
+
+  return {
+    single: (field: string) => handle((uploader) => uploader.single(field)),
+    fields: (fields: multer.Field[]) => handle((uploader) => uploader.fields(fields)),
+  };
+}
+
+function onlyType(type: "image" | "video", message: string): multer.Options["fileFilter"] {
+  return (_req, file, cb) => {
+    if (!file.mimetype.startsWith(`${type}/`)) {
+      cb(new HttpError(400, message));
+      return;
+    }
+    cb(null, true);
+  };
+}
+
+export const uploadPartnerAvatar = limitedUpload("profilePhotoMaxMb", "Profile photo", {
   storage: makeStorage(PARTNER_DOCS_DIR),
-  limits: { fileSize: 2 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (!file.mimetype.startsWith("image/")) {
-      cb(new HttpError(400, "assets must be image files"));
-      return;
-    }
-    cb(null, true);
-  },
 });
 
-export const uploadPartnerPreviewVideo = multer({
+export const uploadPartnerAssets = limitedUpload("galleryImageMaxMb", "Gallery image", {
+  storage: makeStorage(PARTNER_DOCS_DIR),
+  fileFilter: onlyType("image", "assets must be image files"),
+});
+
+export const uploadPartnerPreviewVideo = limitedUpload("previewVideoMaxMb", "Preview video", {
   storage: makeStorage(PARTNER_PREVIEW_CLIPS_DIR),
-  limits: { fileSize: 200 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (!file.mimetype.startsWith("video/")) {
-      cb(new Error("previewVideo must be a video file"));
-      return;
-    }
-    cb(null, true);
-  },
+  fileFilter: onlyType("video", "previewVideo must be a video file"),
 });
 
-export const uploadPartnerVideos = multer({
+export const uploadPartnerVideos = limitedUpload("profileVideoMaxMb", "Profile video", {
   storage: makeStorage(PARTNER_PREVIEW_CLIPS_DIR),
-  limits: { fileSize: 100 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (!file.mimetype.startsWith("video/")) {
-      cb(new HttpError(400, "videos must be video files"));
-      return;
-    }
-    cb(null, true);
-  },
+  fileFilter: onlyType("video", "videos must be video files"),
 });
 
-export const uploadPartnerReel = multer({
+export const uploadPartnerReel = limitedUpload("reelMaxMb", "Reel", {
   storage: makeStorage(PARTNER_REELS_DIR),
-  limits: { fileSize: 50 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (!file.mimetype.startsWith("video/")) {
-      cb(new HttpError(400, "reel must be a video file"));
-      return;
-    }
-    cb(null, true);
-  },
+  fileFilter: onlyType("video", "reel must be a video file"),
 });
 
 export const uploadPartnersCsv = multer({
@@ -96,26 +112,6 @@ export const uploadPartnersCsv = multer({
     const isCsv = file.mimetype === "text/csv" || file.mimetype === "application/vnd.ms-excel" || /\.csv$/i.test(file.originalname);
     if (!isCsv) {
       cb(new HttpError(400, "file must be a CSV file"));
-      return;
-    }
-    cb(null, true);
-  },
-});
-
-const VIDEO_FIELDS = new Set(["previewVideo", "videos"]);
-
-export const uploadPartnerMedia = multer({
-  storage: multer.diskStorage({
-    destination: (_req, file, cb) => cb(null, VIDEO_FIELDS.has(file.fieldname) ? PARTNER_PREVIEW_CLIPS_DIR : PARTNER_DOCS_DIR),
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname);
-      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
-    },
-  }),
-  limits: { fileSize: 200 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (VIDEO_FIELDS.has(file.fieldname) && !file.mimetype.startsWith("video/")) {
-      cb(new Error(`${file.fieldname} must be a video file`));
       return;
     }
     cb(null, true);

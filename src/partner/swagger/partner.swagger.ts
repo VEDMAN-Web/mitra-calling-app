@@ -53,6 +53,7 @@ Sending via \`POST /partners/chats/{conversationId}/messages\` also triggers a \
     `${routesDir}/safety.routes.{ts,js}`,
     `${routesDir}/users.routes.{ts,js}`,
     `${routesDir}/appLinks.routes.{ts,js}`,
+    `${routesDir}/uploadLimits.routes.{ts,js}`,
   ],
 });
 
