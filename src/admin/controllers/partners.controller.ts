@@ -145,6 +145,8 @@ export async function bulkImportPartners(req: Request, res: Response) {
       columns: (header: string[]) => header.map((h) => h.trim().toLowerCase()),
       skip_empty_lines: true,
       trim: true,
+      // A row with fewer cells than the header (common when a sheet is edited by hand) must not reject the whole file.
+      relax_column_count: true,
     });
   } catch (err) {
     throw new HttpError(400, `Invalid CSV: ${(err as Error).message}`);
