@@ -10,6 +10,7 @@ import partnerSwaggerSpec from "./partner/swagger/partner.swagger";
 import adminSwaggerSpec from "./admin/swagger/admin.swagger";
 import { errorHandler, notFoundHandler } from "./common/middleware/errorHandler";
 import { initChatSocket } from "./sockets/chat.socket";
+import { connectedIds } from "./sockets/connections";
 import { UPLOADS_ROOT } from "./config/upload";
 import { sweepOnStartup } from "./shared/services/presence.service";
 import { markStaleRingingCallsMissed } from "./sockets/calls.socket";
@@ -37,6 +38,14 @@ app.use(
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+// How many people have each app open at this moment. For the SparkBeta admin panel on this same server only:
+// requests from outside arrive through nginx (which adds X-Real-IP) or from another address.
+app.get("/live", (req, res, next) => {
+  const from = req.socket.remoteAddress ?? "";
+  if (req.headers["x-real-ip"] || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(from)) return next();
+  res.json({ users: connectedIds("user").length, partners: connectedIds("partner").length });
 });
 
 app.use("/uploads", express.static(UPLOADS_ROOT));
