@@ -275,17 +275,39 @@ class _MediaHeader extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // The photo stays under the carousel: it is the Hero image and
-          // the media placeholder while the details load.
-          Hero(
-            tag: profileHeroTag(profile.id),
-            child: NetworkImageFallback(url: profile.imageUrl),
-          ),
-          if (status == ProfileDetailsStatus.loaded)
+          if (status == ProfileDetailsStatus.loading)
+            const Shimmer(
+              child: ShimmerBox(
+                radius: 0,
+                width: double.infinity,
+                height: double.infinity,
+              ),
+            )
+          else if (status == ProfileDetailsStatus.loaded)
             ProfileMediaCarousel(
               media: profile.media,
-              poster: NetworkImageFallback(url: profile.imageUrl),
+              poster: NetworkImageFallback(
+                url: profile.imageUrl,
+                placeholder: const Shimmer(
+                  child: ShimmerBox(
+                    radius: 0,
+                    width: double.infinity,
+                    height: double.infinity,
+                  ),
+                ),
+              ),
               indicatorBottom: AppDimensions.md + _sheetOverlap,
+            )
+          else
+            NetworkImageFallback(
+              url: profile.imageUrl,
+              placeholder: const Shimmer(
+                child: ShimmerBox(
+                  radius: 0,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
+              ),
             ),
           // Keeps the status bar readable on any photo.
           const Positioned(
