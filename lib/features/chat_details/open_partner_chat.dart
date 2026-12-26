@@ -29,6 +29,7 @@ Future<void> openPartnerChat(
   bool replaceExistingChat = false,
   bool reloadIfSamePartner = false,
   VoidCallback? onBeforeNavigate,
+  VoidCallback? onAfterPush,
 }) async {
   if (partnerId.isEmpty) return;
   final navigator = Navigator.of(context, rootNavigator: rootNavigator);
@@ -81,13 +82,16 @@ Future<void> openPartnerChat(
     unread: found?.unread ?? 0,
   );
   onBeforeNavigate?.call();
+  final Future<Object?> routeFuture;
   if (replaceExistingChat) {
-    await navigator.pushNamedAndRemoveUntil(
+    routeFuture = navigator.pushNamedAndRemoveUntil(
       AppRoutes.chatDetails,
       (route) => route.settings.name == AppRoutes.home || route.isFirst,
       arguments: chat,
     );
   } else {
-    await navigator.pushNamed(AppRoutes.chatDetails, arguments: chat);
+    routeFuture = navigator.pushNamed(AppRoutes.chatDetails, arguments: chat);
   }
+  onAfterPush?.call();
+  await routeFuture;
 }

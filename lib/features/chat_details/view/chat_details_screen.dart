@@ -22,6 +22,7 @@ import '../../../data/models/chat_preview.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
+import '../../../data/repositories/discover_repository.dart';
 import '../../gift/view/send_gift_sheet.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../video_call/view/call_limit_dialog.dart';
@@ -42,11 +43,18 @@ class ChatDetailsScreen extends StatelessWidget {
     return MultiBlocProvider(
       providers: [
         BlocProvider(
-          create: (ctx) => ChatDetailsBloc(
-            repository: ctx.read<ChatRepository>(),
-            conversationId: chat.id,
-            partnerId: chat.partnerId,
-          )..add(const ChatDetailsLoaded()),
+          create: (ctx) {
+            DiscoverRepository? discover;
+            try {
+              discover = ctx.read<DiscoverRepository>();
+            } catch (_) {}
+            return ChatDetailsBloc(
+              repository: ctx.read<ChatRepository>(),
+              discoverRepository: discover,
+              conversationId: chat.id,
+              partnerId: chat.partnerId,
+            )..add(const ChatDetailsLoaded());
+          },
         ),
         // The header's diamond balance (this screen is opened above Home, so
         // it seeds from DiamondRepository and silently refreshes from API).

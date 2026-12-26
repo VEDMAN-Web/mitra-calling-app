@@ -143,6 +143,8 @@ class _FakeDirectEngine implements RealCallEngine, DirectVideoCallEngine {
 
   @override
   Future<void> switchCamera() async {}
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {}
 
   @override
   Widget localView() => const SizedBox();
@@ -453,14 +455,6 @@ void main() {
         });
         await tester.pump();
         expect(balances, [140]);
-
-        // Speaker button toggles direct video audio volume.
-        await tester.tap(find.byKey(const ValueKey('call-speaker')));
-        await tester.pump();
-        expect(player.log.last, 'vol=0.0');
-        await tester.tap(find.byKey(const ValueKey('call-speaker')));
-        await tester.pump();
-        expect(player.log.last, 'vol=1.0');
 
         // Hangup stops & disposes video player, emits call:end, and leaves Agora on dispose.
         await tester.tap(find.byKey(const ValueKey('call-end')));

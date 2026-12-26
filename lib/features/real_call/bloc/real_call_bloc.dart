@@ -63,6 +63,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     on<RealCallAcceptPressed>(_onAcceptPressed);
     on<RealCallDeclinePressed>(_onDeclinePressed);
     on<RealCallMuteToggled>(_onMuteToggled);
+    on<RealCallCameraToggled>(_onCameraToggled);
     on<RealCallCameraFlipped>((_, _) => _engine.switchCamera());
     on<_RealCallSocketEvent>(_onSocketEvent);
     on<_RealCallEngineEvent>(_onEngineEvent);
@@ -1094,6 +1095,16 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     final muted = !state.isMuted;
     emit(state.copyWith(isMuted: muted));
     await _engine.setMuted(muted);
+  }
+
+  Future<void> _onCameraToggled(
+    RealCallCameraToggled event,
+    Emitter<RealCallState> emit,
+  ) async {
+    if (state.status != RealCallStatus.active) return;
+    final next = !state.isCameraOff;
+    emit(state.copyWith(isCameraOff: next));
+    await _engine.setVideoEnabled(!next);
   }
 
   static String _endedMessage(String reason, int seconds) {

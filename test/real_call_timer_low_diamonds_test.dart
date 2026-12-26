@@ -73,6 +73,8 @@ class _FakeEngine implements RealCallEngine {
 
   @override
   Future<void> switchCamera() async {}
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {}
 
   @override
   Future<void> joinAsViewer({

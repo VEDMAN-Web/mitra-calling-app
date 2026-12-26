@@ -14,6 +14,7 @@ class RealCallState extends Equatable {
     this.publisherUid,
     this.seconds = 0,
     this.isMuted = false,
+    this.isCameraOff = false,
     this.endNotice = 0,
     this.endMessage,
     this.noAnswerNotice = 0,
@@ -58,6 +59,7 @@ class RealCallState extends Equatable {
   /// Time in the channel (shown on the call screen).
   final int seconds;
   final bool isMuted;
+  final bool isCameraOff;
 
   /// New each time a call ended; [endMessage] says how (declined, no
   /// answer, ended, an error...).
@@ -150,6 +152,7 @@ class RealCallState extends Equatable {
     int? publisherUid,
     int? seconds,
     bool? isMuted,
+    bool? isCameraOff,
     int? noAnswerNotice,
     int? diamondBalance,
     bool? isFreeCall,
@@ -174,6 +177,7 @@ class RealCallState extends Equatable {
     publisherUid: publisherUid ?? this.publisherUid,
     seconds: seconds ?? this.seconds,
     isMuted: isMuted ?? this.isMuted,
+    isCameraOff: isCameraOff ?? this.isCameraOff,
     endNotice: endNotice,
     endMessage: endMessage,
     noAnswerNotice: noAnswerNotice ?? this.noAnswerNotice,
@@ -212,6 +216,7 @@ class RealCallState extends Equatable {
     publisherUid,
     seconds,
     isMuted,
+    isCameraOff,
     endNotice,
     endMessage,
     noAnswerNotice,

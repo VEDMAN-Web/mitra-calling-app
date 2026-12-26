@@ -266,6 +266,8 @@ class _Engine implements RealCallEngine {
 
   @override
   Future<void> switchCamera() async {}
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {}
 
   @override
   Widget localView() => const SizedBox();

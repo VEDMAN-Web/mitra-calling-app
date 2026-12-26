@@ -214,33 +214,6 @@ class _TopBadges extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 10),
-          Container(
-            key: const ValueKey('recorded-video-badge'),
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
-            decoration: BoxDecoration(
-              gradient: AppColors.goldGradient,
-              borderRadius: BorderRadius.circular(AppDimensions.radiusPill),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.play_circle_outline_rounded,
-                  size: 16,
-                  color: AppColors.onGold,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  AppStrings.recordedVideo,
-                  style: AppTypography.caption.copyWith(
-                    color: AppColors.onGold,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

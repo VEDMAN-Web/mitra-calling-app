@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +10,7 @@ import '../../../core/network/chat_log.dart';
 import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/chat_message.dart';
 import '../../../data/repositories/chat_repository.dart';
+import '../../../data/repositories/discover_repository.dart';
 
 part 'chat_details_event.dart';
 part 'chat_details_state.dart';
@@ -20,9 +22,11 @@ part 'chat_details_state.dart';
 class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
   ChatDetailsBloc({
     required ChatRepository repository,
+    DiscoverRepository? discoverRepository,
     required String conversationId,
     this.partnerId = '',
   }) : _repository = repository,
+       _discoverRepository = discoverRepository,
        _conversationId = conversationId,
        super(const ChatDetailsState()) {
     on<ChatDetailsLoaded>(_onLoaded);
@@ -48,6 +52,10 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
   static const int pageSize = 30;
 
   final ChatRepository _repository;
+  final DiscoverRepository? _discoverRepository;
+  static final Random _random = Random();
+  static final Map<String, Timer> _fakeReplyTimers = {};
+  static final Map<String, bool> _isRealPartnerCache = {};
 
   /// The other person (finds the conversation when it did not exist yet).
   final String partnerId;
@@ -272,6 +280,7 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
           messages: merge(state.messages, [saved]),
         ),
       );
+      _scheduleFakePartnerReply();
     } catch (e, stack) {
       ChatLog.failure(
         'send failed (conversationId=${_conversationId.isEmpty ? '-' : _conversationId}, '
@@ -314,6 +323,7 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
           messages: merge(state.messages, [saved]),
         ),
       );
+      _scheduleFakePartnerReply();
     } catch (e, stack) {
       ChatLog.failure(
         'image send failed (conversationId=$_conversationId)',
@@ -333,6 +343,76 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
         errorMessage = _message(e);
       }
       emit(state.copyWith(isSendingImage: false, sendError: errorMessage));
+    }
+  }
+
+  void _scheduleFakePartnerReply() {
+    final pid = partnerId;
+    final discover = _discoverRepository;
+    if (pid.isEmpty || discover == null) return;
+    final repository = _repository;
+    final convId = _conversationId;
+    _fakeReplyTimers[pid]?.cancel();
+    _fakeReplyTimers[pid] = Timer(const Duration(seconds: 5), () {
+      _fakeReplyTimers.remove(pid);
+      unawaited(
+        _deliverFakePartnerReply(
+          repository: repository,
+          discover: discover,
+          partnerId: pid,
+          onSaved: (savedConvId, savedMsg) {
+            if (isClosed) return;
+            if (savedMsg != null) {
+              add(
+                ChatDetailsMessageReceived(
+                  IncomingChatMessage(
+                    conversationId: savedConvId.isNotEmpty
+                        ? savedConvId
+                        : convId,
+                    message: savedMsg,
+                  ),
+                ),
+              );
+            } else {
+              add(const ChatDetailsResynced());
+            }
+          },
+        ),
+      );
+    });
+  }
+
+  static Future<void> _deliverFakePartnerReply({
+    required ChatRepository repository,
+    required DiscoverRepository discover,
+    required String partnerId,
+    required void Function(String conversationId, ChatMessage? message) onSaved,
+  }) async {
+    var isReal = _isRealPartnerCache[partnerId];
+    if (isReal == null) {
+      try {
+        final details = await discover.getPartnerDetails(partnerId);
+        isReal = details.profile.isReal;
+        _isRealPartnerCache[partnerId] = isReal;
+      } catch (_) {
+        return;
+      }
+    }
+    if (isReal) return;
+    try {
+      var choices = await repository.getQuickMessages();
+      if (choices.isEmpty) {
+        choices = AppStrings.simulatedPartnerMessages;
+      }
+      if (choices.isEmpty) return;
+      final text = choices[_random.nextInt(choices.length)];
+      final saved = await repository.sendPartnerMessageWithResult(
+        partnerId: partnerId,
+        message: text,
+      );
+      onSaved(saved.conversationId, saved.message);
+    } catch (e, stack) {
+      ChatLog.failure('fake partner reply failed', e, stack);
     }
   }
 

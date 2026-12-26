@@ -341,8 +341,10 @@ class _VideoCallViewState extends State<VideoCallScreen>
   // Own camera.
   List<CameraDescription> _cameras = const [];
   CameraController? _camera;
+  CameraDescription? _lastCameraDescription;
   bool _cameraAllowed = false;
   bool _cameraUnavailable = false;
+  bool _cameraOff = false;
   bool _switchingCamera = false;
 
   // Own microphone: really open while unmuted, closed while muted.
@@ -351,7 +353,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
 
   // Controls.
   bool _muted = true;
-  bool _speakerOn = true;
+  final bool _speakerOn = true;
 
   bool _closed = false;
   bool _requestingPermissions = false;
@@ -1352,8 +1354,40 @@ class _VideoCallViewState extends State<VideoCallScreen>
     }
     setState(() {
       _camera = controller;
+      _lastCameraDescription = description;
       _cameraUnavailable = false;
     });
+  }
+
+  Future<void> _toggleCamera() async {
+    if (_switchingCamera || !_cameraAllowed || _cameraUnavailable) return;
+    _switchingCamera = true;
+    final turningOff = !_cameraOff;
+    AnalyticsService.instance.buttonTap(
+      turningOff ? 'video_call_camera_off' : 'video_call_camera_on',
+    );
+    if (turningOff) {
+      final current = _camera;
+      setState(() {
+        _cameraOff = true;
+        _camera = null;
+      });
+      await current?.dispose();
+    } else {
+      setState(() => _cameraOff = false);
+      final target =
+          _lastCameraDescription ??
+          (_cameras.isNotEmpty
+              ? _cameras.firstWhere(
+                  (c) => c.lensDirection == CameraLensDirection.front,
+                  orElse: () => _cameras.first,
+                )
+              : null);
+      if (target != null && mounted && !_closed) {
+        await _openCamera(target);
+      }
+    }
+    _switchingCamera = false;
   }
 
   Future<void> _flipCamera() async {
@@ -1447,25 +1481,6 @@ class _VideoCallViewState extends State<VideoCallScreen>
   }
 
   CameraDescription? _resumeWith;
-
-  /// Speaker on: the partner is heard. Speaker off: the stream is silent.
-  void _toggleSpeaker() {
-    setState(() => _speakerOn = !_speakerOn);
-    AnalyticsService.instance.buttonTap('video_call_speaker_toggle');
-    ChatLog.fakeCall(
-      'speaker toggled speakerOn=$_speakerOn isDirectVideo=$_isDirectVideo',
-      partnerId: widget.profile.id,
-      channel: _callId,
-    );
-    if (_isDirectVideo) {
-      if (_speakerOn) {
-        unawaited(_prepareDirectAudioFocus());
-      }
-      unawaited(_directVideoPlayer?.setVolume(_speakerOn ? 1.0 : 0.0));
-    } else {
-      unawaited(_agoraEngine.setRemoteAudioMuted(!_speakerOn));
-    }
-  }
 
   bool _micBusy = false;
 
@@ -1628,13 +1643,14 @@ class _VideoCallViewState extends State<VideoCallScreen>
                       ),
                     _CallControls(
                       muted: _muted,
-                      speakerOn: _speakerOn,
-                      canFlip: _camera != null && _cameras.length > 1,
+                      cameraOff: _cameraOff,
+                      canToggleCamera: _cameraAllowed && !_cameraUnavailable,
+                      canFlip: !_cameraOff && _camera != null && _cameras.length > 1,
                       showEmoji: _playbackStarted && _emojis.isNotEmpty,
                       emojiOpen: _emojiPickerOpen,
                       onEmojiToggle: _toggleEmojiPicker,
                       onMute: _toggleMute,
-                      onSpeaker: _toggleSpeaker,
+                      onCameraToggle: _toggleCamera,
                       onFlip: _flipCamera,
                       onEnd: _onEndPressed,
                     ),
@@ -1643,9 +1659,12 @@ class _VideoCallViewState extends State<VideoCallScreen>
               ),
               _SelfPreview(
                 camera: _camera,
-                showCameraOff: !_cameraAllowed || _cameraUnavailable,
+                showCameraOff: _cameraOff || !_cameraAllowed || _cameraUnavailable,
                 muted: _muted,
                 micLevel: _mic.level,
+                onTap: _cameraAllowed && !_cameraUnavailable
+                    ? _toggleCamera
+                    : null,
               ),
             ],
           ),
@@ -1780,29 +1799,6 @@ class _CallHeader extends StatelessWidget {
                           ],
                         ],
                       ),
-                      const SizedBox(height: 1),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.lock_rounded,
-                            size: 11,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              recorded
-                                  ? AppStrings.recordedVideo
-                                  : AppStrings.videoCallLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.captionSmall.copyWith(
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
                     ],
                   ),
                 ),
@@ -1822,11 +1818,13 @@ class _SelfPreview extends StatelessWidget {
     required this.showCameraOff,
     required this.muted,
     required this.micLevel,
+    this.onTap,
   });
 
   final CameraController? camera;
   final bool showCameraOff;
   final bool muted;
+  final VoidCallback? onTap;
 
   /// Live microphone loudness (0..1) while unmuted.
   final ValueListenable<double> micLevel;
@@ -1886,7 +1884,9 @@ class _SelfPreview extends StatelessWidget {
     return Positioned(
       top: MediaQuery.paddingOf(context).top + AppDimensions.md,
       right: AppDimensions.lg,
-      child: Container(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
         key: const ValueKey('video-call-self-preview'),
         width: _width,
         height: _height,
@@ -1926,6 +1926,7 @@ class _SelfPreview extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -1933,10 +1934,11 @@ class _SelfPreview extends StatelessWidget {
 class _CallControls extends StatelessWidget {
   const _CallControls({
     required this.muted,
-    required this.speakerOn,
+    this.cameraOff = false,
+    this.canToggleCamera = false,
     required this.canFlip,
     required this.onMute,
-    required this.onSpeaker,
+    this.onCameraToggle,
     required this.onFlip,
     required this.onEnd,
     this.showEmoji = false,
@@ -1945,12 +1947,13 @@ class _CallControls extends StatelessWidget {
   });
 
   final bool muted;
-  final bool speakerOn;
+  final bool cameraOff;
+  final bool canToggleCamera;
   final bool canFlip;
   final bool showEmoji;
   final bool emojiOpen;
   final VoidCallback onMute;
-  final VoidCallback onSpeaker;
+  final VoidCallback? onCameraToggle;
   final VoidCallback onFlip;
   final VoidCallback onEnd;
   final VoidCallback? onEmojiToggle;
@@ -1973,22 +1976,24 @@ class _CallControls extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             _ControlButton(
-              key: const ValueKey('call-speaker'),
-              icon: speakerOn
-                  ? Icons.volume_up_rounded
-                  : Icons.volume_down_rounded,
-              label: AppStrings.callSpeaker,
-              active: speakerOn,
-              compact: compact,
-              onTap: onSpeaker,
-            ),
-            _ControlButton(
               key: const ValueKey('call-flip'),
               icon: Icons.cameraswitch_rounded,
               label: AppStrings.callFlip,
               active: false,
               compact: compact,
               onTap: canFlip ? onFlip : null,
+            ),
+            _ControlButton(
+              key: const ValueKey('call-camera'),
+              icon: cameraOff
+                  ? Icons.videocam_off_rounded
+                  : Icons.videocam_rounded,
+              label: cameraOff
+                  ? AppStrings.callCameraOn
+                  : AppStrings.callCameraOff,
+              active: cameraOff,
+              compact: compact,
+              onTap: canToggleCamera ? onCameraToggle : null,
             ),
             _ControlButton(
               key: const ValueKey('call-mute'),

@@ -388,6 +388,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   Future<void> _openIncomingCallChat(
     ProfileModel partner, {
     String? conversationId,
+    bool showDiamondPurchase = false,
   }) async {
     if (!mounted || _openingIncomingCallChat || partner.id.isEmpty) return;
     _openingIncomingCallChat = true;
@@ -406,19 +407,45 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             context.read<HomeBloc>().add(const HomeTabChanged(2));
           }
         },
+        onAfterPush: showDiamondPurchase ? _showPurchaseDialogAfterCallCut : null,
       );
     } finally {
       _openingIncomingCallChat = false;
     }
   }
 
+  void _showPurchaseDialogAfterCallCut() {
+    if (!mounted || !_appActive || _ranOutDialogOpen) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_appActive || _ranOutDialogOpen) return;
+      final dialogContext = appNavigatorKey.currentContext ?? context;
+      if (!dialogContext.mounted) return;
+      _ranOutDialogOpen = true;
+      final diamonds = context.read<DiamondBloc>();
+      unawaited(
+        showDiamondPurchaseDialog(dialogContext)
+            .then((balance) {
+              if (balance != null && !diamonds.isClosed) {
+                diamonds.add(DiamondBalanceUpdated(balance));
+                diamonds.add(const DiamondBalanceRequested(silent: true));
+              }
+            })
+            .whenComplete(() => _ranOutDialogOpen = false),
+      );
+    });
+  }
+
   /// Sends a fake partner message (when applicable) and redirects to that
-  /// partner's chat details screen.
+  /// partner's chat details screen, then shows the diamond purchase dialog.
   Future<void> _openPartnerChatWithFakeMessage(ProfileModel partner) async {
     if (!mounted || !_appActive || partner.id.isEmpty) return;
     final conversationId = await _sendAfterCallMessage(partner);
     if (!mounted || !_appActive) return;
-    await _openIncomingCallChat(partner, conversationId: conversationId);
+    await _openIncomingCallChat(
+      partner,
+      conversationId: conversationId,
+      showDiamondPurchase: true,
+    );
   }
 
   /// Offers diamonds once the call screen is gone: the free seconds with

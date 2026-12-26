@@ -206,6 +206,8 @@ class _CallEngine implements RealCallEngine {
 
   @override
   Future<void> switchCamera() async {}
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {}
 }
 
 Future<({ _Api api, _CallEngine engine, FakeCheckout checkout })> _pumpHome(

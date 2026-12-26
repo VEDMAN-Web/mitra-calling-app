@@ -422,6 +422,7 @@ class _RealCallScreenState extends State<RealCallScreen> {
                             ),
                           _Controls(
                             muted: state.isMuted,
+                            cameraOff: state.isCameraOff,
                             canFlip: inChannel,
                             showEmoji: inChannel && _emojis.isNotEmpty,
                             emojiOpen: _emojiPickerOpen,
@@ -429,6 +430,9 @@ class _RealCallScreenState extends State<RealCallScreen> {
                             onMute: () => context.read<RealCallBloc>().add(
                               const RealCallMuteToggled(),
                             ),
+                            onCameraToggle: () => context
+                                .read<RealCallBloc>()
+                                .add(const RealCallCameraToggled()),
                             onFlip: () => context.read<RealCallBloc>().add(
                               const RealCallCameraFlipped(),
                             ),
@@ -446,21 +450,49 @@ class _RealCallScreenState extends State<RealCallScreen> {
                     Positioned(
                       top: MediaQuery.paddingOf(context).top + AppDimensions.md,
                       right: AppDimensions.lg,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          key: const ValueKey('real-call-self'),
-                          width: 106,
-                          height: 150,
-                          decoration: BoxDecoration(
-                            color: AppColors.vipDark,
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              width: 2,
+                      child: GestureDetector(
+                        onTap: inChannel
+                            ? () => context.read<RealCallBloc>().add(
+                                const RealCallCameraToggled(),
+                              )
+                            : null,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            key: const ValueKey('real-call-self'),
+                            width: 106,
+                            height: 150,
+                            decoration: BoxDecoration(
+                              color: AppColors.vipDark,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                width: 2,
+                              ),
+                              borderRadius: BorderRadius.circular(24),
                             ),
-                            borderRadius: BorderRadius.circular(24),
+                            child: state.isCameraOff
+                                ? Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.videocam_off_rounded,
+                                          color: Colors.white70,
+                                          size: 24,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          AppStrings.videoCallCameraOff,
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : widget.engine.localView(),
                           ),
-                          child: widget.engine.localView(),
                         ),
                       ),
                     ),
@@ -618,8 +650,10 @@ class _IncomingControls extends StatelessWidget {
 class _Controls extends StatelessWidget {
   const _Controls({
     required this.muted,
+    this.cameraOff = false,
     required this.canFlip,
     required this.onMute,
+    this.onCameraToggle,
     required this.onFlip,
     required this.onEnd,
     this.showEmoji = false,
@@ -628,10 +662,12 @@ class _Controls extends StatelessWidget {
   });
 
   final bool muted;
+  final bool cameraOff;
   final bool canFlip;
   final bool showEmoji;
   final bool emojiOpen;
   final VoidCallback onMute;
+  final VoidCallback? onCameraToggle;
   final VoidCallback onFlip;
   final VoidCallback onEnd;
   final VoidCallback? onEmojiToggle;
@@ -653,7 +689,18 @@ class _Controls extends StatelessWidget {
               key: const ValueKey('real-call-flip'),
               icon: Icons.cameraswitch_rounded,
               label: AppStrings.callFlip,
-              onTap: canFlip ? onFlip : null,
+              onTap: canFlip && !cameraOff ? onFlip : null,
+            ),
+            _Button(
+              key: const ValueKey('real-call-camera'),
+              icon: cameraOff
+                  ? Icons.videocam_off_rounded
+                  : Icons.videocam_rounded,
+              label: cameraOff
+                  ? AppStrings.callCameraOn
+                  : AppStrings.callCameraOff,
+              active: cameraOff,
+              onTap: canFlip ? onCameraToggle : null,
             ),
             _Button(
               key: const ValueKey('real-call-mute'),

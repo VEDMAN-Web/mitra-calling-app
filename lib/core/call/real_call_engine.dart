@@ -67,6 +67,7 @@ abstract class RealCallEngine {
 
   Future<void> setMuted(bool muted);
   Future<void> switchCamera();
+  Future<void> setVideoEnabled(bool enabled) async {}
 
   /// The camera preview (empty until joined).
   Widget localView();
@@ -719,6 +720,14 @@ class AgoraRealCallEngine
 
   @override
   Future<void> switchCamera() async => _engine?.switchCamera();
+
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {
+    final engine = _engine;
+    if (engine == null) return;
+    await engine.muteLocalVideoStream(!enabled);
+    await engine.enableLocalVideo(enabled);
+  }
 
   @override
   Widget localView() {

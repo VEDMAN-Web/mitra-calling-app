@@ -54,6 +54,10 @@ class RealCallMuteToggled extends RealCallEvent {
   const RealCallMuteToggled();
 }
 
+class RealCallCameraToggled extends RealCallEvent {
+  const RealCallCameraToggled();
+}
+
 class RealCallCameraFlipped extends RealCallEvent {
   const RealCallCameraFlipped();
 }

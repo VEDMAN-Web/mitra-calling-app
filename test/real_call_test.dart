@@ -80,6 +80,8 @@ class _Engine implements RealCallEngine {
 
   @override
   Future<void> switchCamera() async => log.add('flip');
+  @override
+  Future<void> setVideoEnabled(bool enabled) async {}
 
   @override
   Future<void> joinAsViewer({
