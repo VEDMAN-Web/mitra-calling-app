@@ -105,20 +105,41 @@ class _RingBackdropState extends State<RingBackdrop> {
   @override
   Widget build(BuildContext context) {
     final video = _controller;
+    final photoUrl = widget.photoUrl;
+    final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
     return Stack(
       fit: StackFit.expand,
       children: [
         const DecoratedBox(
           decoration: BoxDecoration(gradient: AppColors.nightGradient),
         ),
-        if (widget.photoUrl != null) SoftPhoto(url: widget.photoUrl),
-        const DecoratedBox(
+        if (hasPhoto)
+          NetworkImageFallback(
+            url: photoUrl,
+            fit: BoxFit.cover,
+            placeholder: const SizedBox.expand(),
+            fallback: const SizedBox.expand(),
+          ),
+        // Subtle top and bottom theme scrim keeps white text and controls
+        // readable while leaving the full-screen photo clear in the middle.
+        DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xB34A1A7A), Color(0x8A5A1F86), Color(0xE61C0838)],
-              stops: [0, 0.48, 1],
+              colors: hasPhoto
+                  ? const [
+                      Color(0x991C0838),
+                      Color(0x001C0838),
+                      Color(0x001C0838),
+                      Color(0xE61C0838),
+                    ]
+                  : const [
+                      Color(0xB34A1A7A),
+                      Color(0x8A5A1F86),
+                      Color(0xE61C0838),
+                    ],
+              stops: hasPhoto ? const [0, 0.24, 0.52, 1] : const [0, 0.48, 1],
             ),
           ),
         ),

@@ -67,7 +67,7 @@ class MessageNotificationBloc
   static const int backgroundBatch = 60;
 
   /// Time between two notifications.
-  static const Duration interval = Duration(minutes: 30);
+  static const Duration interval = Duration(minutes: 5);
 
   /// Messages a partner may send (picked at random), in the current
   /// language.

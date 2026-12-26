@@ -26,9 +26,24 @@ Future<void> openPartnerChat(
   String avatar = '',
   String? conversationId,
   bool rootNavigator = false,
+  bool replaceExistingChat = false,
+  bool reloadIfSamePartner = false,
+  VoidCallback? onBeforeNavigate,
 }) async {
   if (partnerId.isEmpty) return;
   final navigator = Navigator.of(context, rootNavigator: rootNavigator);
+  Route<dynamic>? topRoute;
+  navigator.popUntil((route) {
+    topRoute = route;
+    return true;
+  });
+  final topArgs = topRoute?.settings.arguments;
+  if (!reloadIfSamePartner &&
+      topRoute?.settings.name == AppRoutes.chatDetails &&
+      topArgs is ChatPreview &&
+      topArgs.partnerId == partnerId) {
+    return;
+  }
   final messenger = ScaffoldMessenger.of(context);
   final chatRepo = context.read<ChatRepository>();
   final loadedChats = _maybeRead<HomeActions>(context)?.loadedChats ?? const [];
@@ -65,5 +80,14 @@ Future<void> openPartnerChat(
     time: found?.time ?? '',
     unread: found?.unread ?? 0,
   );
-  await navigator.pushNamed(AppRoutes.chatDetails, arguments: chat);
+  onBeforeNavigate?.call();
+  if (replaceExistingChat) {
+    await navigator.pushNamedAndRemoveUntil(
+      AppRoutes.chatDetails,
+      (route) => route.settings.name == AppRoutes.home || route.isFirst,
+      arguments: chat,
+    );
+  } else {
+    await navigator.pushNamed(AppRoutes.chatDetails, arguments: chat);
+  }
 }

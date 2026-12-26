@@ -8,15 +8,23 @@ import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/soft_button.dart';
 
+bool _exitDialogOpen = false;
+
 /// "Are you sure you want to exit the app?" (back pressed on Home), in the
 /// app's dialog style. Yes closes the app; No (or tapping outside) keeps
 /// the user where they are.
 Future<void> showExitAppDialog(BuildContext context) async {
-  final exit = await showDialog<bool>(
-    context: context,
-    builder: (_) => const _ExitAppDialog(),
-  );
-  if (exit == true) await SystemNavigator.pop();
+  if (_exitDialogOpen || !context.mounted) return;
+  _exitDialogOpen = true;
+  try {
+    final exit = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _ExitAppDialog(),
+    );
+    if (exit == true) await SystemNavigator.pop();
+  } finally {
+    _exitDialogOpen = false;
+  }
 }
 
 class _ExitAppDialog extends StatelessWidget {

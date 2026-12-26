@@ -16,21 +16,18 @@ import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
-import '../../../core/widgets/status_indicator.dart';
 import '../../../core/router/app_router.dart';
 import '../../../data/models/chat_message.dart';
 import '../../../data/models/chat_preview.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
-import '../../../data/repositories/discover_repository.dart';
 import '../../gift/view/send_gift_sheet.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/chat_details_bloc.dart';
-import '../bloc/chat_partner_status_bloc.dart';
 
 /// One conversation: messages from the API (paged, older ones load while
 /// scrolling up), the video-call rate and the message field. New messages
@@ -61,15 +58,6 @@ class ChatDetailsScreen extends StatelessWidget {
               checkout: ctx.read<PaymentCheckout>(),
             )..add(DiamondBalanceRequested(silent: repo.latestBalance != null));
           },
-        ),
-        // The header's Online / Offline status of the partner.
-        BlocProvider(
-          create: (ctx) => ChatPartnerStatusBloc(
-            repository: ctx.read<DiscoverRepository>(),
-            partnerId: chat.partnerId,
-            statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
-            reconnected: ctx.read<DiscoverRepository>().reconnected,
-          )..add(const ChatPartnerStatusRequested()),
         ),
       ],
       child: _ChatDetailsView(chat: chat),
@@ -194,70 +182,27 @@ class _Header extends StatelessWidget {
                     onTap: () => _openPartnerProfile(context),
                     child: Row(
                       children: [
-                        SizedBox(
-                          width: 42,
-                          height: 42,
-                          child: Stack(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(1.5),
-                                decoration: const BoxDecoration(
-                                  gradient: AppColors.buttonGradient,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: AvatarImage(
-                                  asset: chat.avatar,
-                                  size: 39,
-                                  radius: 20,
-                                ),
-                              ),
-                              BlocBuilder<
-                                ChatPartnerStatusBloc,
-                                ChatPartnerStatusState
-                              >(
-                                builder: (context, status) {
-                                  final online = status.isOnline;
-                                  if (online == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return Positioned(
-                                    right: 0,
-                                    bottom: 0,
-                                    child: Container(
-                                      key: const ValueKey('chat-status-dot'),
-                                      width: 12,
-                                      height: 12,
-                                      decoration: BoxDecoration(
-                                        color: statusColor(online),
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Colors.white,
-                                          width: 2,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
+                        Container(
+                          padding: const EdgeInsets.all(1.5),
+                          decoration: const BoxDecoration(
+                            gradient: AppColors.buttonGradient,
+                            shape: BoxShape.circle,
+                          ),
+                          child: AvatarImage(
+                            asset: chat.avatar,
+                            size: 39,
+                            radius: 20,
                           ),
                         ),
                         const SizedBox(width: AppDimensions.sm),
                         Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                chat.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.sectionTitle.copyWith(
-                                  color: AppColors.heading,
-                                ),
-                              ),
-                              const _PartnerStatusLine(),
-                            ],
+                          child: Text(
+                            chat.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.sectionTitle.copyWith(
+                              color: AppColors.heading,
+                            ),
                           ),
                         ),
                       ],
@@ -314,51 +259,6 @@ class _Header extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// "Online" (green dot) or "Offline" (grey dot) under the partner's name;
-/// nothing while the status is not known yet.
-class _PartnerStatusLine extends StatelessWidget {
-  const _PartnerStatusLine();
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocBuilder<ChatPartnerStatusBloc, ChatPartnerStatusState>(
-      builder: (context, state) {
-        final online = state.isOnline;
-        if (online == null) return const SizedBox.shrink();
-        return Row(
-          key: const ValueKey('chat-status'),
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: statusColor(online),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 6),
-            // Shrinks (ellipsis) instead of overflowing on a narrow screen.
-            Flexible(
-              child: Text(
-                online ? AppStrings.online : AppStrings.offline,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.captionSmall.copyWith(
-                  color: online
-                      ? AppColors.onlineText
-                      : AppColors.textSecondary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 }

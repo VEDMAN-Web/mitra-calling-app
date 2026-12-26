@@ -284,7 +284,7 @@ void main() {
     });
   });
 
-  testWidgets('IncomingRecordedCallScreen fires onTimeout after 10s instead of onDecline', (
+  testWidgets('IncomingRecordedCallScreen fires onTimeout after 15s instead of onDecline', (
     tester,
   ) async {
     var declines = 0;
@@ -302,7 +302,7 @@ void main() {
       ),
     );
 
-    await tester.pump(const Duration(seconds: 9));
+    await tester.pump(const Duration(seconds: 14));
     expect(declines, 0);
     expect(timeouts, 0);
     await tester.pump(const Duration(seconds: 1));

@@ -29,7 +29,7 @@ class IncomingRecordedCallScreen extends StatefulWidget {
     this.previewVideoUrl,
   });
 
-  static const Duration ringTimeout = Duration(seconds: 10);
+  static const Duration ringTimeout = Duration(seconds: 15);
 
   final ProfileModel profile;
   final VoidCallback onAccept;
@@ -98,7 +98,7 @@ class _IncomingRecordedCallScreenState
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
-    final photoUrl = profile.selfieUrl ?? profile.imageUrl;
+    final photoUrl = profile.imageUrl;
 
     return PopScope(
       canPop: false,
@@ -140,16 +140,17 @@ class _IncomingRecordedCallScreenState
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     _TopBadges(isOnline: profile.isOnline),
-                                    // Photo and name in the middle; over a
-                                    // clip only the name, low down, so her
+                                    // Photo and name in the middle only when
+                                    // there is no full-screen photo or clip;
+                                    // otherwise keep the name low down so her
                                     // face stays clear.
-                                    if (!_clipPlaying)
+                                    if (!_clipPlaying && photoUrl == null)
                                       _CallerInfo(
                                         profile: profile,
                                         photoUrl: photoUrl,
                                         showPhoto: true,
                                       ),
-                                    if (_clipPlaying)
+                                    if (_clipPlaying || photoUrl != null)
                                       FadeSlideIn(
                                         child: _CallerInfo(
                                           profile: profile,

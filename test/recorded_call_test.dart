@@ -135,7 +135,7 @@ void main() {
       expect(declines, 0);
     });
 
-    testWidgets('auto-declines after ringTimeout (10s)', (tester) async {
+    testWidgets('auto-declines after ringTimeout (15s)', (tester) async {
       var declines = 0;
       await tester.pumpWidget(
         MaterialApp(
@@ -147,13 +147,13 @@ void main() {
         ),
       );
 
-      await tester.pump(const Duration(seconds: 9));
+      await tester.pump(const Duration(seconds: 14));
       expect(declines, 0);
       await tester.pump(const Duration(seconds: 1));
       expect(declines, 1);
     });
 
-    testWidgets('accept cancels 10s ringTimeout so no late decline fires', (
+    testWidgets('accept cancels 15s ringTimeout so no late decline fires', (
       tester,
     ) async {
       var accepts = 0;
@@ -170,7 +170,7 @@ void main() {
 
       await tester.pump(const Duration(seconds: 5));
       await tester.tap(find.byKey(const ValueKey('recorded-call-accept')));
-      await tester.pump(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 15));
       expect(accepts, 1);
       expect(declines, 0);
     });

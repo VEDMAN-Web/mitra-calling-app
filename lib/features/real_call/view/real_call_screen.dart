@@ -322,31 +322,32 @@ class _RealCallScreenState extends State<RealCallScreen> {
                 fit: StackFit.expand,
                 children: [
                   // Partner: their video once they are in the channel, else
-                  // their photo.
+                  // their homescreen photo full-screen.
                   if (inChannel && remote != null)
                     KeyedSubtree(
                       key: ValueKey('remote-$remote'),
                       child: widget.engine.remoteView(remote),
                     )
                   else if (profile != null)
-                    RingBackdrop(photoUrl: profile.selfieUrl),
-                  const IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Color(0x991A082C),
-                            Color(0x001A082C),
-                            Color(0x001A082C),
-                            Color(0xB31A082C),
-                          ],
-                          stops: [0, 0.28, 0.62, 1],
+                    RingBackdrop(photoUrl: profile.imageUrl),
+                  if (inChannel)
+                    const IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color(0x991A082C),
+                              Color(0x001A082C),
+                              Color(0x001A082C),
+                              Color(0xB31A082C),
+                            ],
+                            stops: [0, 0.28, 0.62, 1],
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   Positioned.fill(
                     child: FloatingEmojiOverlay(controller: _emojiController),
                   ),
@@ -368,7 +369,22 @@ class _RealCallScreenState extends State<RealCallScreen> {
                             ),
                           ),
                           const Spacer(),
-                        ] else
+                        ] else if (profile?.imageUrl != null)
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppDimensions.xl,
+                                  AppDimensions.lg,
+                                  AppDimensions.xl,
+                                  AppDimensions.lg,
+                                ),
+                                child: _CallInfo(state: state, ringing: true),
+                              ),
+                            ),
+                          )
+                        else
                           Expanded(
                             child: Align(
                               alignment: const Alignment(0, -0.1),
@@ -379,7 +395,7 @@ class _RealCallScreenState extends State<RealCallScreen> {
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      RingAvatar(url: profile?.selfieUrl),
+                                      RingAvatar(url: profile?.imageUrl),
                                       _CallInfo(state: state, ringing: true),
                                     ],
                                   ),
@@ -523,7 +539,7 @@ class _CallInfo extends StatelessWidget {
                 ClipOval(
                   child: SizedBox.square(
                     dimension: 42,
-                    child: NetworkImageFallback(url: profile?.selfieUrl),
+                    child: NetworkImageFallback(url: profile?.imageUrl),
                   ),
                 ),
                 const SizedBox(width: 10),

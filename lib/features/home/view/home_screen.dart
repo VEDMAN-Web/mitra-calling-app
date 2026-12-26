@@ -120,10 +120,13 @@ class HomeScreen extends StatelessWidget {
               engine: ctx.read<RealCallEngine>(),
               permissions: PermissionService(),
               freeCall: ctx.read<FreeCallRepository>(),
-              // A video call is on or being fetched: decline incoming calls.
+              // A video call is on/being fetched, or a payment is in progress:
+              // decline incoming calls.
               isOtherCallActive: () =>
                   discoverCalls.state.videoCall != null ||
-                  discoverCalls.state.checkingProfile != null,
+                  discoverCalls.state.checkingProfile != null ||
+                  RazorpayPaymentCheckout.isCheckoutOpen ||
+                  diamonds.state.isPurchasing,
               currentDiamondBalance: () {
                 final s = diamonds.state;
                 return s.balanceStatus == DiamondBalanceStatus.success
@@ -170,6 +173,7 @@ class HomeScreen extends StatelessWidget {
                             name: partner.name,
                             avatar: partner.imageUrl ?? '',
                             rootNavigator: true,
+                            replaceExistingChat: true,
                           ),
                         );
                       },
@@ -257,6 +261,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       !DiscoverSpotlightTour.isShowing &&
       _incomingRoute == null &&
       !_checkingIncomingRecordedCall &&
+      !RazorpayPaymentCheckout.isCheckoutOpen &&
+      !context.read<DiamondBloc>().state.isPurchasing &&
       _noCallGoingOn &&
       _recordedCallers.isNotEmpty;
 
@@ -322,6 +328,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             unawaited(
               _recordIncomingOutcome(partner, CallOutcomeStatus.declined),
             );
+            unawaited(_openPartnerChatWithFakeMessage(partner));
           }
         },
         onTimeout: () {
@@ -346,15 +353,17 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     return true;
   }
 
-  /// An answered automatic call is over: the partner's message arrives in
-  /// Messages (and as a banner).
-  Future<void> _sendAfterCallMessage(ProfileModel partner) async {
-    if (!mounted || !_appActive || partner.isReal || partner.id.isEmpty) return;
+  /// An answered or cut automatic call is over: the partner's message
+  /// arrives in Messages (and returns the saved conversation ID, if any).
+  Future<String?> _sendAfterCallMessage(ProfileModel partner) async {
+    if (!mounted || !_appActive || partner.isReal || partner.id.isEmpty) {
+      return null;
+    }
     final chatRepo = context.read<ChatRepository>();
     final message = await context
         .read<MessageNotificationBloc>()
         .pickQuickMessage();
-    if (message == null || message.trim().isEmpty) return;
+    if (message == null || message.trim().isEmpty) return null;
     try {
       final saved = await chatRepo.sendPartnerMessageWithResult(
         partnerId: partner.id,
@@ -365,16 +374,21 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         'after-call message saved partnerId=${partner.id} '
         'conversationId=${saved.conversationId} text="$message"',
       );
-      if (!mounted) return;
+      if (!mounted) return saved.conversationId;
       final chats = context.read<ChatsBloc>();
       if (!chats.isClosed) chats.add(const ChatsRefreshed());
+      return saved.conversationId;
     } catch (e, stack) {
       ChatLog.failure('after-call message failed', e, stack);
+      return null;
     }
   }
 
-  /// The chat with a real partner whose incoming call just finished.
-  Future<void> _openIncomingCallChat(ProfileModel partner) async {
+  /// The chat with a partner whose call just finished.
+  Future<void> _openIncomingCallChat(
+    ProfileModel partner, {
+    String? conversationId,
+  }) async {
     if (!mounted || _openingIncomingCallChat || partner.id.isEmpty) return;
     _openingIncomingCallChat = true;
     try {
@@ -383,11 +397,28 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         partnerId: partner.id,
         name: partner.name,
         avatar: partner.imageUrl ?? '',
+        conversationId: conversationId,
         rootNavigator: true,
+        replaceExistingChat: true,
+        reloadIfSamePartner: true,
+        onBeforeNavigate: () {
+          if (mounted) {
+            context.read<HomeBloc>().add(const HomeTabChanged(2));
+          }
+        },
       );
     } finally {
       _openingIncomingCallChat = false;
     }
+  }
+
+  /// Sends a fake partner message (when applicable) and redirects to that
+  /// partner's chat details screen.
+  Future<void> _openPartnerChatWithFakeMessage(ProfileModel partner) async {
+    if (!mounted || !_appActive || partner.id.isEmpty) return;
+    final conversationId = await _sendAfterCallMessage(partner);
+    if (!mounted || !_appActive) return;
+    await _openIncomingCallChat(partner, conversationId: conversationId);
   }
 
   /// Offers diamonds once the call screen is gone: the free seconds with
@@ -829,9 +860,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             diamonds.add(const DiamondBalanceRequested(silent: true));
           }
           if (wasFreeCall) _refreshFreeCalls(profileBloc);
-          if (wasIncomingRecordedCall) {
-            unawaited(_sendAfterCallMessage(profile));
-          }
+          unawaited(_openPartnerChatWithFakeMessage(profile));
         },
         onServerEnded: (reason, seconds) {
           if (reason == 'out_of_diamonds' && wasFreeCall) {
@@ -1134,6 +1163,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         name: partner.name,
         avatar: partner.imageUrl ?? '',
         rootNavigator: true,
+        replaceExistingChat: true,
+        onBeforeNavigate: () {
+          if (mounted) {
+            context.read<HomeBloc>().add(const HomeTabChanged(2));
+          }
+        },
       );
     } finally {
       _openingNotificationChat = false;
@@ -1172,8 +1207,24 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             time: '',
             unread: 0,
           );
-      await Navigator.of(context, rootNavigator: true).pushNamed(
+      final navigator = Navigator.of(context, rootNavigator: true);
+      Route<dynamic>? topRoute;
+      navigator.popUntil((route) {
+        topRoute = route;
+        return true;
+      });
+      final topArgs = topRoute?.settings.arguments;
+      if (topRoute?.settings.name == AppRoutes.chatDetails &&
+          topArgs is ChatPreview &&
+          (topArgs.id == conversationId ||
+              (target.partnerId.isNotEmpty &&
+                  topArgs.partnerId == target.partnerId))) {
+        return;
+      }
+      context.read<HomeBloc>().add(const HomeTabChanged(2));
+      await navigator.pushNamedAndRemoveUntil(
         AppRoutes.chatDetails,
+        (route) => route.settings.name == AppRoutes.home || route.isFirst,
         arguments: target,
       );
     } finally {
@@ -1430,6 +1481,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         // `call:diamonds_deducted` straight into the shared DiamondBloc, so
         // the Coins tab and the Discover header chip update live, with no
         // REST call.
+        BlocListener<DiamondBloc, DiamondState>(
+          listenWhen: (a, b) => a.isPurchasing != b.isPurchasing,
+          listener: (_, _) => _syncRecordedCalls(),
+        ),
         BlocListener<RealCallBloc, RealCallState>(
           listenWhen: (a, b) =>
               b.diamondBalance != null && b.diamondBalance != a.diamondBalance,
@@ -1516,6 +1571,15 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                     if (balance == null && mounted) _openMessages();
                   })
                   .whenComplete(() => _ranOutDialogOpen = false);
+            } else if (!freeTrialOutOfDiamonds &&
+                state.lastEndReason == null &&
+                state.lastIncomingProfile == null &&
+                _lastCallPartner != null) {
+              final partner = _lastCallPartner!;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || !_appActive) return;
+                unawaited(_openPartnerChatWithFakeMessage(partner));
+              });
             }
           },
         ),
@@ -1619,7 +1683,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                 items: _navItems,
                 currentIndex: state.tabIndex,
                 dark: state.tabIndex == 1,
-                onTap: (i) => context.read<HomeBloc>().add(HomeTabChanged(i)),
+                onTap: (i) {
+                  if (i == 1) {
+                    context.read<ReelsBloc>().add(const ReelsRefreshed());
+                  }
+                  context.read<HomeBloc>().add(HomeTabChanged(i));
+                },
               ),
             ),
           ),

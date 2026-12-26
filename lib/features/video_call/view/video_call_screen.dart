@@ -1666,31 +1666,39 @@ class _PartnerVideo extends StatelessWidget {
   Widget build(BuildContext context) {
     final video = view;
     if (video != null) return video;
+    final photoUrl = profile.imageUrl;
+    final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
     return Stack(
       fit: StackFit.expand,
       children: [
-        RingBackdrop(photoUrl: profile.selfieUrl),
-        Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              RingAvatar(url: profile.selfieUrl, size: 132),
-              const SizedBox(
-                key: ValueKey('video-call-connecting'),
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.6,
-                  color: Colors.white,
+        RingBackdrop(photoUrl: photoUrl),
+        Align(
+          alignment: hasPhoto ? Alignment.bottomCenter : Alignment.center,
+          child: Padding(
+            padding: hasPhoto
+                ? const EdgeInsets.only(bottom: 140)
+                : EdgeInsets.zero,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!hasPhoto) RingAvatar(url: photoUrl, size: 132),
+                const SizedBox(
+                  key: ValueKey('video-call-connecting'),
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.6,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppDimensions.md),
-              Text(
-                AppStrings.videoCallConnecting,
-                key: const ValueKey('video-call-status'),
-                style: AppTypography.bodyBold.copyWith(color: Colors.white70),
-              ),
-            ],
+                const SizedBox(height: AppDimensions.md),
+                Text(
+                  AppStrings.videoCallConnecting,
+                  key: const ValueKey('video-call-status'),
+                  style: AppTypography.bodyBold.copyWith(color: Colors.white70),
+                ),
+              ],
+            ),
           ),
         ),
       ],

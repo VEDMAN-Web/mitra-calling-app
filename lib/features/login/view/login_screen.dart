@@ -15,6 +15,7 @@ import '../../../core/widgets/mitra_logo.dart';
 import '../../../core/widgets/outline_pill_button.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../bloc/login_bloc.dart';
+import '../../home/view/exit_app_dialog.dart';
 import 'agreement_dialog.dart';
 import 'login_art.dart';
 
@@ -89,9 +90,14 @@ class _LoginView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bloc = context.read<LoginBloc>();
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
-      child: Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) showExitAppDialog(context);
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        child: Scaffold(
         body: SoftBackdrop(
           sideLight: const Color(0xFFD3BEFF),
           child: SafeArea(
@@ -195,6 +201,7 @@ class _LoginView extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

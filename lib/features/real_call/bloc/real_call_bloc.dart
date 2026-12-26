@@ -42,7 +42,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     this.freeCallDuration = const Duration(
       seconds: FreeCallRepository.callSeconds,
     ),
-    this.noAnswerTimeout = const Duration(seconds: 10),
+    this.noAnswerTimeout = const Duration(seconds: 15),
     this.continuePromptTimeout = const Duration(seconds: 15),
     bool Function()? isOtherCallActive,
     int? Function()? currentDiamondBalance,

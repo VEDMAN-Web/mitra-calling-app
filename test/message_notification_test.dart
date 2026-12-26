@@ -212,7 +212,7 @@ void main() {
         background(async);
         background(async); // repeated lifecycle event: one batch only
         expect(scheduler.batches, hasLength(1));
-        expect(scheduler.intervals.single, const Duration(minutes: 30));
+        expect(scheduler.intervals.single, const Duration(minutes: 5));
         final batch = scheduler.batches.single;
         expect(batch, hasLength(MessageNotificationBloc.backgroundBatch));
         for (var i = 0; i < batch.length; i++) {

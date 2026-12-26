@@ -27,9 +27,12 @@ class SplashScreen extends StatelessWidget {
             .pushReplacementNamed(
               state.isLoggedIn ? AppRoutes.home : AppRoutes.login,
             ),
-        child: const AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle.light,
-          child: Scaffold(backgroundColor: _night, body: _SplashStage()),
+        child: const PopScope(
+          canPop: false,
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.light,
+            child: Scaffold(backgroundColor: _night, body: _SplashStage()),
+          ),
         ),
       ),
     );
