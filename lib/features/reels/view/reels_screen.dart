@@ -8,6 +8,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/shimmer.dart';
@@ -93,6 +94,44 @@ class _ReelsScreenState extends State<ReelsScreen> {
       );
     } finally {
       _openingChat = false;
+    }
+  }
+
+  Future<void> _openPartnerProfile(ReelModel reel) async {
+    if (reel.partnerId.isEmpty) return;
+    ProfileModel? match;
+    try {
+      for (final p in context.read<DiscoverBloc>().state.profiles) {
+        if (p.id == reel.partnerId) {
+          match = p;
+          break;
+        }
+      }
+    } catch (_) {}
+    final partner =
+        match ??
+        ProfileModel(
+          id: reel.partnerId,
+          name: reel.name,
+          age: reel.age,
+          avatarUrl: reel.avatarUrl,
+          isFavorited: reel.isFavorited,
+        );
+    final reelsBloc = context.read<ReelsBloc>();
+    DiscoverBloc? discoverBloc;
+    try {
+      discoverBloc = context.read<DiscoverBloc>();
+    } catch (_) {}
+    final updated = await Navigator.of(
+      context,
+    ).pushNamed<ProfileModel>(AppRoutes.profileDetails, arguments: partner);
+    if (updated != null) {
+      if (!reelsBloc.isClosed) {
+        reelsBloc.add(ReelFavoriteSynced(updated.id, updated.isFavorited));
+      }
+      if (discoverBloc != null && !discoverBloc.isClosed) {
+        discoverBloc.add(FavoriteSynced(updated.id, updated.isFavorited));
+      }
     }
   }
 
@@ -208,6 +247,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
                     ),
                     onChat: () => _openChat(reel),
                     onVideoCall: () => _startVideoCall(reel),
+                    onProfileTap: () => _openPartnerProfile(reel),
                   );
                 },
               );
@@ -228,6 +268,7 @@ class _ReelPage extends StatefulWidget {
     required this.onFavorite,
     required this.onChat,
     required this.onVideoCall,
+    required this.onProfileTap,
   });
 
   final ReelModel reel;
@@ -236,6 +277,7 @@ class _ReelPage extends StatefulWidget {
   final VoidCallback onFavorite;
   final VoidCallback onChat;
   final VoidCallback onVideoCall;
+  final VoidCallback onProfileTap;
 
   @override
   State<_ReelPage> createState() => _ReelPageState();
@@ -454,7 +496,12 @@ class _ReelPageState extends State<_ReelPage>
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Expanded(child: _UserInfo(reel: reel)),
+                    Expanded(
+                      child: _UserInfo(
+                        reel: reel,
+                        onTap: widget.onProfileTap,
+                      ),
+                    ),
                     const SizedBox(width: AppDimensions.md),
                     _ActionColumn(
                       reel: reel,
@@ -508,51 +555,57 @@ class _BigHeart extends StatelessWidget {
 }
 
 class _UserInfo extends StatelessWidget {
-  const _UserInfo({required this.reel});
+  const _UserInfo({required this.reel, required this.onTap});
 
   final ReelModel reel;
+  final VoidCallback onTap;
 
   static const _shadow = [Shadow(color: Color(0x88000000), blurRadius: 6)];
 
   @override
   Widget build(BuildContext context) {
     final avatar = reel.avatarFullUrl;
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(2),
-          decoration: const BoxDecoration(
-            gradient: AppColors.buttonGradient,
-            shape: BoxShape.circle,
-          ),
-          child: ClipOval(
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: ColoredBox(
-                color: AppColors.pinkTint,
-                child: avatar == null
-                    ? const Icon(Icons.person_rounded, color: AppColors.pink)
-                    : NetworkImageFallback(url: avatar),
+    return GestureDetector(
+      key: ValueKey('reel-partner-${reel.key}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(2),
+            decoration: const BoxDecoration(
+              gradient: AppColors.buttonGradient,
+              shape: BoxShape.circle,
+            ),
+            child: ClipOval(
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: ColoredBox(
+                  color: AppColors.pinkTint,
+                  child: avatar == null
+                      ? const Icon(Icons.person_rounded, color: AppColors.pink)
+                      : NetworkImageFallback(url: avatar),
+                ),
               ),
             ),
           ),
-        ),
-        const SizedBox(width: AppDimensions.md),
-        Flexible(
-          child: Text(
-            reel.age > 0 ? '${reel.name}, ${reel.age}' : reel.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.bodyBold.copyWith(
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-              shadows: _shadow,
+          const SizedBox(width: AppDimensions.md),
+          Flexible(
+            child: Text(
+              reel.age > 0 ? '${reel.name}, ${reel.age}' : reel.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.bodyBold.copyWith(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                shadows: _shadow,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
