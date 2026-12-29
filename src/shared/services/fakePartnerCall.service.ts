@@ -20,7 +20,7 @@ import {
 import { stopPublisher, stopAllPublishers } from "./agoraPublisher.service";
 import { toAbsoluteMediaUrl } from "../../common/utils/storage";
 import { room } from "../../sockets/rooms";
-import { recordPartnerVideoView, resolvePartnerArchiveState } from "./partnerArchive.service";
+import { recordPartnerVideoView, selectNextPartnerVideo } from "./partnerArchive.service";
 
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 // Buffer above client ring duration (~10s) so backend does not emit call:missed right as Flutter upgrades via /agora-token.
@@ -56,7 +56,7 @@ export interface CloudVideoCallResult {
 
 /**
  * Validates whether a user can start a cloud-video call with this partner and returns the next
- * unwatched video URL along with how many unwatched videos will remain afterward.
+ * video URL in the loop (restarting from videos[0] once all videos have been watched).
  */
 export async function prepareCloudVideoCall(
   callerId: string,
@@ -96,16 +96,21 @@ export async function prepareCloudVideoCall(
   const view = await PartnerVideoView.findOne({
     userId: caller._id,
     partnerId: partner._id,
-  }).select("watchedUrls videosExhaustedAt updatedAt");
-  const { watchedSet: watched } = await resolvePartnerArchiveState(view, partner);
-  const unwatched = videos.filter((url) => !watched.has(url));
-  if (unwatched.length === 0) {
-    throw new HttpError(404, "No unwatched videos remaining");
+  }).select("watchedUrls");
+  const nextVideo = selectNextPartnerVideo(view, videos);
+  if (!nextVideo) {
+    throw new HttpError(404, "No video available for this partner");
   }
 
-  const videoUrl = unwatched[0];
-  const remainingVideos = unwatched.length - 1;
-  return { partner, caller, videoUrl, remainingVideos, allVideosWatched: remainingVideos === 0, ratePerMinute };
+  return {
+    partner,
+    caller,
+    videoUrl: nextVideo.videoUrl,
+    shouldResetWatched: nextVideo.shouldResetWatched,
+    remainingVideos: nextVideo.remainingVideos,
+    allVideosWatched: false,
+    ratePerMinute,
+  };
 }
 
 /**
@@ -186,11 +191,12 @@ export async function startCloudVideoCall(
     clearFakeRingTimer(String(pendingRing._id));
   }
 
-  const { partner, caller, videoUrl, remainingVideos, allVideosWatched, ratePerMinute } = await prepareCloudVideoCall(
-    callerId,
-    partnerId,
-    pendingRing ? { ignoreCallId: pendingRing._id } : undefined
-  );
+  const { partner, caller, videoUrl, shouldResetWatched, remainingVideos, allVideosWatched, ratePerMinute } =
+    await prepareCloudVideoCall(
+      callerId,
+      partnerId,
+      pendingRing ? { ignoreCallId: pendingRing._id } : undefined
+    );
 
   const resolvedVideoUrl = toAbsoluteMediaUrl(videoUrl) ?? videoUrl;
   const now = new Date();
@@ -226,14 +232,11 @@ export async function startCloudVideoCall(
 
   const channel = String(call._id);
 
-  // Record this video as watched immediately so the next call advances instead of repeating.
-  await recordPartnerVideoView(caller._id, partner._id, videoUrl, partner.videos ?? []);
-
-  // Permanently archived (non-real) partners are also removed from favorites; real partners
-  // stay in favorites and temporarily hide via getExcludedPartnerIds until their 4-5h unarchive.
-  if (allVideosWatched && !partner.isReal) {
-    await User.updateOne({ _id: caller._id }, { $pull: { favorites: partner._id } });
-  }
+  // Record this video as watched (resetting the cycle first when looping back to videos[0])
+  // so the next call/chunk advances in order. Partners are never archived or removed from favorites.
+  await recordPartnerVideoView(caller._id, partner._id, videoUrl, partner.videos ?? [], {
+    resetCycle: shouldResetWatched,
+  });
 
   if (io) {
     await registerCallJoin(io, channel, "partner");

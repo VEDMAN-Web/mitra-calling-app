@@ -10,11 +10,7 @@ import { HttpError } from "../../common/utils/HttpError";
 import { isBlocked, isBlockedByUser, blockedPartnerIdsOf } from "../../shared/services/block.service";
 import { toAbsoluteMediaUrl } from "../../config/upload";
 import { isPlaceholderReel, realPreviewUrl } from "../../common/utils/placeholderMedia";
-import {
-  getExhaustedPartnerIds,
-  recordPartnerVideoView,
-  resolvePartnerArchiveState,
-} from "../../shared/services/partnerArchive.service";
+import { recordPartnerVideoView } from "../../shared/services/partnerArchive.service";
 
 const DEFAULT_GREETING = "Hey! Nice to meet you 😊";
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
@@ -24,11 +20,7 @@ function toAbsoluteUrls(paths?: string[]): string[] | undefined {
 }
 
 export async function getExcludedPartnerIds(userId: string): Promise<Types.ObjectId[]> {
-  const [exhaustedPartnerIds, blockedPartnerIds] = await Promise.all([
-    getExhaustedPartnerIds(userId),
-    blockedPartnerIdsOf(userId),
-  ]);
-  return [...exhaustedPartnerIds, ...blockedPartnerIds];
+  return blockedPartnerIdsOf(userId);
 }
 
 export async function listDiscoverFeed(req: Request, res: Response) {
@@ -115,18 +107,12 @@ export async function getDiscoverProfile(req: Request, res: Response) {
   );
   if (!partner) throw new HttpError(404, "Partner not found");
 
-  const [activeCall, view] = await Promise.all([
-    CallLog.exists({
-      partnerId: partner._id,
-      status: { $in: ACTIVE_CALL_STATUSES },
-      isCloudVideo: { $ne: true },
-    }),
-    PartnerVideoView.findOne({ userId: req.userId, partnerId: partner._id }).select(
-      "watchedUrls videosExhaustedAt updatedAt"
-    ),
-  ]);
+  const activeCall = await CallLog.exists({
+    partnerId: partner._id,
+    status: { $in: ACTIVE_CALL_STATUSES },
+    isCloudVideo: { $ne: true },
+  });
   const isOnCall = !!activeCall;
-  const { isArchived: allVideosWatched } = await resolvePartnerArchiveState(view, partner);
 
   res.json({
     profile: {
@@ -142,7 +128,7 @@ export async function getDiscoverProfile(req: Request, res: Response) {
       isOnline: partner.isOnline,
       isReal: partner.isReal,
       isOnCall,
-      allVideosWatched,
+      allVideosWatched: false,
       isFavorited: favorites.has(String(partner._id)),
       createdAt: partner.createdAt,
     },

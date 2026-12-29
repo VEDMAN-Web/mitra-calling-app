@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { requireAdmin } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { moderateAdminUploads } from "../../common/middleware/moderateUploads";
@@ -9,6 +9,8 @@ import {
   uploadPartnerPreviewVideo,
   uploadPartnerVideos,
   uploadPartnerReel,
+  uploadStagedMedia,
+  uploadMediaChunk,
 } from "../../config/upload";
 
 const partnerAvatarField = uploadPartnerAvatar.fields([{ name: "avatar", maxCount: 1 }]);
@@ -24,6 +26,17 @@ import {
   addPartnerAsset,
   addPartnerPreviewVideo,
   addPartnerVideo,
+  reorderPartnerVideos,
+  prepareStagedMedia,
+  initChunkedPrepare,
+  appendPrepareChunk,
+  finishChunkedPrepare,
+  getPrepareJobStatus,
+  cancelPrepareJob,
+  streamStagedMedia,
+  cancelStagedMedia,
+  commitStagedMedia,
+  exportAllMediaZip,
   addPartnerReel,
   deletePartnerAsset,
   deletePartnerPreviewVideo,
@@ -370,6 +383,60 @@ router.delete("/partners/:id/preview-video", asyncHandler(deletePartnerPreviewVi
  *         description: Partner not found
  */
 router.post("/partners/:id/videos", uploadPartnerVideos.single("video"), moderateAdminUploads, asyncHandler(addPartnerVideo));
+
+/**
+ * @openapi
+ * /admin/partners/{id}/videos/reorder:
+ *   put:
+ *     summary: Reorder a partner's profile videos
+ *     description: Replaces the order of videos[] with the exact same URLs (e.g. to move a video to index 0 so it plays first in calls).
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [videos]
+ *             properties:
+ *               videos: { type: array, items: { type: string } }
+ *     responses:
+ *       200:
+ *         description: Reordered partner videos
+ */
+router.put("/partners/:id/videos/reorder", asyncHandler(reorderPartnerVideos));
+
+/**
+ * @openapi
+ * /admin/media/prepare:
+ *   post:
+ *     summary: Stage and optionally compress a video before uploading to R2
+ *     description: Accepts a raw video, optionally compresses it full length (max 720x1280, 24fps, CRF 28, denoise, AAC 96k, faststart), stores it temporarily, and returns size/duration/resolution metadata for confirmation before R2 upload.
+ *     tags: [Admin Partners]
+ *     responses:
+ *       201:
+ *         description: Staged video summary
+ */
+router.post("/media/prepare", uploadStagedMedia.single("file"), asyncHandler(prepareStagedMedia));
+router.post("/media/prepare/init", asyncHandler(initChunkedPrepare));
+router.post(
+  "/media/prepare/chunk",
+  express.raw({ type: "application/octet-stream", limit: "8mb" }),
+  uploadMediaChunk.single("chunk"),
+  asyncHandler(appendPrepareChunk)
+);
+router.post("/media/prepare/finish", asyncHandler(finishChunkedPrepare));
+router.get("/media/prepare/status/:jobId", asyncHandler(getPrepareJobStatus));
+router.delete("/media/prepare/status/:jobId", asyncHandler(cancelPrepareJob));
+router.get("/media/staged/:token", asyncHandler(streamStagedMedia));
+router.delete("/media/staged/:token", asyncHandler(cancelStagedMedia));
+router.post("/partners/:id/media/commit", asyncHandler(commitStagedMedia));
+router.get("/media/export", asyncHandler(exportAllMediaZip));
 
 /**
  * @openapi

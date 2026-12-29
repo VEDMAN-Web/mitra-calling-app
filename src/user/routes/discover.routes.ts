@@ -19,7 +19,7 @@ router.use(requireUserAuth);
  * /discover:
  *   get:
  *     summary: List discover feed (approved partner profile cards)
- *     description: Returns a batch of approved partners for the single home/Discover screen, with partners who are online right now first (shuffled among themselves), followed by offline partners (also shuffled). Every call reshuffles each group. Partners that are not yet approved never appear here, nor do partners whose videos[] the current user has fully watched already (exhausted/archived). Each card includes isOnCall so the app can show "On a call" while she's on a real call.
+ *     description: Returns a batch of approved partners for the single home/Discover screen, with partners who are online right now first (shuffled among themselves), followed by offline partners (also shuffled). Every call reshuffles each group. Partners that are not yet approved never appear here. Partners are never archived after their videos are watched — call videos loop from the first entry for both real and non-real partners. Each card includes isOnCall so the app can show "On a call" while she's on a real call.
  *     tags: [Discover]
  *     parameters:
  *       - in: query

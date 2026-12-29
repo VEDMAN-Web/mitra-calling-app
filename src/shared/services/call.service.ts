@@ -16,7 +16,7 @@ import { getCallRates } from "./callRate.service";
 import { nextIstDayStart } from "../../common/utils/istDay";
 import { roundInr } from "../../common/utils/giftBonus";
 import { toAbsoluteMediaUrl } from "../../common/utils/storage";
-import { recordPartnerVideoView, resolvePartnerArchiveState } from "./partnerArchive.service";
+import { recordPartnerVideoView, selectNextPartnerVideo } from "./partnerArchive.service";
 import { stopPublisher } from "./agoraPublisher.service";
 
 export type CallEndReason =
@@ -175,7 +175,6 @@ export async function endOngoingCall(
     durationSeconds,
     reason,
     ...(diamondBalance !== undefined && { diamondBalance }),
-    ...(reason === "no_videos" && { allVideosWatched: true }),
   });
   await postCallOutcomeMessage(io, String(claimed.callerId), String(claimed.partnerId), "answered", claimed.initiatedBy, durationSeconds);
 
@@ -293,38 +292,33 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     videoUrl: string;
     rawUrl: string;
     partnerVideos: string[];
+    shouldResetWatched: boolean;
     allVideosWatched: boolean;
     remainingVideos: number;
-    isRealPartner: boolean;
   } | null = null;
 
   if (call.isCloudVideo && (cloudBilledSeconds.get(callId) ?? 0) > 0) {
     const [partner, view] = await Promise.all([
-      Partner.findById(call.partnerId).select("_id videos isReal"),
-      PartnerVideoView.findOne({ userId: call.callerId, partnerId: call.partnerId }).select(
-        "watchedUrls videosExhaustedAt updatedAt"
-      ),
+      Partner.findById(call.partnerId).select("_id videos"),
+      PartnerVideoView.findOne({ userId: call.callerId, partnerId: call.partnerId }).select("watchedUrls"),
     ]);
     const videos = partner?.videos ?? [];
     if (!partner || videos.length === 0) {
       await endOngoingCall(io, callId, "no_videos");
       return false;
     }
-    const { watchedSet } = await resolvePartnerArchiveState(view, partner);
-    const unwatched = videos.filter((url) => !watchedSet.has(url));
-    if (unwatched.length === 0) {
+    const nextVideo = selectNextPartnerVideo(view, videos);
+    if (!nextVideo) {
       await endOngoingCall(io, callId, "no_videos");
       return false;
     }
-    const rawUrl = unwatched[0];
-    const remainingVideos = unwatched.length - 1;
     nextCloudVideo = {
-      videoUrl: toAbsoluteMediaUrl(rawUrl) ?? rawUrl,
-      rawUrl,
+      videoUrl: toAbsoluteMediaUrl(nextVideo.videoUrl) ?? nextVideo.videoUrl,
+      rawUrl: nextVideo.videoUrl,
       partnerVideos: videos,
-      allVideosWatched: remainingVideos === 0,
-      remainingVideos,
-      isRealPartner: Boolean(partner.isReal),
+      shouldResetWatched: nextVideo.shouldResetWatched,
+      allVideosWatched: false,
+      remainingVideos: nextVideo.remainingVideos,
     };
   }
 
@@ -366,14 +360,13 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
   }
 
   if (nextCloudVideo) {
-    await recordPartnerVideoView(call.callerId, call.partnerId, nextCloudVideo.rawUrl, nextCloudVideo.partnerVideos);
-    if (nextCloudVideo.allVideosWatched && !nextCloudVideo.isRealPartner) {
-      await User.updateOne({ _id: call.callerId }, { $pull: { favorites: call.partnerId } });
-    }
+    await recordPartnerVideoView(call.callerId, call.partnerId, nextCloudVideo.rawUrl, nextCloudVideo.partnerVideos, {
+      resetCycle: nextCloudVideo.shouldResetWatched,
+    });
     io.to(room("user", String(call.callerId))).emit("call:next_video", {
       callId: String(call._id),
       videoUrl: nextCloudVideo.videoUrl,
-      allVideosWatched: nextCloudVideo.allVideosWatched,
+      allVideosWatched: false,
       remainingVideos: nextCloudVideo.remainingVideos,
     });
   }

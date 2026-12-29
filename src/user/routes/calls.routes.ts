@@ -121,12 +121,12 @@ router.post("/deduct", requireUserAuth, asyncHandler(deductCallDiamonds));
  *                 token: { type: string, description: "Agora RTC token valid for 1 hour." }
  *                 uid: { type: integer, description: "Numeric UID derived from the authenticated user's ID." }
  *                 publisherUid: { type: integer, description: "Legacy UID retained for backwards compatibility (unused when isDirectVideo is true)." }
- *                 videoUrl: { type: string, description: "Absolute URL of the partner's next unwatched video for direct playback in the app." }
+ *                 videoUrl: { type: string, description: "Absolute URL of the partner's next video for direct playback in the app (loops back to the first video after all have been watched)." }
  *                 isDirectVideo: { type: boolean, description: "True when the app should join Agora in the background and play videoUrl locally instead of waiting for a remote Agora stream." }
  *                 isFreeTrial: { type: boolean, description: "True if the user's 30s free first call applies when this call connects." }
  *                 freeCallSeconds: { type: integer, description: "30 when isFreeTrial is true, otherwise 0." }
- *                 allVideosWatched: { type: boolean, description: "True when this video was the partner's last unwatched video; move/archive profile after this call ends." }
- *                 remainingVideos: { type: integer, description: "Number of unwatched videos left for this partner after this call." }
+ *                 allVideosWatched: { type: boolean, description: "Always false — partner profiles never archive and videos loop from the first entry." }
+ *                 remainingVideos: { type: integer, description: "Number of videos left in the current cycle before looping back to the first video." }
  *       400:
  *         description: Valid partnerId is required
  *       402:
