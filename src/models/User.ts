@@ -3,6 +3,7 @@ import { Schema, model, Document, Types } from "mongoose";
 export interface IUser extends Document {
   _id: Types.ObjectId;
   isGuest: boolean;
+  deviceId?: string;
   phone?: string;
   email?: string;
   name: string;
@@ -20,6 +21,7 @@ export interface IUser extends Document {
 const userSchema = new Schema<IUser>(
   {
     isGuest: { type: Boolean, required: true, default: false },
+    deviceId: { type: String, unique: true, sparse: true, trim: true },
     phone: { type: String, unique: true, sparse: true },
     email: { type: String, unique: true, sparse: true, lowercase: true },
     name: { type: String, required: true },

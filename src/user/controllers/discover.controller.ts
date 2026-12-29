@@ -103,7 +103,7 @@ export async function getDiscoverProfile(req: Request, res: Response) {
   const favorites = new Set((me?.favorites || []).map((id) => String(id)));
 
   const partner = await Partner.findOne({ _id: partnerId, verificationStatus: "approved" }).select(
-    "name age bio avatarUrl assets selfieImageUrl previewUrl videos languages isOnline isReal createdAt"
+    "name age bio avatarUrl assets selfieImageUrl previewUrl reels languages isOnline isReal createdAt"
   );
   if (!partner) throw new HttpError(404, "Partner not found");
 
@@ -124,6 +124,7 @@ export async function getDiscoverProfile(req: Request, res: Response) {
       assets: toAbsoluteUrls(partner.assets),
       selfieImageUrl: toAbsoluteMediaUrl(partner.selfieImageUrl),
       previewUrl: realPreviewUrl(partner.previewUrl),
+      reels: toAbsoluteUrls((partner.reels ?? []).filter((url) => !isPlaceholderReel(url))) ?? [],
       languages: partner.languages,
       isOnline: partner.isOnline,
       isReal: partner.isReal,

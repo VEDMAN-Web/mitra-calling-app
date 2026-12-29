@@ -8,6 +8,15 @@ import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 
 const SIGNUP_BONUS_DIAMONDS = 0;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const INVALID_DEVICE_IDS = new Set(["null", "undefined", "unknown", "none", "n/a", "0"]);
+
+function normalizeDeviceId(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length < 8 || trimmed.length > 128) return undefined;
+  if (INVALID_DEVICE_IDS.has(trimmed.toLowerCase())) return undefined;
+  return trimmed;
+}
 
 async function grantSignupBonus(userId: string) {
   const user = await User.findById(userId);
@@ -20,18 +29,60 @@ async function grantSignupBonus(userId: string) {
   });
 }
 
-export async function createGuest(_req: Request, res: Response) {
+export async function createGuest(req: Request, res: Response) {
+  const rawDeviceId = (req.body as { deviceId?: unknown } | undefined)?.deviceId;
+  const deviceId = normalizeDeviceId(rawDeviceId);
+
+  console.log(
+    `Auth: POST /auth/guest rawDeviceId=${rawDeviceId === undefined ? "<missing>" : JSON.stringify(rawDeviceId)} normalized=${deviceId ?? "<invalid/none>"}`
+  );
+
+  if (deviceId) {
+    const existing = await User.findOne({ deviceId, isGuest: true });
+    if (existing) {
+      const token = signToken(String(existing._id), "user");
+      console.log(
+        `Auth: guest RESTORED (200) userId=${existing._id} name="${existing.name}" diamonds=${existing.diamondBalance} deviceId=${deviceId}`
+      );
+      res.json({ token, user: existing, isNewUser: false });
+      return;
+    }
+  }
+
   const guestNumber = Math.floor(1000 + Math.random() * 9000);
-  const user = await User.create({
-    isGuest: true,
-    name: `Guest explorer ${guestNumber}`,
-    diamondBalance: SIGNUP_BONUS_DIAMONDS,
-    freeCallAvailable: true,
-  });
+  let user;
+  try {
+    user = await User.create({
+      isGuest: true,
+      ...(deviceId && { deviceId }),
+      name: `Guest explorer ${guestNumber}`,
+      diamondBalance: SIGNUP_BONUS_DIAMONDS,
+      freeCallAvailable: true,
+    });
+  } catch (err) {
+    if (deviceId && (err as { code?: number }).code === 11000) {
+      const existing = await User.findOne({ deviceId, isGuest: true });
+      if (existing) {
+        const token = signToken(String(existing._id), "user");
+        console.log(
+          `Auth: guest RESTORED after 11000 race (200) userId=${existing._id} name="${existing.name}" diamonds=${existing.diamondBalance} deviceId=${deviceId}`
+        );
+        res.json({ token, user: existing, isNewUser: false });
+        return;
+      }
+      console.warn(`Auth: guest 409 conflict deviceId=${deviceId} belongs to a non-guest account`);
+      throw new HttpError(409, "This device is already linked to a registered account. Please log in.");
+    }
+    throw err;
+  }
+
   await grantSignupBonus(String(user._id));
 
   const token = signToken(String(user._id), "user");
-  res.status(201).json({ token, user });
+  console.log(
+    `Auth: guest CREATED (201) userId=${user._id} name="${user.name}" diamonds=${user.diamondBalance} deviceId=${deviceId ?? "<none>"}`
+  );
+  res.status(201).json({ token, user, isNewUser: true });
 }
 
 export async function requestOtp(req: Request, res: Response) {
@@ -128,10 +179,8 @@ export async function logout(req: Request, res: Response) {
   const token = req.token!;
   await blacklistToken(token, getTokenExpiry(token));
 
-  if (req.actor?.role === "user") {
-    const user = await User.findById(req.actor.id).select("isGuest");
-    if (user?.isGuest) await user.deleteOne();
-  }
-
+  console.log(`Auth: logout role=${req.actor?.role ?? "<unknown>"} id=${req.actor?.id ?? "<unknown>"} (guest account preserved)`);
+  // Do NOT delete guest accounts on logout: keeps paid diamonds, balances, history,
+  // and freeCallsUsed intact when the same device returns via POST /auth/guest.
   res.json({ message: "Logged out" });
 }
