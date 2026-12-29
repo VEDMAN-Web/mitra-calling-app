@@ -297,3 +297,44 @@ class CallEmojiReaction extends Equatable {
     sentAt,
   ];
 }
+
+/// Live camera/mic state broadcast (`call:media_state`).
+///
+/// Only keys sent by the peer are populated so partial updates (e.g. toggling
+/// mic only) never reset the other state.
+class CallMediaState extends Equatable {
+  const CallMediaState({
+    required this.callId,
+    this.senderRole = '',
+    this.senderId = '',
+    this.isCameraOn,
+    this.isMicOn,
+  });
+
+  static CallMediaState? tryParse(Object? data) {
+    final json = _asCallMap(data);
+    if (json.isEmpty) return null;
+    final hasCamera = json.containsKey('isCameraOn');
+    final hasMic = json.containsKey('isMicOn');
+    if (!hasCamera && !hasMic) return null;
+    return CallMediaState(
+      callId: extractCallId(json),
+      senderRole: Json.string(json['senderRole']) ?? '',
+      senderId: Json.id(json['senderId']),
+      isCameraOn: hasCamera ? json['isCameraOn'] == true : null,
+      isMicOn: hasMic ? json['isMicOn'] == true : null,
+    );
+  }
+
+  final String callId;
+  final String senderRole;
+  final String senderId;
+  final bool? isCameraOn;
+  final bool? isMicOn;
+
+  bool isFromPartner(String partnerId) =>
+      senderRole == 'partner' && (senderId.isEmpty || senderId == partnerId);
+
+  @override
+  List<Object?> get props => [callId, senderRole, senderId, isCameraOn, isMicOn];
+}

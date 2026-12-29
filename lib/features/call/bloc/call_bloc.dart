@@ -50,6 +50,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     );
     on<_CallEarningCredited>(_onEarningCredited);
     on<CallMuteToggled>(_onMute);
+    on<CallCameraToggled>(_onCamera);
     on<CallSpeakerToggled>(_onSpeaker);
     on<CallCameraFlipped>((e, emit) => _engine.switchCamera());
     on<CallEmojiSent>(_onEmojiSent);
@@ -57,6 +58,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       (e, emit) => emit(state.copyWith(emojis: e.emojis)),
     );
     on<_CallEmojiReceived>(_onEmojiReceived);
+    on<_CallMediaStateReceived>(_onMediaStateReceived);
 
     _subscriptions = [
       _repository.incomingCalls.listen((c) => add(_CallIncoming(c))),
@@ -70,6 +72,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       }),
       _repository.earningCredits.listen((e) => add(_CallEarningCredited(e))),
       _repository.emojiReactions.listen((e) => add(_CallEmojiReceived(e))),
+      _repository.mediaStates.listen((m) => add(_CallMediaStateReceived(m))),
       _engine.events.listen((e) => add(_CallEngineEvent(e))),
     ];
     logAgoraPartner(
@@ -329,6 +332,16 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         unawaited(
           _repository
               .markJoined(call.callId)
+              .then((_) {
+                if (!isClosed &&
+                    state.call?.callId == call.callId &&
+                    !state.isCameraOn) {
+                  return _repository.sendMediaState(
+                    call.callId,
+                    isCameraOn: false,
+                  );
+                }
+              })
               .catchError(
                 (e) => logAgoraPartner('markJoined() failed (ignored): $e'),
               ),
@@ -366,6 +379,10 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       case EngineReconnected():
         logAgoraPartner('callId=${call.callId}: engine reconnected');
         emit(state.copyWith(isReconnecting: false));
+      case EngineRemoteVideoMuted(:final uid, :final muted):
+        if (state.remoteUid == uid) {
+          emit(state.copyWith(isRemoteCameraOn: !muted));
+        }
       case EngineFailed(:final message):
         logAgoraPartner(
           'callId=${call.callId}: engine FAILED — $message — ending the call',
@@ -499,21 +516,42 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   // Controls.
 
   Future<void> _onMute(CallMuteToggled event, Emitter<CallState> emit) async {
-    if (!state.isInCall) return;
+    final call = state.call;
+    if (call == null || !state.isInCall) return;
     final muted = !state.isMuted;
     emit(state.copyWith(isMuted: muted));
     await _engine.setMicrophoneMuted(muted);
+    unawaited(_repository.sendMediaState(call.callId, isMicOn: !muted));
   }
 
+  // Partner camera is always ON; turning it off is disabled.
+  Future<void> _onCamera(
+    CallCameraToggled event,
+    Emitter<CallState> emit,
+  ) async {}
+
+  void _onMediaStateReceived(
+    _CallMediaStateReceived event,
+    Emitter<CallState> emit,
+  ) {
+    final call = state.call;
+    if (call == null || !state.isInCall) return;
+    final media = event.mediaState;
+    if (media.callId.isNotEmpty && media.callId != call.callId) return;
+    if (media.isFromPartner(_repository.partnerId)) return;
+    emit(
+      state.copyWith(
+        isRemoteCameraOn: media.isCameraOn ?? state.isRemoteCameraOn,
+        isRemoteMicOn: media.isMicOn ?? state.isRemoteMicOn,
+      ),
+    );
+  }
+
+  // Speaker stays always ON; volume is managed via phone hardware buttons.
   Future<void> _onSpeaker(
     CallSpeakerToggled event,
     Emitter<CallState> emit,
-  ) async {
-    if (!state.isInCall) return;
-    final on = !state.isSpeakerOn;
-    emit(state.copyWith(isSpeakerOn: on));
-    await _engine.setSpeakerphoneOn(on);
-  }
+  ) async {}
 
   void _onEarningCredited(
     _CallEarningCredited event,

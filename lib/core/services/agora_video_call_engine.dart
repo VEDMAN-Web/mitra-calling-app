@@ -125,6 +125,21 @@ class AgoraVideoCallEngine implements VideoCallEngine {
         ),
       );
     },
+    onUserMuteVideo: (connection, remoteUid, muted) {
+      logAgoraPartner('onUserMuteVideo — remoteUid=$remoteUid muted=$muted');
+      _add(EngineRemoteVideoMuted(remoteUid, muted: muted));
+    },
+    onRemoteVideoStateChanged:
+        (connection, remoteUid, state, reason, elapsed) {
+          if (state == RemoteVideoState.remoteVideoStateStopped &&
+              reason == RemoteVideoStateReason.remoteVideoStateReasonRemoteMuted) {
+            _add(EngineRemoteVideoMuted(remoteUid, muted: true));
+          } else if (state == RemoteVideoState.remoteVideoStateDecoding &&
+              reason ==
+                  RemoteVideoStateReason.remoteVideoStateReasonRemoteUnmuted) {
+            _add(EngineRemoteVideoMuted(remoteUid, muted: false));
+          }
+        },
     onConnectionStateChanged: (connection, state, reason) {
       logAgoraPartner('onConnectionStateChanged — state=$state reason=$reason');
       _log('connection $state ($reason)');
@@ -201,6 +216,10 @@ class AgoraVideoCallEngine implements VideoCallEngine {
   @override
   Future<void> setMicrophoneMuted(bool muted) async =>
       _engine?.muteLocalAudioStream(muted);
+
+  @override
+  Future<void> setCameraMuted(bool muted) async =>
+      _engine?.muteLocalVideoStream(muted);
 
   @override
   Future<void> setSpeakerphoneOn(bool on) async =>

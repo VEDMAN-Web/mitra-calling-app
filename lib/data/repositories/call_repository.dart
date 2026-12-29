@@ -121,6 +121,12 @@ class CallRepository {
       .where((e) => e != null)
       .cast<CallEmojiReaction>();
 
+  /// Live peer camera/mic toggles during an active call (`call:media_state`).
+  Stream<CallMediaState> get mediaStates => _realtime.mediaStateReceived
+      .map(CallMediaState.tryParse)
+      .where((e) => e != null)
+      .cast<CallMediaState>();
+
   /// Stored partner id (used to skip echoed own emoji broadcasts when
   /// animating optimistically).
   String get partnerId =>
@@ -158,6 +164,29 @@ class CallRepository {
       }
     } catch (e) {
       logAgoraPartner('sendEmoji() failed (ignored): $e');
+    }
+  }
+
+  /// Emits camera/mic toggle state over `call:media_state`. Safe no-op if
+  /// neither flag is provided or if the server rejects the ack.
+  Future<void> sendMediaState(
+    String callId, {
+    bool? isCameraOn,
+    bool? isMicOn,
+  }) async {
+    if (isCameraOn == null && isMicOn == null) return;
+    try {
+      final ack = await _realtime.sendMediaState(
+        callId,
+        isCameraOn: isCameraOn,
+        isMicOn: isMicOn,
+      );
+      final error = Json.string(Json.map(ack)['error']);
+      if (error != null && error.isNotEmpty) {
+        logAgoraPartner('call:media_state ack notice: "$error"');
+      }
+    } catch (e) {
+      logAgoraPartner('sendMediaState() failed (ignored): $e');
     }
   }
 

@@ -81,14 +81,19 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (remoteUid != null && channel != null)
+                  if (remoteUid != null &&
+                      channel != null &&
+                      state.isRemoteCameraOn)
                     engine.buildRemoteView(uid: remoteUid, channel: channel)
                   else
                     _WaitingBackdrop(
                       name: call.callerName,
                       photo: photo,
+                      cameraOff: remoteUid != null && !state.isRemoteCameraOn,
                       message: state.isReconnecting
                           ? AppStrings.callReconnecting
+                          : (remoteUid != null && !state.isRemoteCameraOn)
+                          ? AppStrings.cameraIsOff
                           : state.phase == CallPhase.connecting
                           ? AppStrings.callConnecting
                           : AppStrings.callWaitingFor(call.callerName),
@@ -136,6 +141,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                                     _CallHeader(
                                       name: call.callerName,
                                       photo: photo,
+                                      isRemoteMicMuted: !state.isRemoteMicOn,
                                       status: state.isReconnecting
                                           ? AppStrings.callReconnecting
                                           : Formatters.duration(
@@ -152,6 +158,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                               _LocalPreview(
                                 engine: engine,
                                 isMuted: state.isMuted,
+                                isCameraOn: state.isCameraOn,
                                 show: state.isInCall,
                               ),
                             ],
@@ -194,11 +201,13 @@ class _WaitingBackdrop extends StatelessWidget {
     required this.name,
     required this.photo,
     required this.message,
+    this.cameraOff = false,
   });
 
   final String name;
   final ImageProvider? photo;
   final String message;
+  final bool cameraOff;
 
   @override
   Widget build(BuildContext context) {
@@ -224,14 +233,45 @@ class _WaitingBackdrop extends StatelessWidget {
             children: [
               RingAvatar(image: photo, size: 110, ringWidth: 3),
               const SizedBox(height: 18),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: Colors.white.withValues(alpha: 0.9),
+              if (cameraOff) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0x99000000),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.videocam_off_rounded,
+                        size: 16,
+                        color: AppColors.white,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        message,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.white,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ] else
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: Colors.white.withValues(alpha: 0.9),
+                  ),
+                ),
             ],
           ),
         ),
@@ -246,11 +286,13 @@ class _CallHeader extends StatelessWidget {
     required this.name,
     required this.photo,
     required this.status,
+    this.isRemoteMicMuted = false,
   });
 
   final String name;
   final ImageProvider? photo;
   final String status;
+  final bool isRemoteMicMuted;
 
   @override
   Widget build(BuildContext context) {
@@ -281,16 +323,56 @@ class _CallHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.white,
-                  shadows: shadow,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.white,
+                        shadows: shadow,
+                      ),
+                    ),
+                  ),
+                  if (isRemoteMicMuted) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      key: const Key('remote-mic-muted-badge'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xB3000000),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.mic_off_rounded,
+                            size: 11,
+                            color: AppColors.decline,
+                          ),
+                          SizedBox(width: 3),
+                          Text(
+                            AppStrings.micMuted,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
               const SizedBox(height: 2),
               Row(
@@ -329,11 +411,13 @@ class _LocalPreview extends StatelessWidget {
   const _LocalPreview({
     required this.engine,
     required this.isMuted,
+    required this.isCameraOn,
     required this.show,
   });
 
   final VideoCallEngine engine;
   final bool isMuted;
+  final bool isCameraOn;
   final bool show;
 
   @override
@@ -352,7 +436,17 @@ class _LocalPreview extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (show) engine.buildLocalView(),
+          if (show && isCameraOn)
+            engine.buildLocalView()
+          else
+            const Center(
+              child: Icon(
+                Icons.videocam_off_rounded,
+                key: Key('local-camera-off'),
+                color: Colors.white70,
+                size: 28,
+              ),
+            ),
           Positioned(
             left: 8,
             top: 8,
@@ -399,49 +493,46 @@ class _ControlBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(8, 16, 8, 12),
           color: const Color(0x8C1A1022),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _ControlButton(
-                key: const Key('call-speaker'),
-                icon: state.isSpeakerOn
-                    ? Icons.volume_up_rounded
-                    : Icons.volume_off_rounded,
-                label: AppStrings.speaker,
-                isOn: state.isSpeakerOn,
-                size: buttonSize,
-                onTap: () => bloc.add(const CallSpeakerToggled()),
+              Expanded(
+                child: _ControlButton(
+                  key: const Key('call-flip'),
+                  icon: Icons.cameraswitch_rounded,
+                  label: AppStrings.flip,
+                  size: buttonSize,
+                  onTap: () => bloc.add(const CallCameraFlipped()),
+                ),
               ),
-              _ControlButton(
-                key: const Key('call-flip'),
-                icon: Icons.cameraswitch_rounded,
-                label: AppStrings.flip,
-                size: buttonSize,
-                onTap: () => bloc.add(const CallCameraFlipped()),
-              ),
-              _ControlButton(
-                key: const Key('call-mute'),
-                icon: state.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                label: AppStrings.mute,
-                isOn: state.isMuted,
-                size: buttonSize,
-                onTap: () => bloc.add(const CallMuteToggled()),
+              Expanded(
+                child: _ControlButton(
+                  key: const Key('call-mute'),
+                  icon: state.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                  label: AppStrings.mute,
+                  isOn: state.isMuted,
+                  size: buttonSize,
+                  onTap: () => bloc.add(const CallMuteToggled()),
+                ),
               ),
               if (hasEmojis)
-                _ControlButton(
-                  key: const Key('call-react'),
-                  icon: Icons.emoji_emotions_rounded,
-                  label: AppStrings.react,
-                  isOn: pickerOpen,
-                  size: buttonSize,
-                  onTap: onTogglePicker,
+                Expanded(
+                  child: _ControlButton(
+                    key: const Key('call-react'),
+                    icon: Icons.emoji_emotions_rounded,
+                    label: AppStrings.react,
+                    isOn: pickerOpen,
+                    size: buttonSize,
+                    onTap: onTogglePicker,
+                  ),
                 ),
-              _ControlButton(
-                key: const Key('call-end'),
-                icon: Icons.call_end_rounded,
-                label: AppStrings.end,
-                background: AppColors.callEnd,
-                size: buttonSize,
-                onTap: () => bloc.add(const CallHangUpRequested()),
+              Expanded(
+                child: _ControlButton(
+                  key: const Key('call-end'),
+                  icon: Icons.call_end_rounded,
+                  label: AppStrings.end,
+                  background: AppColors.callEnd,
+                  size: buttonSize,
+                  onTap: () => bloc.add(const CallHangUpRequested()),
+                ),
               ),
             ],
           ),
@@ -495,7 +586,12 @@ class _ControlButton extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             label,
-            style: const TextStyle(fontSize: 12, color: AppColors.white),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: size < 50 ? 10.5 : 12,
+              color: AppColors.white,
+            ),
           ),
         ],
       ),

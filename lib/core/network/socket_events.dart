@@ -56,6 +56,9 @@ class SocketEvents {
   /// Client ↔ server: `{callId, emojiId?, emoji, label?, senderRole?, senderId?}`.
   static const String callEmoji = 'call:emoji';
 
+  /// Client ↔ server: `{callId, isCameraOn?, isMicOn?, senderRole?, senderId?, sentAt?}`.
+  static const String callMediaState = 'call:media_state';
+
   /// Server → client: `{..., bonusInr}`.
   static const String giftReceived = 'gift:received';
 

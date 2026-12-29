@@ -17,6 +17,7 @@ class FakeVideoCallEngine implements VideoCallEngine {
   int leaveCount = 0;
   bool inChannel = false;
   bool? micMuted;
+  bool? cameraMuted;
   bool? speakerOn;
   int cameraSwitches = 0;
 
@@ -51,6 +52,9 @@ class FakeVideoCallEngine implements VideoCallEngine {
 
   @override
   Future<void> setMicrophoneMuted(bool muted) async => micMuted = muted;
+
+  @override
+  Future<void> setCameraMuted(bool muted) async => cameraMuted = muted;
 
   @override
   Future<void> setSpeakerphoneOn(bool on) async => speakerOn = on;

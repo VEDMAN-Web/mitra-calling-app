@@ -225,9 +225,8 @@ void main() {
       await tester.pump();
       expect(c.engine.micMuted, isFalse);
 
-      await tester.tap(find.byKey(const Key('call-speaker')));
-      await tester.pump();
-      expect(c.engine.speakerOn, isFalse);
+      expect(find.byKey(const Key('call-speaker')), findsNothing);
+      expect(find.byKey(const Key('call-camera')), findsNothing);
 
       await tester.tap(find.byKey(const Key('call-flip')));
       await tester.pump();

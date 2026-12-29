@@ -24,6 +24,9 @@ class CallState extends Equatable {
     this.elapsedSeconds = 0,
     this.earnedPaise = 0,
     this.isMuted = false,
+    this.isCameraOn = true,
+    this.isRemoteCameraOn = true,
+    this.isRemoteMicOn = true,
     this.isSpeakerOn = true,
     this.isReconnecting = false,
     this.emojis = const [],
@@ -52,6 +55,9 @@ class CallState extends Equatable {
   /// Live earnings accumulated during this call, in paise.
   final int earnedPaise;
   final bool isMuted;
+  final bool isCameraOn;
+  final bool isRemoteCameraOn;
+  final bool isRemoteMicOn;
   final bool isSpeakerOn;
   final bool isReconnecting;
 
@@ -80,6 +86,9 @@ class CallState extends Equatable {
     int? elapsedSeconds,
     int? earnedPaise,
     bool? isMuted,
+    bool? isCameraOn,
+    bool? isRemoteCameraOn,
+    bool? isRemoteMicOn,
     bool? isSpeakerOn,
     bool? isReconnecting,
     List<CallEmojiItem>? emojis,
@@ -94,6 +103,9 @@ class CallState extends Equatable {
     elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
     earnedPaise: earnedPaise ?? this.earnedPaise,
     isMuted: isMuted ?? this.isMuted,
+    isCameraOn: isCameraOn ?? this.isCameraOn,
+    isRemoteCameraOn: isRemoteCameraOn ?? this.isRemoteCameraOn,
+    isRemoteMicOn: isRemoteMicOn ?? this.isRemoteMicOn,
     isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
     isReconnecting: isReconnecting ?? this.isReconnecting,
     emojis: emojis ?? this.emojis,
@@ -114,6 +126,9 @@ class CallState extends Equatable {
     elapsedSeconds: elapsedSeconds,
     earnedPaise: earnedPaise,
     isMuted: isMuted,
+    isCameraOn: isCameraOn,
+    isRemoteCameraOn: isRemoteCameraOn,
+    isRemoteMicOn: isRemoteMicOn,
     isSpeakerOn: isSpeakerOn,
     isReconnecting: isReconnecting,
     emojis: emojis,
@@ -141,6 +156,9 @@ class CallState extends Equatable {
     elapsedSeconds,
     earnedPaise,
     isMuted,
+    isCameraOn,
+    isRemoteCameraOn,
+    isRemoteMicOn,
     isSpeakerOn,
     isReconnecting,
     emojis,

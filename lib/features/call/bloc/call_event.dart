@@ -26,6 +26,10 @@ class CallMuteToggled extends CallEvent {
   const CallMuteToggled();
 }
 
+class CallCameraToggled extends CallEvent {
+  const CallCameraToggled();
+}
+
 class CallSpeakerToggled extends CallEvent {
   const CallSpeakerToggled();
 }
@@ -122,4 +126,12 @@ class _CallEmojiReceived extends CallEvent {
 
   @override
   List<Object?> get props => [reaction];
+}
+
+class _CallMediaStateReceived extends CallEvent {
+  const _CallMediaStateReceived(this.mediaState);
+  final CallMediaState mediaState;
+
+  @override
+  List<Object?> get props => [mediaState];
 }

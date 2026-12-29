@@ -34,6 +34,13 @@ class EngineReconnected extends VideoEngineEvent {
   const EngineReconnected();
 }
 
+/// The caller muted or unmuted their camera (Agora fallback).
+class EngineRemoteVideoMuted extends VideoEngineEvent {
+  const EngineRemoteVideoMuted(this.uid, {required this.muted});
+  final int uid;
+  final bool muted;
+}
+
 /// The call can't continue (connection failed, token rejected or expired).
 class EngineFailed extends VideoEngineEvent {
   const EngineFailed(this.message);
@@ -58,6 +65,7 @@ abstract class VideoCallEngine {
   Future<void> leave();
 
   Future<void> setMicrophoneMuted(bool muted);
+  Future<void> setCameraMuted(bool muted);
   Future<void> setSpeakerphoneOn(bool on);
   Future<void> switchCamera();
 

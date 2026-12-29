@@ -59,6 +59,15 @@ class CallSocketService {
     return data;
   });
 
+  /// Server → client: `{callId, senderRole, senderId, isCameraOn?, isMicOn?, sentAt}`.
+  Stream<dynamic> get mediaStateReceived =>
+      _socket.on(SocketEvents.callMediaState).map((data) {
+        logAgoraPartner(
+          'socket event "${SocketEvents.callMediaState}" raw=$data',
+        );
+        return data;
+      });
+
   /// `call:start`; ack `{call, channel, token}` or `{error}`.
   Future<dynamic> start(String userId) async {
     logAgoraPartner(
@@ -129,6 +138,28 @@ class CallSocketService {
       'emoji': emoji,
     });
     logAgoraPartner('ack "${SocketEvents.callEmoji}" callId=$callId: $ack');
+    return ack;
+  }
+
+  /// `call:media_state`; ack `{ok: true, state}` or `{error}`.
+  Future<dynamic> sendMediaState(
+    String callId, {
+    bool? isCameraOn,
+    bool? isMicOn,
+  }) async {
+    logAgoraPartner(
+      'emit "${SocketEvents.callMediaState}" callId=$callId '
+      'isCameraOn=$isCameraOn isMicOn=$isMicOn '
+      '(socket connected=${_socket.isConnected})',
+    );
+    final ack = await _socket.emitWithAck(SocketEvents.callMediaState, {
+      'callId': callId,
+      'isCameraOn': ?isCameraOn,
+      'isMicOn': ?isMicOn,
+    });
+    logAgoraPartner(
+      'ack "${SocketEvents.callMediaState}" callId=$callId: $ack',
+    );
     return ack;
   }
 }

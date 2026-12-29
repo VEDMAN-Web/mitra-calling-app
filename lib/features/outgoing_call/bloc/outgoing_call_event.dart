@@ -21,6 +21,10 @@ class OutgoingCallMuteToggled extends OutgoingCallEvent {
   const OutgoingCallMuteToggled();
 }
 
+class OutgoingCallCameraToggled extends OutgoingCallEvent {
+  const OutgoingCallCameraToggled();
+}
+
 class OutgoingCallSpeakerToggled extends OutgoingCallEvent {
   const OutgoingCallSpeakerToggled();
 }
@@ -124,4 +128,12 @@ class _OutgoingEmojiReceived extends OutgoingCallEvent {
 
   @override
   List<Object?> get props => [reaction];
+}
+
+class _OutgoingMediaStateReceived extends OutgoingCallEvent {
+  const _OutgoingMediaStateReceived(this.mediaState);
+  final CallMediaState mediaState;
+
+  @override
+  List<Object?> get props => [mediaState];
 }

@@ -451,6 +451,9 @@ class AppStrings {
   static const String mitraVideoCall = 'Crush Call video call';
   static const String speaker = 'Speaker';
   static const String flip = 'Flip';
+  static const String camera = 'Camera';
+  static const String cameraIsOff = 'Camera is off';
+  static const String micMuted = 'Muted';
   static const String react = 'React';
   static const String callConnecting = 'Connecting…';
   static const String callReconnecting = 'Reconnecting…';

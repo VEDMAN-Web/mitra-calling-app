@@ -49,6 +49,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     );
     on<_OutgoingEarningCredited>(_onEarningCredited);
     on<OutgoingCallMuteToggled>(_onMute);
+    on<OutgoingCallCameraToggled>(_onCamera);
     on<OutgoingCallSpeakerToggled>(_onSpeaker);
     on<OutgoingCallCameraFlipped>((e, emit) => _engine.switchCamera());
     on<OutgoingCallEmojiSent>(_onEmojiSent);
@@ -56,6 +57,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
       (e, emit) => emit(state.copyWith(emojis: e.emojis)),
     );
     on<_OutgoingEmojiReceived>(_onEmojiReceived);
+    on<_OutgoingMediaStateReceived>(_onMediaStateReceived);
 
     _subscriptions = [
       _repository.acceptedCalls.listen((c) => add(_OutgoingAccepted(c))),
@@ -66,6 +68,7 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
         (e) => add(_OutgoingEarningCredited(e)),
       ),
       _repository.emojiReactions.listen((e) => add(_OutgoingEmojiReceived(e))),
+      _repository.mediaStates.listen((m) => add(_OutgoingMediaStateReceived(m))),
       _engine.events.listen((e) => add(_OutgoingEngineEvent(e))),
     ];
   }
@@ -267,9 +270,15 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
           'callId=${state.callId}: local device joined — phase -> active',
         );
         emit(state.copyWith(phase: OutgoingCallPhase.active));
+        final callId = state.callId!;
         unawaited(
           _repository
-              .markJoined(state.callId!)
+              .markJoined(callId)
+              .then((_) {
+                if (!isClosed && state.callId == callId && !state.isCameraOn) {
+                  return _repository.sendMediaState(callId, isCameraOn: false);
+                }
+              })
               .catchError(
                 (e) => logAgoraPartner('markJoined() failed (ignored): $e'),
               ),
@@ -294,6 +303,10 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
       case EngineReconnected():
         _remoteGoneTimer?.cancel();
         emit(state.copyWith(isReconnecting: false));
+      case EngineRemoteVideoMuted(:final uid, :final muted):
+        if (state.remoteUid == uid) {
+          emit(state.copyWith(isRemoteCameraOn: !muted));
+        }
       case EngineFailed(:final message):
         logAgoraPartner('callId=${state.callId}: engine FAILED — $message');
         await _endLocally(emit, notice: message, isError: true);
@@ -472,21 +485,45 @@ class OutgoingCallBloc extends Bloc<OutgoingCallEvent, OutgoingCallState> {
     OutgoingCallMuteToggled event,
     Emitter<OutgoingCallState> emit,
   ) async {
-    if (!state.isInCall) return;
+    final callId = state.callId;
+    if (callId == null || !state.isInCall) return;
     final muted = !state.isMuted;
     emit(state.copyWith(isMuted: muted));
     await _engine.setMicrophoneMuted(muted);
+    unawaited(_repository.sendMediaState(callId, isMicOn: !muted));
   }
 
+  // Partner camera is always ON; turning it off is disabled.
+  Future<void> _onCamera(
+    OutgoingCallCameraToggled event,
+    Emitter<OutgoingCallState> emit,
+  ) async {}
+
+  void _onMediaStateReceived(
+    _OutgoingMediaStateReceived event,
+    Emitter<OutgoingCallState> emit,
+  ) {
+    if (!state.isInCall || state.phase == OutgoingCallPhase.ended) return;
+    final media = event.mediaState;
+    if (media.callId.isNotEmpty &&
+        state.callId != null &&
+        media.callId != state.callId) {
+      return;
+    }
+    if (media.isFromPartner(_repository.partnerId)) return;
+    emit(
+      state.copyWith(
+        isRemoteCameraOn: media.isCameraOn ?? state.isRemoteCameraOn,
+        isRemoteMicOn: media.isMicOn ?? state.isRemoteMicOn,
+      ),
+    );
+  }
+
+  // Speaker stays always ON; volume is managed via phone hardware buttons.
   Future<void> _onSpeaker(
     OutgoingCallSpeakerToggled event,
     Emitter<OutgoingCallState> emit,
-  ) async {
-    if (!state.isInCall) return;
-    final on = !state.isSpeakerOn;
-    emit(state.copyWith(isSpeakerOn: on));
-    await _engine.setSpeakerphoneOn(on);
-  }
+  ) async {}
 
   void _onEarningCredited(
     _OutgoingEarningCredited event,
