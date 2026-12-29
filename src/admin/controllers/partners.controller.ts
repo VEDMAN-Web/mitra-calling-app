@@ -188,6 +188,10 @@ export async function bulkImportPartners(req: Request, res: Response) {
     throw new HttpError(400, `Invalid CSV: ${(err as Error).message}`);
   }
 
+  const rawCompress = (req.body as { compress?: string | boolean } | undefined)?.compress;
+  const shouldCompress = rawCompress !== false && rawCompress !== "false" && rawCompress !== "0";
+  const videoSuffix = shouldCompress ? "-hq2" : "";
+
   const created: { row: number; id: string; name: string }[] = [];
   const errors: { row: number; error: string }[] = [];
 
@@ -213,12 +217,18 @@ export async function bulkImportPartners(req: Request, res: Response) {
 
       // Optimize images in parallel, then compress/upload videos sequentially to keep server RAM & CPU safe on Render/DO.
       const [avatarUrl, selfieImageUrl] = await Promise.all([
-        avatarSourceUrl ? uploadFromUrl(avatarSourceUrl, `partners/csv-${uid}-avatar`, { optimizeImage: true }) : undefined,
-        selfieSourceUrl ? uploadFromUrl(selfieSourceUrl, `partners/csv-${uid}-selfie`, { optimizeImage: true }) : undefined,
+        avatarSourceUrl
+          ? uploadFromUrl(avatarSourceUrl, `partners/csv-${uid}-avatar`, { optimizeImage: shouldCompress })
+          : undefined,
+        selfieSourceUrl
+          ? uploadFromUrl(selfieSourceUrl, `partners/csv-${uid}-selfie`, { optimizeImage: shouldCompress })
+          : undefined,
       ]);
 
       const previewUrl = previewSourceUrl
-        ? await uploadFromUrl(previewSourceUrl, `partnerPreviewClips/csv-${uid}-preview-hq2.mp4`, { compressVideo: true })
+        ? await uploadFromUrl(previewSourceUrl, `partnerPreviewClips/csv-${uid}-preview${videoSuffix}.mp4`, {
+            compressVideo: shouldCompress,
+          })
         : undefined;
 
       let videos: string[] | undefined;
@@ -226,8 +236,8 @@ export async function bulkImportPartners(req: Request, res: Response) {
         videos = [];
         for (let vi = 0; vi < videoSourceUrls.length; vi++) {
           videos.push(
-            await uploadFromUrl(videoSourceUrls[vi], `partnerPreviewClips/csv-${uid}-video-${vi}-hq2.mp4`, {
-              compressVideo: true,
+            await uploadFromUrl(videoSourceUrls[vi], `partnerPreviewClips/csv-${uid}-video-${vi}${videoSuffix}.mp4`, {
+              compressVideo: shouldCompress,
             })
           );
         }
@@ -238,8 +248,8 @@ export async function bulkImportPartners(req: Request, res: Response) {
         reels = [];
         for (let ri = 0; ri < reelSourceUrls.length; ri++) {
           reels.push(
-            await uploadFromUrl(reelSourceUrls[ri], `partnerReels/csv-${uid}-reel-${ri}-hq2.mp4`, {
-              compressVideo: true,
+            await uploadFromUrl(reelSourceUrls[ri], `partnerReels/csv-${uid}-reel-${ri}${videoSuffix}.mp4`, {
+              compressVideo: shouldCompress,
             })
           );
         }
