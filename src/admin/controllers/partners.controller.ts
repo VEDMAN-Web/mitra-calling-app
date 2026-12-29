@@ -1181,6 +1181,12 @@ export async function approvePartner(req: Request, res: Response) {
   const partner = await Partner.findById(req.params.id);
   if (!partner) throw new HttpError(404, "Partner not found");
 
+  // Cloud (admin-created) partners rely on recorded profile videos for calls, so require at least 1 before approving.
+  // Real self-registered partners take live Agora calls, so they are not blocked here.
+  if (!partner.isSelfRegistered && (partner.videos?.length ?? 0) < 1) {
+    throw new HttpError(400, "At least 1 profile video is required before approving this partner");
+  }
+
   partner.verificationStatus = "approved";
   partner.rejectionReason = undefined;
   if (partner.isSelfRegistered) partner.isReal = true;
