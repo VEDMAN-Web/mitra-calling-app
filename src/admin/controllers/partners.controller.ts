@@ -1190,10 +1190,23 @@ export async function deletePartnerAccount(id: string) {
   const partner = await Partner.findByIdAndDelete(id);
   if (!partner) throw new HttpError(404, "Partner not found");
 
-  if (partner.avatarUrl) await deletePartnerFile(partner.avatarUrl);
-  if (partner.assets?.length) await Promise.all(partner.assets.map((url) => deletePartnerFile(url)));
-  if (partner.previewUrl) await deleteStreamUrl(partner.previewUrl);
-  if (partner.videos?.length) await Promise.all(partner.videos.map((url) => deleteStreamUrl(url)));
+  const imageUrls = [
+    partner.avatarUrl,
+    ...(partner.assets ?? []),
+    partner.selfieImageUrl,
+    partner.idDocument?.imageUrl,
+  ].filter((url): url is string => Boolean(url));
+
+  const videoUrls = [
+    partner.previewUrl,
+    ...(partner.videos ?? []),
+    ...(partner.reels ?? []),
+  ].filter((url): url is string => Boolean(url));
+
+  await Promise.allSettled([
+    ...imageUrls.map((url) => deletePartnerFile(url).catch(() => {})),
+    ...videoUrls.map((url) => deleteStreamUrl(url)),
+  ]);
 
   return partner;
 }
