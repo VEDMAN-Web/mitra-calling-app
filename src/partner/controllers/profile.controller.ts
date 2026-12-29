@@ -244,8 +244,8 @@ export async function deleteAsset(req: Request, res: Response) {
   if (!Number.isInteger(index) || index < 0 || index >= assets.length) {
     throw new HttpError(400, "Invalid asset index");
   }
-  if (assets.length <= 3) {
-    throw new HttpError(400, "At least 3 gallery images are required");
+  if (assets.length <= 1) {
+    throw new HttpError(400, "At least 1 gallery image is required");
   }
 
   const [removedUrl] = assets.splice(index, 1);
