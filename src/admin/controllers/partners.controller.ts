@@ -211,19 +211,39 @@ export async function bulkImportPartners(req: Request, res: Response) {
       const videoSourceUrls = splitCsvList(row.videos);
       const reelSourceUrls = splitCsvList(row.reels);
 
-      const [avatarUrl, selfieImageUrl, previewUrl, videos, reels] = await Promise.all([
-        avatarSourceUrl ? uploadFromUrl(avatarSourceUrl, `partners/csv-${uid}-avatar`) : undefined,
-        selfieSourceUrl ? uploadFromUrl(selfieSourceUrl, `partners/csv-${uid}-selfie`) : undefined,
-        previewSourceUrl ? uploadFromUrl(previewSourceUrl, `partnerPreviewClips/csv-${uid}-preview.mp4`) : undefined,
-        videoSourceUrls
-          ? Promise.all(
-              videoSourceUrls.map((url, vi) => uploadFromUrl(url, `partnerPreviewClips/csv-${uid}-video-${vi}.mp4`))
-            )
-          : undefined,
-        reelSourceUrls
-          ? Promise.all(reelSourceUrls.map((url, ri) => uploadFromUrl(url, `partnerReels/csv-${uid}-reel-${ri}.mp4`)))
-          : undefined,
+      // Optimize images in parallel, then compress/upload videos sequentially to keep server RAM & CPU safe on Render/DO.
+      const [avatarUrl, selfieImageUrl] = await Promise.all([
+        avatarSourceUrl ? uploadFromUrl(avatarSourceUrl, `partners/csv-${uid}-avatar`, { optimizeImage: true }) : undefined,
+        selfieSourceUrl ? uploadFromUrl(selfieSourceUrl, `partners/csv-${uid}-selfie`, { optimizeImage: true }) : undefined,
       ]);
+
+      const previewUrl = previewSourceUrl
+        ? await uploadFromUrl(previewSourceUrl, `partnerPreviewClips/csv-${uid}-preview-hq2.mp4`, { compressVideo: true })
+        : undefined;
+
+      let videos: string[] | undefined;
+      if (videoSourceUrls) {
+        videos = [];
+        for (let vi = 0; vi < videoSourceUrls.length; vi++) {
+          videos.push(
+            await uploadFromUrl(videoSourceUrls[vi], `partnerPreviewClips/csv-${uid}-video-${vi}-hq2.mp4`, {
+              compressVideo: true,
+            })
+          );
+        }
+      }
+
+      let reels: string[] | undefined;
+      if (reelSourceUrls) {
+        reels = [];
+        for (let ri = 0; ri < reelSourceUrls.length; ri++) {
+          reels.push(
+            await uploadFromUrl(reelSourceUrls[ri], `partnerReels/csv-${uid}-reel-${ri}-hq2.mp4`, {
+              compressVideo: true,
+            })
+          );
+        }
+      }
 
       const partner = await Partner.create({
         name,
