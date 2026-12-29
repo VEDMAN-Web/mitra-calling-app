@@ -4,6 +4,7 @@ import { User } from "../../models/User";
 import { Transaction } from "../../models/Transaction";
 import { DiamondPackage } from "../../models/DiamondPackage";
 import { HttpError } from "../../common/utils/HttpError";
+import { googlePlayBillingEnabled } from "../../common/utils/googlePlay";
 
 export async function getBalance(req: Request, res: Response) {
   const user = await User.findById(req.userId).select("diamondBalance");
@@ -13,13 +14,13 @@ export async function getBalance(req: Request, res: Response) {
 
 export async function listPackages(_req: Request, res: Response) {
   const packages = await DiamondPackage.find().sort({ createdAt: 1 });
-  res.json({ packages });
+  res.json({ packages, googlePlayBilling: googlePlayBillingEnabled() });
 }
 
 export async function purchasePackage(req: Request, res: Response) {
-  // Free "Get Free" diamonds stay on until paid purchases are live. Set
-  // FREE_DIAMONDS_ENABLED=false once the Razorpay app version is out.
-  if (process.env.FREE_DIAMONDS_ENABLED === "false") {
+  // Gives diamonds without a payment, so it is off now that paid purchases are live.
+  // FREE_DIAMONDS_ENABLED=true turns it on for a test server.
+  if (process.env.FREE_DIAMONDS_ENABLED !== "true") {
     throw new HttpError(403, "Free diamonds are no longer available. Please buy a package.");
   }
   const { packageId } = req.body as { packageId?: string };
