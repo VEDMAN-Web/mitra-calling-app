@@ -445,4 +445,60 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
       }
     }
   );
+
+  // Syncs live camera/mic on-off state between participants in real-to-real video calls.
+  // Sends the update only to the other side so the app can render a "Camera off" / muted UI.
+  socket.on(
+    "call:media_state",
+    async (payload: { callId?: string; isCameraOn?: unknown; isMicOn?: unknown }, ack?: Ack) => {
+      try {
+        if (actor.role !== "user" && actor.role !== "partner") throw new HttpError(403, "Not allowed");
+
+        const { callId, isCameraOn, isMicOn } = payload || {};
+        if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
+
+        const hasCamera = isCameraOn !== undefined;
+        const hasMic = isMicOn !== undefined;
+        if (!hasCamera && !hasMic) {
+          throw new HttpError(400, "Provide isCameraOn and/or isMicOn");
+        }
+        if (hasCamera && typeof isCameraOn !== "boolean") {
+          throw new HttpError(400, "isCameraOn must be a boolean");
+        }
+        if (hasMic && typeof isMicOn !== "boolean") {
+          throw new HttpError(400, "isMicOn must be a boolean");
+        }
+
+        const call = await CallLog.findById(callId).select("callerId partnerId status isCloudVideo");
+        if (!call) throw new HttpError(404, "Call not found");
+        if (call.status !== "ongoing") throw new HttpError(400, "Call is not ongoing");
+        if (call.isCloudVideo) {
+          throw new HttpError(400, "Media state sync is only available for real video calls");
+        }
+
+        const isCaller = actor.role === "user" && String(call.callerId) === actor.id;
+        const isPartner = actor.role === "partner" && String(call.partnerId) === actor.id;
+        if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
+
+        const state = {
+          callId: String(call._id),
+          senderRole: actor.role,
+          senderId: actor.id,
+          ...(hasCamera && { isCameraOn }),
+          ...(hasMic && { isMicOn }),
+          sentAt: new Date().toISOString(),
+        };
+
+        const targetRoom =
+          actor.role === "user"
+            ? room("partner", String(call.partnerId))
+            : room("user", String(call.callerId));
+        io.to(targetRoom).emit("call:media_state", state);
+
+        ack?.({ ok: true, state });
+      } catch (err) {
+        ack?.({ error: err instanceof HttpError ? err.message : "Failed to update media state" });
+      }
+    }
+  );
 }
