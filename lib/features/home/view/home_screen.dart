@@ -407,14 +407,16 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             context.read<HomeBloc>().add(const HomeTabChanged(2));
           }
         },
-        onAfterPush: showDiamondPurchase ? _showPurchaseDialogAfterCallCut : null,
+        onAfterPush: showDiamondPurchase
+            ? () => _showPurchaseDialogAfterCallCut(partner)
+            : null,
       );
     } finally {
       _openingIncomingCallChat = false;
     }
   }
 
-  void _showPurchaseDialogAfterCallCut() {
+  void _showPurchaseDialogAfterCallCut(ProfileModel partner) {
     if (!mounted || !_appActive || _ranOutDialogOpen) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_appActive || _ranOutDialogOpen) return;
@@ -422,12 +424,17 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       if (!dialogContext.mounted) return;
       _ranOutDialogOpen = true;
       final diamonds = context.read<DiamondBloc>();
+      final videoCalls = context.read<DiscoverVideoCallBloc>();
       unawaited(
         showDiamondPurchaseDialog(dialogContext)
             .then((balance) {
-              if (balance != null && !diamonds.isClosed) {
+              if (balance == null) return;
+              if (!diamonds.isClosed) {
                 diamonds.add(DiamondBalanceUpdated(balance));
                 diamonds.add(const DiamondBalanceRequested(silent: true));
+              }
+              if (!videoCalls.isClosed) {
+                videoCalls.add(DiscoverVideoCallRequested(partner));
               }
             })
             .whenComplete(() => _ranOutDialogOpen = false),
@@ -1592,10 +1599,23 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             if (freeTrialOutOfDiamonds &&
                 context.read<DiscoverVideoCallBloc>().state.realCall == null &&
                 !_ranOutDialogOpen) {
+              final partner = _lastCallPartner;
+              final diamonds = context.read<DiamondBloc>();
+              final videoCalls = context.read<DiscoverVideoCallBloc>();
               _ranOutDialogOpen = true;
               showDiamondPurchaseDialog(context)
                   .then((balance) {
-                    if (balance == null && mounted) _openMessages();
+                    if (!mounted) return;
+                    if (balance == null) {
+                      _openMessages();
+                    } else if (partner != null) {
+                      if (!diamonds.isClosed) {
+                        diamonds.add(DiamondBalanceUpdated(balance));
+                      }
+                      if (!videoCalls.isClosed) {
+                        videoCalls.add(DiscoverVideoCallRequested(partner));
+                      }
+                    }
                   })
                   .whenComplete(() => _ranOutDialogOpen = false);
             } else if (!freeTrialOutOfDiamonds &&

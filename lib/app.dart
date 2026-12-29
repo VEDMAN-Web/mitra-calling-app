@@ -216,6 +216,7 @@ class _AppBody extends StatelessWidget {
             navigatorObservers: [
               AnalyticsRouteObserver(),
               PopupRouteObserver(),
+              _UnfocusOnRouteChangeObserver(),
             ],
             title: 'Crush Call',
             debugShowCheckedModeBanner: false,
@@ -234,4 +235,26 @@ class _AppBody extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Clears any active text field focus when routes change so `EditableText`
+/// post-frame composing callbacks never run on a detached `RenderObject`.
+class _UnfocusOnRouteChangeObserver extends NavigatorObserver {
+  void _unfocus() => FocusManager.instance.primaryFocus?.unfocus();
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _unfocus();
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _unfocus();
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      _unfocus();
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _unfocus();
 }

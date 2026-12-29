@@ -165,10 +165,12 @@ class DiscoverSpotlightTour {
     final entry = _entry;
     _entry = null;
     visible.value = false;
-    if (entry != null && entry.mounted) {
-      entry.remove();
+    if (entry == null) return;
+    if (entry.mounted) entry.remove();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (entry.mounted) entry.remove();
       entry.dispose();
-    }
+    });
   }
 
   /// Resets in-memory flags (useful for logout or unit tests).

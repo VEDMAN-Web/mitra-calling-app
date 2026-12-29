@@ -48,7 +48,10 @@ class AppToast {
     _current = null;
     if (entry == null) return;
     if (entry.mounted) entry.remove();
-    entry.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (entry.mounted) entry.remove();
+      entry.dispose();
+    });
   }
 }
 
