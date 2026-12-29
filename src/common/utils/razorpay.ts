@@ -181,6 +181,11 @@ export function fetchPayment(paymentId: string) {
   return request<RazorpayPayment>("GET", `/payments/${encodeURIComponent(paymentId)}`);
 }
 
+// Every payment attempt made for one order.
+export function listOrderPayments(orderId: string) {
+  return request<RazorpayList<RazorpayPayment>>("GET", `/orders/${encodeURIComponent(orderId)}/payments`);
+}
+
 export function capturePayment(paymentId: string, amountPaise: number) {
   return request<RazorpayPayment>("POST", `/payments/${encodeURIComponent(paymentId)}/capture`, {
     amount: amountPaise,
