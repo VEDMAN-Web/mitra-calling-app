@@ -685,6 +685,23 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
             lastEmojiFromPartner: reaction.senderRole == 'partner',
           ),
         );
+      case 'call:media_state':
+        if (state.status != RealCallStatus.active || !_isRealToRealCall) break;
+        final payload = e.event.data;
+        final eventCallId = '${payload['callId'] ?? ''}'.trim();
+        if (eventCallId.isEmpty || eventCallId != _callId) break;
+        final senderRole = '${payload['senderRole'] ?? ''}'.trim();
+        if (senderRole == 'user') break;
+        emit(
+          state.copyWith(
+            isPartnerCameraOn: payload.containsKey('isCameraOn')
+                ? payload['isCameraOn'] == true
+                : null,
+            isPartnerMicOn: payload.containsKey('isMicOn')
+                ? payload['isMicOn'] == true
+                : null,
+          ),
+        );
     }
   }
 
@@ -936,10 +953,24 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
             _repository.emitJoined(id, intervalSeconds: _intervalSeconds),
           );
         }
-        // Sync user's mute state once Agora finishes joining so pre-join
-        // mute toggles are respected.
+        // Sync user's mute / camera state once Agora finishes joining so
+        // pre-join toggles are respected.
         if (state.isMuted) {
           unawaited(_engine.setMuted(true));
+        }
+        if (state.isCameraOff) {
+          unawaited(_engine.setVideoEnabled(false));
+        }
+        if (id != null &&
+            _isRealToRealCall &&
+            (state.isCameraOff || state.isMuted)) {
+          unawaited(
+            _repository.sendMediaState(
+              callId: id,
+              isCameraOn: state.isCameraOff ? false : null,
+              isMicOn: state.isMuted ? false : null,
+            ),
+          );
         }
         emit(
           state.copyWith(
@@ -1088,6 +1119,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     }
   }
 
+  bool get _isRealToRealCall =>
+      (state.profile?.isReal ?? false) && state.publisherUid == null;
+
   Future<void> _onMuteToggled(
     RealCallMuteToggled event,
     Emitter<RealCallState> emit,
@@ -1095,6 +1129,12 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     final muted = !state.isMuted;
     emit(state.copyWith(isMuted: muted));
     await _engine.setMuted(muted);
+    final id = _callId;
+    if (id != null &&
+        state.status == RealCallStatus.active &&
+        _isRealToRealCall) {
+      unawaited(_repository.sendMediaState(callId: id, isMicOn: !muted));
+    }
   }
 
   Future<void> _onCameraToggled(
@@ -1105,6 +1145,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     final next = !state.isCameraOff;
     emit(state.copyWith(isCameraOff: next));
     await _engine.setVideoEnabled(!next);
+    final id = _callId;
+    if (id != null && _isRealToRealCall) {
+      unawaited(_repository.sendMediaState(callId: id, isCameraOn: !next));
+    }
   }
 
   static String _endedMessage(String reason, int seconds) {

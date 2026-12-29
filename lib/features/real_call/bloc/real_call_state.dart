@@ -15,6 +15,8 @@ class RealCallState extends Equatable {
     this.seconds = 0,
     this.isMuted = false,
     this.isCameraOff = false,
+    this.isPartnerCameraOn = true,
+    this.isPartnerMicOn = true,
     this.endNotice = 0,
     this.endMessage,
     this.noAnswerNotice = 0,
@@ -60,6 +62,8 @@ class RealCallState extends Equatable {
   final int seconds;
   final bool isMuted;
   final bool isCameraOff;
+  final bool isPartnerCameraOn;
+  final bool isPartnerMicOn;
 
   /// New each time a call ended; [endMessage] says how (declined, no
   /// answer, ended, an error...).
@@ -153,6 +157,8 @@ class RealCallState extends Equatable {
     int? seconds,
     bool? isMuted,
     bool? isCameraOff,
+    bool? isPartnerCameraOn,
+    bool? isPartnerMicOn,
     int? noAnswerNotice,
     int? diamondBalance,
     bool? isFreeCall,
@@ -178,6 +184,8 @@ class RealCallState extends Equatable {
     seconds: seconds ?? this.seconds,
     isMuted: isMuted ?? this.isMuted,
     isCameraOff: isCameraOff ?? this.isCameraOff,
+    isPartnerCameraOn: isPartnerCameraOn ?? this.isPartnerCameraOn,
+    isPartnerMicOn: isPartnerMicOn ?? this.isPartnerMicOn,
     endNotice: endNotice,
     endMessage: endMessage,
     noAnswerNotice: noAnswerNotice ?? this.noAnswerNotice,
@@ -217,6 +225,8 @@ class RealCallState extends Equatable {
     seconds,
     isMuted,
     isCameraOff,
+    isPartnerCameraOn,
+    isPartnerMicOn,
     endNotice,
     endMessage,
     noAnswerNotice,

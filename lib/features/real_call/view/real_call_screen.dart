@@ -321,14 +321,60 @@ class _RealCallScreenState extends State<RealCallScreen> {
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Partner: their video once they are in the channel, else
-                  // their homescreen photo full-screen.
-                  if (inChannel && remote != null)
-                    KeyedSubtree(
-                      key: ValueKey('remote-$remote'),
-                      child: widget.engine.remoteView(remote),
-                    )
-                  else if (profile != null)
+                  // Partner: their video once they are in the channel (or a
+                  // camera-off view if they turned camera off), else their
+                  // homescreen photo full-screen.
+                  if (inChannel && remote != null) ...[
+                    if (state.isPartnerCameraOn)
+                      KeyedSubtree(
+                        key: ValueKey('remote-$remote'),
+                        child: widget.engine.remoteView(remote),
+                      )
+                    else
+                      Stack(
+                        key: const ValueKey('remote-camera-off'),
+                        fit: StackFit.expand,
+                        children: [
+                          RingBackdrop(photoUrl: profile?.imageUrl),
+                          Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                RingAvatar(url: profile?.imageUrl, size: 132),
+                                const SizedBox(height: AppDimensions.sm),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 7,
+                                  ),
+                                  decoration: Glass.onPhoto(
+                                    shape: BoxShape.rectangle,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.videocam_off_rounded,
+                                        size: 16,
+                                        color: Colors.white,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        AppStrings.videoCallCameraOff,
+                                        style: AppTypography.caption.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                  ] else if (profile != null)
                     RingBackdrop(photoUrl: profile.imageUrl),
                   if (inChannel)
                     const IgnorePointer(
@@ -576,6 +622,15 @@ class _CallInfo extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Flexible(child: text),
+                if (!state.isPartnerMicOn) ...[
+                  const SizedBox(width: 8),
+                  const Icon(
+                    Icons.mic_off_rounded,
+                    key: ValueKey('remote-mic-off'),
+                    size: 16,
+                    color: Colors.white70,
+                  ),
+                ],
               ],
             ),
           ),

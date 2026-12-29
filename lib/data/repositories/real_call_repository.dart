@@ -51,4 +51,16 @@ class RealCallRepository {
     required String emojiId,
     required String emoji,
   }) => _socket.sendCallEmoji(callId: callId, emojiId: emojiId, emoji: emoji);
+
+  /// `call:media_state {callId, isCameraOn?, isMicOn?}`: syncs local camera
+  /// or mic toggle during a real-to-real video call.
+  Future<void> sendMediaState({
+    required String callId,
+    bool? isCameraOn,
+    bool? isMicOn,
+  }) => _socket.sendCallMediaState(
+    callId: callId,
+    isCameraOn: isCameraOn,
+    isMicOn: isMicOn,
+  );
 }

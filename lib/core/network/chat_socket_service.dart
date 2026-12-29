@@ -356,6 +356,7 @@ class ChatSocketService {
     'call:low_diamonds',
     'call:next_video',
     'call:emoji',
+    'call:media_state',
   ];
 
   /// `call:start {partnerId}`: rings the partner. Ack
@@ -483,6 +484,25 @@ class ChatSocketService {
       });
     } catch (e, stack) {
       ChatLog.failure('call:emoji failed', e, stack);
+    }
+  }
+
+  /// `call:media_state {callId, isCameraOn?, isMicOn?}`: syncs local camera/mic
+  /// state to the partner during an ongoing real-to-real video call.
+  Future<void> sendCallMediaState({
+    required String callId,
+    bool? isCameraOn,
+    bool? isMicOn,
+  }) async {
+    if (callId.isEmpty || (isCameraOn == null && isMicOn == null)) return;
+    try {
+      await _request('call:media_state', {
+        'callId': callId,
+        if (isCameraOn != null) 'isCameraOn': isCameraOn,
+        if (isMicOn != null) 'isMicOn': isMicOn,
+      });
+    } catch (e, stack) {
+      ChatLog.failure('call:media_state failed', e, stack);
     }
   }
 
