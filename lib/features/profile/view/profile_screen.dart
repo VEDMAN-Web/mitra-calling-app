@@ -134,6 +134,11 @@ class ProfileScreen extends StatelessWidget {
                                   const HomeTabChanged(3),
                                 );
                               } else if (item.type ==
+                                  ProfileMenuType.walletHistory) {
+                                Navigator.of(
+                                  context,
+                                ).pushNamed(AppRoutes.walletHistory);
+                              } else if (item.type ==
                                   ProfileMenuType.editProfile) {
                                 _openEdit(context);
                               } else if (item.type ==
@@ -675,6 +680,7 @@ class _MenuTile extends StatelessWidget {
   IconData get _icon => switch (item.type) {
     ProfileMenuType.editProfile => Icons.edit_outlined,
     ProfileMenuType.coinsPayments => Icons.diamond_outlined,
+    ProfileMenuType.walletHistory => Icons.receipt_long_rounded,
     ProfileMenuType.safetyPrivacy => Icons.shield_outlined,
     ProfileMenuType.language => Icons.language_rounded,
     ProfileMenuType.privacyPolicy => Icons.lock_outline_rounded,

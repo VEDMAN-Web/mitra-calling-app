@@ -12,6 +12,7 @@ import '../../features/favorites/view/favorites_screen.dart';
 import '../../features/login/view/login_screen.dart';
 import '../../features/profile_details/view/profile_details_screen.dart';
 import '../../features/splash/view/splash_screen.dart';
+import '../../features/wallet/view/wallet_history_screen.dart';
 import '../../features/web_view/view/web_view_screen.dart';
 
 class AppRoutes {
@@ -25,6 +26,7 @@ class AppRoutes {
   static const String profileDetails = '/profile-details';
   static const String editProfile = '/edit-profile';
   static const String favorites = '/favorites';
+  static const String walletHistory = '/wallet-history';
   static const String chatDetails = '/chat-details';
   static const String webView = '/web-view';
 }
@@ -65,6 +67,8 @@ class AppRouter {
         // Pops with {profileId: isFavorited} for every heart changed inside,
         // so the Discover grid can stay in sync.
         return _route<Map<String, bool>>(settings, const FavoritesScreen());
+      case AppRoutes.walletHistory:
+        return _route<void>(settings, const WalletHistoryScreen());
       case AppRoutes.chatDetails:
         return _route<void>(
           settings,

@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_service.dart';
 import '../models/diamond_balance_response.dart';
+import '../models/diamond_history_response.dart';
 import '../models/diamond_packages_response.dart';
 import '../models/diamond_purchase_response.dart';
 import '../models/razorpay_order_response.dart';
@@ -73,6 +74,18 @@ class DiamondRepository {
   Future<DiamondPackagesResponse> getPackages() async {
     final response = await _api.get(ApiEndpoints.diamondPackages);
     return DiamondPackagesResponse.fromJson(response.data);
+  }
+
+  Future<DiamondHistoryResponse> getHistory({
+    int page = 1,
+    int limit = 20,
+    String type = 'purchase,gift_sent,call_deduction',
+  }) async {
+    final response = await _api.get(
+      ApiEndpoints.diamondHistory,
+      queryParameters: {'page': page, 'limit': limit, 'type': type},
+    );
+    return DiamondHistoryResponse.fromJson(response.data);
   }
 
   /// Buys the package with [packageId] (taken from the packages API).

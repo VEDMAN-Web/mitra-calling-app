@@ -3,6 +3,7 @@ import 'package:equatable/equatable.dart';
 enum ProfileMenuType {
   editProfile,
   coinsPayments,
+  walletHistory,
   safetyPrivacy,
   language,
   privacyPolicy,

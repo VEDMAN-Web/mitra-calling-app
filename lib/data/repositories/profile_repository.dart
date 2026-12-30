@@ -24,6 +24,10 @@ class ProfileRepository {
       type: ProfileMenuType.coinsPayments,
       title: AppStrings.menuDiamondsPayments,
     ),
+    const ProfileMenuItem(
+      type: ProfileMenuType.walletHistory,
+      title: 'Wallet History',
+    ),
     ProfileMenuItem(
       type: ProfileMenuType.safetyPrivacy,
       title: AppStrings.menuSafetyPrivacy,
