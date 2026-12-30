@@ -188,6 +188,7 @@ router.post("/email/otp/resend", asyncHandler(resendEmailOtp));
  *             properties:
  *               email: { type: string, example: "someone@gmail.com", description: "Email address that requested the OTP" }
  *               otp: { type: string, example: "123456", description: "The OTP sent to the email (always 123456 for now since no email provider is wired up)" }
+ *               deviceId: { type: string, minLength: 8, maxLength: 128, description: "Optional persistent device identifier to enforce the per-device 3 free calls limit across guest and email accounts" }
  *     responses:
  *       200:
  *         description: Logged in

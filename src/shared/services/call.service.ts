@@ -18,6 +18,9 @@ import { roundInr } from "../../common/utils/giftBonus";
 import { toAbsoluteMediaUrl } from "../../common/utils/storage";
 import { recordPartnerVideoView, selectNextPartnerVideo } from "./partnerArchive.service";
 import { stopPublisher } from "./agoraPublisher.service";
+import { claimDeviceFreeCallSlot, FREE_CALLS_LIMIT } from "./deviceFreeTrial.service";
+
+export { FREE_CALLS_LIMIT };
 
 export type CallEndReason =
   | "hangup"
@@ -28,8 +31,6 @@ export type CallEndReason =
   | "no_videos";
 
 export const FREE_FIRST_CALL_SECONDS = 20;
-// How many free calls a new user gets.
-export const FREE_CALLS_LIMIT = 3;
 export const HIDE_TIMER_DIAMONDS_THRESHOLD = 100;
 
 export function hasCallAccess(
@@ -243,9 +244,22 @@ export async function registerCallJoin(
       { _id: ongoingCall.callerId, freeCallAvailable: true },
       { $inc: { freeCallsUsed: 1 } },
       { returnDocument: "after" }
-    ).select("_id freeCallsUsed");
+    ).select("_id freeCallsUsed deviceId lastDeviceId");
 
     if (claimedFreeUser) {
+      const devId = claimedFreeUser.lastDeviceId || claimedFreeUser.deviceId;
+      if (devId) {
+        const deviceClaimed = await claimDeviceFreeCallSlot(devId, Math.max(0, claimedFreeUser.freeCallsUsed - 1));
+        if (!deviceClaimed) {
+          await User.updateOne(
+            { _id: ongoingCall.callerId },
+            { $set: { freeCallAvailable: false }, $inc: { freeCallsUsed: -1 } }
+          );
+          await startPaidBilling(Boolean(ongoingCall.isCloudVideo));
+          return;
+        }
+      }
+
       if (claimedFreeUser.freeCallsUsed >= FREE_CALLS_LIMIT) {
         await User.updateOne({ _id: ongoingCall.callerId }, { $set: { freeCallAvailable: false } });
       }

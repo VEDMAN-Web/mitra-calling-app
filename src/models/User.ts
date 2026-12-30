@@ -4,6 +4,7 @@ export interface IUser extends Document {
   _id: Types.ObjectId;
   isGuest: boolean;
   deviceId?: string;
+  lastDeviceId?: string;
   phone?: string;
   email?: string;
   name: string;
@@ -22,6 +23,7 @@ const userSchema = new Schema<IUser>(
   {
     isGuest: { type: Boolean, required: true, default: false },
     deviceId: { type: String, unique: true, sparse: true, trim: true },
+    lastDeviceId: { type: String, trim: true },
     phone: { type: String, unique: true, sparse: true },
     email: { type: String, unique: true, sparse: true, lowercase: true },
     name: { type: String, required: true },

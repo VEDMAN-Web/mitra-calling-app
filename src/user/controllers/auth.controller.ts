@@ -5,18 +5,14 @@ import { signToken, getTokenExpiry } from "../../common/utils/jwt";
 import { HttpError } from "../../common/utils/HttpError";
 import { requestOtpForPhone, verifyOtpForPhone, requestOtpForEmail, verifyOtpForEmail } from "../../shared/services/otp.service";
 import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
+import {
+  getDeviceTrialForNewUser,
+  normalizeDeviceId,
+  syncUserDeviceFreeTrial,
+} from "../../shared/services/deviceFreeTrial.service";
 
 const SIGNUP_BONUS_DIAMONDS = 0;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const INVALID_DEVICE_IDS = new Set(["null", "undefined", "unknown", "none", "n/a", "0"]);
-
-function normalizeDeviceId(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  if (trimmed.length < 8 || trimmed.length > 128) return undefined;
-  if (INVALID_DEVICE_IDS.has(trimmed.toLowerCase())) return undefined;
-  return trimmed;
-}
 
 async function grantSignupBonus(userId: string) {
   const user = await User.findById(userId);
@@ -40,6 +36,7 @@ export async function createGuest(req: Request, res: Response) {
   if (deviceId) {
     const existing = await User.findOne({ deviceId, isGuest: true });
     if (existing) {
+      await syncUserDeviceFreeTrial(existing, deviceId);
       const token = signToken(String(existing._id), "user");
       console.log(
         `Auth: guest RESTORED (200) userId=${existing._id} name="${existing.name}" diamonds=${existing.diamondBalance} deviceId=${deviceId}`
@@ -49,20 +46,23 @@ export async function createGuest(req: Request, res: Response) {
     }
   }
 
+  const trial = await getDeviceTrialForNewUser(deviceId);
   const guestNumber = Math.floor(1000 + Math.random() * 9000);
   let user;
   try {
     user = await User.create({
       isGuest: true,
-      ...(deviceId && { deviceId }),
+      ...(deviceId && { deviceId, lastDeviceId: deviceId }),
       name: `Guest explorer ${guestNumber}`,
       diamondBalance: SIGNUP_BONUS_DIAMONDS,
-      freeCallAvailable: true,
+      freeCallAvailable: trial.freeCallAvailable,
+      freeCallsUsed: trial.freeCallsUsed,
     });
   } catch (err) {
     if (deviceId && (err as { code?: number }).code === 11000) {
       const existing = await User.findOne({ deviceId, isGuest: true });
       if (existing) {
+        await syncUserDeviceFreeTrial(existing, deviceId);
         const token = signToken(String(existing._id), "user");
         console.log(
           `Auth: guest RESTORED after 11000 race (200) userId=${existing._id} name="${existing.name}" diamonds=${existing.diamondBalance} deviceId=${deviceId}`
@@ -97,24 +97,30 @@ export async function requestOtp(req: Request, res: Response) {
 }
 
 export async function verifyOtp(req: Request, res: Response) {
-  const { phone, otp } = req.body as { phone?: string; otp?: string };
+  const { phone, otp, deviceId: rawDeviceId } = req.body as { phone?: string; otp?: string; deviceId?: unknown };
   if (!phone || !otp) {
     throw new HttpError(400, "phone and otp are required");
   }
 
   await verifyOtpForPhone(phone, otp);
+  const deviceId = normalizeDeviceId(rawDeviceId);
 
   let user = await User.findOne({ phone });
   let isNewUser = false;
   if (!user) {
+    const trial = await getDeviceTrialForNewUser(deviceId);
     user = await User.create({
       isGuest: false,
       phone,
+      ...(deviceId && { lastDeviceId: deviceId }),
       name: `User ${phone.slice(-4)}`,
       diamondBalance: SIGNUP_BONUS_DIAMONDS,
-      freeCallAvailable: true,
+      freeCallAvailable: trial.freeCallAvailable,
+      freeCallsUsed: trial.freeCallsUsed,
     });
     isNewUser = true;
+  } else {
+    await syncUserDeviceFreeTrial(user, deviceId);
   }
   if (isNewUser) {
     await grantSignupBonus(String(user._id));
@@ -153,14 +159,15 @@ export async function resendEmailOtp(req: Request, res: Response) {
 }
 
 export async function verifyEmailOtp(req: Request, res: Response) {
-  const { email, otp } = req.body as { email?: string; otp?: string };
+  const { email, otp, deviceId: rawDeviceId } = req.body as { email?: string; otp?: string; deviceId?: unknown };
   if (!email || !otp || !EMAIL_REGEX.test(email)) {
     console.warn(`Auth: POST /auth/email/otp/verify rejected (400) missing/invalid email=${JSON.stringify(email)} hasOtp=${Boolean(otp)}`);
     throw new HttpError(400, "A valid email and otp are required");
   }
 
   const normalizedEmail = email.toLowerCase();
-  console.log(`Auth: POST /auth/email/otp/verify email=${normalizedEmail}`);
+  const deviceId = normalizeDeviceId(rawDeviceId);
+  console.log(`Auth: POST /auth/email/otp/verify email=${normalizedEmail} deviceId=${deviceId ?? "<none>"}`);
   try {
     await verifyOtpForEmail(normalizedEmail, otp);
   } catch (err) {
@@ -172,14 +179,19 @@ export async function verifyEmailOtp(req: Request, res: Response) {
   let user = await User.findOne({ email: normalizedEmail });
   let isNewUser = false;
   if (!user) {
+    const trial = await getDeviceTrialForNewUser(deviceId);
     user = await User.create({
       isGuest: false,
       email: normalizedEmail,
+      ...(deviceId && { lastDeviceId: deviceId }),
       name: `User ${normalizedEmail.split("@")[0]}`,
       diamondBalance: SIGNUP_BONUS_DIAMONDS,
-      freeCallAvailable: true,
+      freeCallAvailable: trial.freeCallAvailable,
+      freeCallsUsed: trial.freeCallsUsed,
     });
     isNewUser = true;
+  } else {
+    await syncUserDeviceFreeTrial(user, deviceId);
   }
   if (isNewUser) {
     await grantSignupBonus(String(user._id));

@@ -24,6 +24,7 @@ import { toAbsoluteMediaUrl } from "../common/utils/storage";
 import { room } from "./rooms";
 import { clearFakeRingTimer, startFakeRingCall } from "../shared/services/fakePartnerCall.service";
 import { findActiveCallEmoji } from "../shared/services/callEmoji.service";
+import { getEffectiveFreeCallAvailable } from "../shared/services/deviceFreeTrial.service";
 
 type Actor = { id: string; role: ActorRole };
 type Ack = (response: Record<string, unknown>) => void;
@@ -94,7 +95,7 @@ async function assertPartnerCallable(
 }
 
 async function assertUserCallable(
-  user: { _id: Types.ObjectId; diamondBalance: number; freeCallAvailable?: boolean },
+  user: { _id: Types.ObjectId; diamondBalance: number; freeCallAvailable?: boolean; deviceId?: string; lastDeviceId?: string },
   partnerId: Types.ObjectId
 ): Promise<void> {
   if (await isBlocked(String(partnerId), String(user._id))) throw new HttpError(403, "User is not available");
@@ -105,6 +106,7 @@ async function assertUserCallable(
   if (await CallLog.exists({ partnerId, status: { $in: ACTIVE_CALL_STATUSES }, isCloudVideo: { $ne: true } })) {
     throw new HttpError(409, "You are already in a call");
   }
+  user.freeCallAvailable = await getEffectiveFreeCallAvailable(user);
   const ratePerMinute = await getRatePerMinute();
   if (!hasCallAccess(user, ratePerMinute)) {
     throw new HttpError(402, "User does not have enough diamonds for a call");
@@ -139,6 +141,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
         const caller = await User.findById(actor.id);
         if (!caller) throw new HttpError(404, "User not found");
+        caller.freeCallAvailable = await getEffectiveFreeCallAvailable(caller);
         const ratePerMinute = await getRatePerMinute();
         if (!hasCallAccess(caller, ratePerMinute)) {
           throw new HttpError(402, "Insufficient diamond balance to start a call");

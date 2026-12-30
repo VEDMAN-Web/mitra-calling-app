@@ -21,6 +21,7 @@ import { stopPublisher, stopAllPublishers } from "./agoraPublisher.service";
 import { toAbsoluteMediaUrl } from "../../common/utils/storage";
 import { room } from "../../sockets/rooms";
 import { recordPartnerVideoView, selectNextPartnerVideo } from "./partnerArchive.service";
+import { getEffectiveFreeCallAvailable } from "./deviceFreeTrial.service";
 
 const ACTIVE_CALL_STATUSES: CallStatus[] = ["pending", "ongoing"];
 // Buffer above client ring duration (~10s) so backend does not emit call:missed right as Flutter upgrades via /agora-token.
@@ -72,9 +73,10 @@ export async function prepareCloudVideoCall(
   if (await isBlocked(String(partner._id), callerId)) throw new HttpError(403, "Partner is not available");
   if (await isBlockedByUser(String(partner._id), callerId)) throw new HttpError(403, "Partner is not available");
 
-  const caller = await User.findById(callerId).select("_id diamondBalance freeCallAvailable");
+  const caller = await User.findById(callerId).select("_id diamondBalance freeCallAvailable deviceId lastDeviceId");
   if (!caller) throw new HttpError(404, "User not found");
 
+  caller.freeCallAvailable = await getEffectiveFreeCallAvailable(caller);
   const ratePerMinute = await getRatePerMinute();
   if (!hasCallAccess(caller, ratePerMinute)) {
     throw new HttpError(402, "Insufficient diamond balance to start a call");
