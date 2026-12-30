@@ -350,7 +350,9 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           });
           return;
         }
-        if (normalized.contains('no unwatched videos')) {
+        if (normalized.contains('no unwatched videos') ||
+            normalized.contains('no video available') ||
+            normalized.contains('no videos available')) {
           _finish(
             emit,
             '',

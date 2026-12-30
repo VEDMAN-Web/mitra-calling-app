@@ -411,6 +411,8 @@ class DiscoverVideoCallBloc
         final isNoVideos =
             e is ApiException &&
             (lower.contains('no unwatched videos') ||
+                lower.contains('no video available') ||
+                lower.contains('no videos available') ||
                 (e.statusCode == 404 && !lower.contains('not found')));
         final isNotFound =
             e is ApiException &&

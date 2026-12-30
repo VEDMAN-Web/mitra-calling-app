@@ -268,12 +268,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final seen = <String>{};
     return [
       for (final p in discover.profiles)
-        if (!p.isReal &&
-            p.isOnline &&
-            p.videos.isNotEmpty &&
-            p.id.isNotEmpty &&
-            seen.add(p.id))
-          p,
+        if (!p.isReal && p.isOnline && p.id.isNotEmpty && seen.add(p.id)) p,
     ];
   }
 
