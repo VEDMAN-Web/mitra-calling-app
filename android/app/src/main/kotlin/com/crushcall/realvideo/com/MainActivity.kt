@@ -11,6 +11,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import com.facebook.FacebookSdk
 import com.facebook.appevents.AppEventsConstants
@@ -67,6 +68,17 @@ class MainActivity : FlutterActivity() {
                     "openUrl" -> {
                         val url = call.argument<String>("url")?.trim().orEmpty()
                         result.success(openExternalUrl(url))
+                    }
+                    "getDeviceId" -> {
+                        val id = try {
+                            Settings.Secure.getString(
+                                contentResolver,
+                                Settings.Secure.ANDROID_ID,
+                            )
+                        } catch (_: Exception) {
+                            null
+                        }
+                        result.success(id)
                     }
                     else -> result.notImplemented()
                 }

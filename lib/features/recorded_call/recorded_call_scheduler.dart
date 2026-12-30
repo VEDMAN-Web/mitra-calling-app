@@ -12,7 +12,7 @@ class RecordedCallScheduler {
   RecordedCallScheduler({
     required this.onDue,
     this.firstDelay = const Duration(seconds: 7),
-    this.nextDelay = const Duration(seconds: 10),
+    this.nextDelay = const Duration(seconds: 35),
   });
 
   /// A call is due. Returns `true` if it rang; `false` (nobody free to call)

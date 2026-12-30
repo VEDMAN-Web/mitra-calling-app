@@ -1098,8 +1098,13 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         await _diamondBalanceIsZero();
     if (!mounted) return;
     if (showPurchase) {
-      await showDiamondPurchaseDialog(context);
+      final diamonds = context.read<DiamondBloc>();
+      final purchasedBalance = await showDiamondPurchaseDialog(context);
       if (!mounted) return;
+      if (purchasedBalance != null && !diamonds.isClosed) {
+        diamonds.add(DiamondBalanceUpdated(purchasedBalance));
+        diamonds.add(const DiamondBalanceRequested(silent: true));
+      }
       // Let the dialog finish closing before the next popup.
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (!mounted) return;

@@ -37,7 +37,15 @@ class ChatPreview extends Equatable {
     final o = other is Map ? other : const {};
     final l = last is Map ? last : const {};
     final unread = json['unreadCount'];
-    final rawAvatar = '${o['avatarUrl'] ?? ''}'.trim();
+    var rawAvatar = '${o['avatarUrl'] ?? ''}'.trim();
+    if (o['isReal'] == false && o['assets'] is List) {
+      for (final asset in o['assets'] as List) {
+        if (asset is String && asset.trim().isNotEmpty) {
+          rawAvatar = asset.trim();
+          break;
+        }
+      }
+    }
     return ChatPreview(
       id: '${json['id'] ?? json['_id'] ?? ''}',
       partnerId: '${o['id'] ?? o['_id'] ?? ''}',

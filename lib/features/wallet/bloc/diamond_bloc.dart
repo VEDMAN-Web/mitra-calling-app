@@ -202,9 +202,9 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
           balance = (await _repository.getBalance()).diamondBalance;
         } catch (_) {
           balance = state.balance + (response.diamondsAdded ?? pack.diamonds);
-          _repository.publishBalance(balance);
         }
       }
+      _repository.publishBalance(balance);
       final added = response.diamondsAdded ?? pack.diamonds;
       emit(
         state.copyWith(

@@ -15,6 +15,7 @@ class ProfileModel extends Equatable {
     this.selfieImageUrl = '',
     this.previewUrl = '',
     this.assets = const [],
+    this.videos = const [],
     this.languages = const [],
     this.isOnline = false,
     this.isVip = false,
@@ -42,6 +43,9 @@ class ProfileModel extends Equatable {
 
   /// Extra photo URLs.
   final List<String> assets;
+
+  /// Partner video URLs shown in Profile Details.
+  final List<String> videos;
   final List<String> languages;
   final bool isOnline;
   final bool isVip;
@@ -64,6 +68,7 @@ class ProfileModel extends Equatable {
   factory ProfileModel.fromJson(Map<String, dynamic> json) {
     final languages = json['languages'];
     final assets = json['assets'];
+    final videos = _parseVideos(json['videos'], json['reels']);
     return ProfileModel(
       id: _string(json['id'] ?? json['_id']),
       name: _string(json['name']),
@@ -73,6 +78,7 @@ class ProfileModel extends Equatable {
       selfieImageUrl: _string(json['selfieImageUrl']),
       previewUrl: _string(json['previewUrl']),
       assets: assets is List ? assets.whereType<String>().toList() : const [],
+      videos: videos,
       languages: languages is List
           ? languages.whereType<String>().toList()
           : const [],
@@ -96,6 +102,7 @@ class ProfileModel extends Equatable {
     'selfieImageUrl': selfieImageUrl,
     'previewUrl': previewUrl,
     'assets': assets,
+    'videos': videos,
     'languages': languages,
     'isOnline': isOnline,
     'isVip': isVip,
@@ -108,6 +115,29 @@ class ProfileModel extends Equatable {
   };
 
   static String _string(Object? value) => value is String ? value : '';
+
+  static List<String> _parseVideos(Object? rawVideos, Object? rawReels) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final source in [rawVideos, rawReels]) {
+      if (source is! List) continue;
+      for (final item in source) {
+        final String? url;
+        if (item is String) {
+          url = item.trim();
+        } else if (item is Map) {
+          url = '${item['reelUrl'] ?? item['videoUrl'] ?? item['url'] ?? ''}'
+              .trim();
+        } else {
+          url = null;
+        }
+        if (url != null && url.isNotEmpty && seen.add(url)) {
+          result.add(url);
+        }
+      }
+    }
+    return result;
+  }
 
   static DateTime? _date(Object? value) =>
       value is String ? DateTime.tryParse(value) : null;
@@ -137,15 +167,46 @@ class ProfileModel extends Equatable {
     return null;
   }
 
-  /// [avatarUrl] resolved against the API base URL, or null when it is
-  /// missing (the caller's placeholder shows instead).
-  String? get avatarImageUrl =>
-      avatarUrl.trim().isEmpty ? null : ApiConfig.resolveUrl(avatarUrl);
+  /// Discover grid photo: for non-real partners (`isReal == false`), uses the
+  /// first image in [assets] when available (falling back to [avatarUrl]);
+  /// for real partners, uses [avatarUrl]. Returns null when missing.
+  String? get avatarImageUrl {
+    if (!isReal) {
+      for (final asset in assets) {
+        if (asset.trim().isNotEmpty) return ApiConfig.resolveUrl(asset);
+      }
+    }
+    return avatarUrl.trim().isEmpty ? null : ApiConfig.resolveUrl(avatarUrl);
+  }
 
   /// [previewUrl] as a URL a video player can stream (Drive links are
   /// converted), or null when there is no usable video.
-  String? get videoUrl =>
-      _stockClip.hasMatch(previewUrl) ? null : playableVideoUrl(previewUrl);
+  String? get videoUrl {
+    final trimmed = previewUrl.trim();
+    if (trimmed.isEmpty || _stockClip.hasMatch(trimmed)) return null;
+    return playableVideoUrl(ApiConfig.resolveUrl(trimmed));
+  }
+
+  /// Playable [previewUrl] for Profile Details (always included at index 0
+  /// whenever [previewUrl] is present).
+  String? get previewVideoUrl {
+    final trimmed = previewUrl.trim();
+    if (trimmed.isEmpty) return null;
+    return playableVideoUrl(ApiConfig.resolveUrl(trimmed));
+  }
+
+  /// Playable URLs from [videos] (Drive links converted, relative paths
+  /// resolved against the API base URL).
+  List<String> get videoUrls {
+    final result = <String>[];
+    for (final raw in videos) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      final resolved = playableVideoUrl(trimmed) ?? ApiConfig.resolveUrl(trimmed);
+      if (resolved.isNotEmpty) result.add(resolved);
+    }
+    return result;
+  }
 
   /// The server was filled with stock adverts as preview clips, named
   /// `<partner id>-preview.mp4`. They do not show the partner: the photo is
@@ -166,6 +227,7 @@ class ProfileModel extends Equatable {
     selfieImageUrl: selfieImageUrl,
     previewUrl: previewUrl,
     assets: assets,
+    videos: videos,
     languages: languages,
     isOnline: isOnline ?? this.isOnline,
     isVip: isVip,
@@ -187,6 +249,7 @@ class ProfileModel extends Equatable {
     selfieImageUrl,
     previewUrl,
     assets,
+    videos,
     languages,
     isOnline,
     isVip,

@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
 import '../../core/facebook/facebook_events.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_exception.dart';
@@ -16,10 +19,47 @@ class AuthRepository {
   final ApiService _api;
   final TokenManager _tokenManager;
 
-  /// Guest login: calls the API and persists the returned token.
-  /// Throws `ApiException` on any failure.
+  static const MethodChannel _appChannel = MethodChannel(
+    'com.crushcall.realvideo/app',
+  );
+  static const Set<String> _invalidDeviceIds = {
+    'null',
+    'undefined',
+    'unknown',
+    'none',
+    '0',
+  };
+
+  /// Returns a persistent device identifier (Android `ANDROID_ID`, iOS
+  /// Keychain UUID), or `null` when unavailable / invalid.
+  Future<String?> _getPersistentDeviceId() async {
+    if (kIsWeb) return null;
+    try {
+      final raw = await _appChannel.invokeMethod<String>('getDeviceId');
+      final id = raw?.trim();
+      if (id == null || id.length < 8 || id.length > 128) return null;
+      if (_invalidDeviceIds.contains(id.toLowerCase())) return null;
+      return id;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Guest login: calls the API with persistent [deviceId] (so returning
+  /// guests restore the same account on 200 OK or create a new one on 201)
+  /// and persists the returned token. Throws `ApiException` on any failure
+  /// (including 409 Conflict if the device is linked to a registered account).
   Future<GuestLoginResponse> quickLogin() async {
-    final response = await _api.post(ApiEndpoints.guestLogin);
+    debugPrint(
+      '[AUTH_DEBUG] POST /api/auth/guest called '
+      '(hasToken=${_tokenManager.hasToken}, userId=${_tokenManager.userId}, '
+      'isGuest=${_tokenManager.isGuest})\n${StackTrace.current}',
+    );
+    final deviceId = await _getPersistentDeviceId();
+    final response = await _api.post(
+      ApiEndpoints.guestLogin,
+      data: deviceId == null ? null : {'deviceId': deviceId},
+    );
     final session = GuestLoginResponse.fromJson(response.data);
     final raw = response.data;
     final isNewUser = raw is Map && raw['isNewUser'] is bool
@@ -29,7 +69,7 @@ class AuthRepository {
       token: session.token,
       userId: session.user.id,
       isGuest: session.user.isGuest,
-      isNewUser: isNewUser,
+      isNewUser: session.user.freeCallAvailable || isNewUser,
     );
     return session;
   }
@@ -93,6 +133,11 @@ class AuthRepository {
   /// A 401 means the server already ended this login: logged out too.
   /// Any other failure throws `ApiException` and keeps the login.
   Future<void> logout() async {
+    debugPrint(
+      '[AUTH_DEBUG] POST /api/auth/logout called '
+      '(userId=${_tokenManager.userId}, isGuest=${_tokenManager.isGuest})\n'
+      '${StackTrace.current}',
+    );
     try {
       await _api.post(ApiEndpoints.logout);
     } on ApiException catch (e) {

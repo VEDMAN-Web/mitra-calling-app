@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -83,10 +84,13 @@ class _ChatDetailsView extends StatefulWidget {
 }
 
 class _ChatDetailsViewState extends State<_ChatDetailsView> {
+  String? _resolvedAvatar;
+
   @override
   void initState() {
     super.initState();
     OneSignalPushService.instance.setActiveConversation(widget.chat.id);
+    _resolveHeaderAvatar();
   }
 
   @override
@@ -96,6 +100,30 @@ class _ChatDetailsViewState extends State<_ChatDetailsView> {
       OneSignalPushService.instance.clearActiveConversation(oldWidget.chat.id);
       OneSignalPushService.instance.setActiveConversation(widget.chat.id);
     }
+    if (oldWidget.chat.partnerId != widget.chat.partnerId) {
+      _resolvedAvatar = null;
+      _resolveHeaderAvatar();
+    }
+  }
+
+  void _resolveHeaderAvatar() {
+    final partnerId = widget.chat.partnerId;
+    if (partnerId.isEmpty) return;
+    try {
+      final discover = context.read<DiscoverRepository>();
+      unawaited(
+        discover.getPartnerDetails(partnerId).then((res) {
+          if (!mounted) return;
+          final p = res.profile;
+          final next = p.isReal
+              ? (p.avatarUrl.trim().isEmpty ? null : p.avatarImageUrl)
+              : p.avatarImageUrl;
+          if (next != null && next.isNotEmpty && next != _resolvedAvatar) {
+            setState(() => _resolvedAvatar = next);
+          }
+        }).catchError((Object _) {}),
+      );
+    } catch (_) {}
   }
 
   @override
@@ -122,7 +150,7 @@ class _ChatDetailsViewState extends State<_ChatDetailsView> {
       body: SoftBackdrop(
         child: Column(
           children: [
-            _Header(chat: chat),
+            _Header(chat: chat, avatarOverride: _resolvedAvatar),
             Expanded(
               child: Stack(
                 children: [
@@ -148,9 +176,10 @@ class _ChatDetailsViewState extends State<_ChatDetailsView> {
 
 /// Floating light bar: back, avatar with online dot, name, balance and menu.
 class _Header extends StatelessWidget {
-  const _Header({required this.chat});
+  const _Header({required this.chat, this.avatarOverride});
 
   final ChatPreview chat;
+  final String? avatarOverride;
 
   void _openPartnerProfile(BuildContext context) {
     Navigator.of(context).pushNamed<ProfileModel>(
@@ -197,7 +226,7 @@ class _Header extends StatelessWidget {
                             shape: BoxShape.circle,
                           ),
                           child: AvatarImage(
-                            asset: chat.avatar,
+                            asset: avatarOverride ?? chat.avatar,
                             size: 39,
                             radius: 20,
                           ),

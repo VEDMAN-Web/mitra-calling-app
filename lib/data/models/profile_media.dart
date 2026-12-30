@@ -26,7 +26,7 @@ extension ProfileMediaList on ProfileModel {
   /// then every photo in [ProfileModel.assets] in its original order.
   /// Blank asset entries are skipped.
   List<ProfileMedia> get media => [
-    if (videoUrl case final video?) ProfileMedia.video(video),
+    if (previewVideoUrl case final video?) ProfileMedia.video(video),
     for (final asset in assets)
       if (asset.trim().isNotEmpty)
         ProfileMedia.image(ApiConfig.resolveUrl(asset)),

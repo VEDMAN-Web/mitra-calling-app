@@ -204,6 +204,10 @@ class UnauthorizedInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     if (err.response?.statusCode == 401) {
+      debugPrint(
+        '[AUTH_DEBUG] 401 Unauthorized on ${err.requestOptions.method} '
+        '${err.requestOptions.uri} -> clearing token\n${StackTrace.current}',
+      );
       await _tokenManager.clearToken();
       onUnauthorized?.call();
     }

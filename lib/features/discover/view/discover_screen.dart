@@ -191,10 +191,16 @@ class _DiscoverHeader extends StatelessWidget {
                     coins: state.balance,
                     onTap: () async {
                       final diamonds = context.read<DiamondBloc>();
-                      await showDiamondPurchaseDialog(context);
-                      // The dialog buys with its own bloc; reload the shared
-                      // balance so Discover and Coins show the new number.
+                      final purchasedBalance = await showDiamondPurchaseDialog(
+                        context,
+                      );
+                      // The dialog buys with its own bloc; publish & reload
+                      // so Discover, Coins, Profile, and open chats update
+                      // immediately.
                       if (!diamonds.isClosed) {
+                        if (purchasedBalance != null) {
+                          diamonds.add(DiamondBalanceUpdated(purchasedBalance));
+                        }
                         diamonds.add(
                           const DiamondBalanceRequested(silent: true),
                         );

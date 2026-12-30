@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../core/analytics/analytics_service.dart';
 import '../../../core/facebook/facebook_events.dart';
@@ -222,13 +224,19 @@ class _TopBar extends StatelessWidget {
                 compact: MediaQuery.sizeOf(context).width < 350,
                 onTap: () async {
                   final diamonds = context.read<DiamondBloc>();
-                  await showDiamondPurchaseDialog(context);
+                  final purchasedBalance = await showDiamondPurchaseDialog(
+                    context,
+                  );
                   if (!diamonds.isClosed) {
+                    if (purchasedBalance != null) {
+                      diamonds.add(DiamondBalanceUpdated(purchasedBalance));
+                    }
                     diamonds.add(const DiamondBalanceRequested(silent: true));
                   }
                 },
               ),
             ),
+            const Spacer(),
             // Shown once the details API reports the real state.
             if (status == ProfileDetailsStatus.loaded) ...[
               const SizedBox(width: AppDimensions.sm),
@@ -255,7 +263,7 @@ class _TopBar extends StatelessWidget {
 }
 
 double _mediaHeight(BuildContext context) =>
-    (MediaQuery.sizeOf(context).width * 1.24).clamp(320.0, 600.0);
+    (MediaQuery.sizeOf(context).width * 1.48).clamp(400.0, 720.0);
 
 /// Height of the content sheet's rounded top that overlaps the photo.
 const double _sheetOverlap = AppDimensions.radiusXl;
@@ -436,6 +444,13 @@ class _Content extends StatelessWidget {
             FadeSlideIn(
               delay: const Duration(milliseconds: 260),
               child: _LanguagesSection(languages: profile.languages),
+            ),
+          ],
+          if (profile.videoUrls.isNotEmpty) ...[
+            const SizedBox(height: AppDimensions.xl),
+            FadeSlideIn(
+              delay: const Duration(milliseconds: 300),
+              child: _VideosSection(videos: profile.videoUrls),
             ),
           ],
         ],
@@ -654,6 +669,281 @@ class _RateTile extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(unit, style: AppTypography.caption),
+        ],
+      ),
+    );
+  }
+}
+
+class _VideosSection extends StatelessWidget {
+  const _VideosSection({required this.videos});
+
+  final List<String> videos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionTitle(
+          icon: Icons.play_circle_outline_rounded,
+          title: 'Videos',
+        ),
+        const SizedBox(height: AppDimensions.md),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          itemCount: videos.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: AppDimensions.md,
+            crossAxisSpacing: AppDimensions.md,
+            childAspectRatio: 0.72,
+          ),
+          itemBuilder: (context, index) =>
+              _VideoThumbnailCard(url: videos[index]),
+        ),
+      ],
+    );
+  }
+}
+
+class _VideoThumbnailCard extends StatefulWidget {
+  const _VideoThumbnailCard({required this.url});
+
+  final String url;
+
+  @override
+  State<_VideoThumbnailCard> createState() => _VideoThumbnailCardState();
+}
+
+class _VideoThumbnailCardState extends State<_VideoThumbnailCard> {
+  VideoPlayerController? _controller;
+  bool _ready = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_initFirstFrame());
+  }
+
+  Future<void> _initFirstFrame() async {
+    final c = VideoPlayerController.networkUrl(
+      Uri.parse(widget.url),
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+    );
+    _controller = c;
+    try {
+      await c.initialize();
+      await c.seekTo(Duration.zero);
+      await c.pause();
+      if (!mounted || _controller != c) return;
+      setState(() => _ready = true);
+    } catch (_) {
+      if (mounted && _controller == c) {
+        setState(() => _failed = true);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    final c = _controller;
+    _controller = null;
+    unawaited(c?.dispose());
+    super.dispose();
+  }
+
+  void _openPlayer() {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (_) => _FullScreenVideoDialog(url: widget.url),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    return GestureDetector(
+      onTap: _openPlayer,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.vipDark,
+          borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.navy.withValues(alpha: 0.14),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_ready && controller != null)
+              FittedBox(
+                fit: BoxFit.cover,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(
+                  width: controller.value.size.width > 0
+                      ? controller.value.size.width
+                      : 1,
+                  height: controller.value.size.height > 0
+                      ? controller.value.size.height
+                      : 1,
+                  child: VideoPlayer(controller),
+                ),
+              )
+            else if (!_failed)
+              const Shimmer(
+                child: ShimmerBox(
+                  radius: 0,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
+              )
+            else
+              const ColoredBox(
+                color: AppColors.vipDarkSoft,
+                child: Center(
+                  child: Icon(
+                    Icons.videocam_rounded,
+                    color: Colors.white54,
+                    size: 32,
+                  ),
+                ),
+              ),
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x001A082C), Color(0x881A082C)],
+                    stops: [0.5, 1],
+                  ),
+                ),
+              ),
+            ),
+            Center(
+              child: Container(
+                width: 46,
+                height: 46,
+                decoration: Glass.onPhoto(),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FullScreenVideoDialog extends StatefulWidget {
+  const _FullScreenVideoDialog({required this.url});
+
+  final String url;
+
+  @override
+  State<_FullScreenVideoDialog> createState() => _FullScreenVideoDialogState();
+}
+
+class _FullScreenVideoDialogState extends State<_FullScreenVideoDialog> {
+  late final VideoPlayerController _controller = VideoPlayerController.networkUrl(
+    Uri.parse(widget.url),
+  );
+  bool _ready = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_start());
+  }
+
+  Future<void> _start() async {
+    try {
+      await _controller.initialize();
+      await _controller.setLooping(true);
+      await _controller.play();
+      if (mounted) setState(() => _ready = true);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_controller.dispose());
+    super.dispose();
+  }
+
+  void _togglePlay() {
+    if (!_ready) return;
+    setState(() {
+      if (_controller.value.isPlaying) {
+        _controller.pause();
+      } else {
+        _controller.play();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _togglePlay,
+            child: Center(
+              child: _ready
+                  ? AspectRatio(
+                      aspectRatio: _controller.value.aspectRatio > 0
+                          ? _controller.value.aspectRatio
+                          : 9 / 16,
+                      child: VideoPlayer(_controller),
+                    )
+                  : _failed
+                  ? const Icon(
+                      Icons.error_outline_rounded,
+                      color: Colors.white70,
+                      size: 40,
+                    )
+                  : const CircularProgressIndicator(color: Colors.white),
+            ),
+          ),
+          if (_ready && !_controller.value.isPlaying)
+            const IgnorePointer(
+              child: Center(
+                child: Icon(
+                  Icons.play_arrow_rounded,
+                  color: Colors.white70,
+                  size: 72,
+                ),
+              ),
+            ),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + AppDimensions.sm,
+            right: AppDimensions.md,
+            child: _CircleIconButton(
+              icon: Icons.close_rounded,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ),
         ],
       ),
     );
