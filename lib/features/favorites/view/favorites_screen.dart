@@ -261,7 +261,7 @@ class _FavoriteCard extends StatelessWidget {
                 children: [
                   Hero(
                     tag: profileHeroTag(profile.id),
-                    child: NetworkImageFallback(url: profile.imageUrl),
+                    child: NetworkImageFallback(url: profile.avatarImageUrl),
                   ),
                   Positioned(
                     top: AppDimensions.sm,

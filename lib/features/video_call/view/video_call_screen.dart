@@ -1599,7 +1599,7 @@ class _PartnerVideo extends StatelessWidget {
   Widget build(BuildContext context) {
     final video = view;
     if (video != null) return video;
-    final photoUrl = profile.imageUrl;
+    final photoUrl = profile.avatarImageUrl;
     final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
     return Stack(
       fit: StackFit.expand,

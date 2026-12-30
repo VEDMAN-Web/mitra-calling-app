@@ -168,13 +168,14 @@ class ProfileModel extends Equatable {
   }
 
   /// Discover grid photo: for non-real partners (`isReal == false`), uses the
-  /// first image in [assets] when available (falling back to [avatarUrl]);
-  /// for real partners, uses [avatarUrl]. Returns null when missing.
+  /// first image in [assets] (or null if empty); for real partners, uses
+  /// [avatarUrl]. Returns null when missing.
   String? get avatarImageUrl {
     if (!isReal) {
       for (final asset in assets) {
         if (asset.trim().isNotEmpty) return ApiConfig.resolveUrl(asset);
       }
+      return null;
     }
     return avatarUrl.trim().isEmpty ? null : ApiConfig.resolveUrl(avatarUrl);
   }
