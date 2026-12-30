@@ -66,8 +66,11 @@ class MessageNotificationBloc
   /// iOS keeps at most 64 pending).
   static const int backgroundBatch = 60;
 
-  /// Time between two notifications.
-  static const Duration interval = Duration(minutes: 5);
+  /// Time between two notifications in the foreground.
+  static const Duration interval = Duration(minutes: 1);
+
+  /// Time between two notifications in the background or when killed.
+  static const Duration backgroundInterval = Duration(minutes: 60);
 
   /// Messages a partner may send (picked at random), in the current
   /// language.
@@ -92,6 +95,8 @@ class MessageNotificationBloc
   bool _batchAccepted = false;
 
   Timer? _timer;
+  DateTime? _timerStartedAt;
+  Duration _remaining = interval;
   bool _started = false;
 
   /// The app is in the background: messages go through [_background].
@@ -170,7 +175,7 @@ class MessageNotificationBloc
     _batchStart = _now();
     _batchAccepted = false;
     unawaited(
-      background.schedule(batch, interval).then((accepted) {
+      background.schedule(batch, backgroundInterval).then((accepted) {
         // Still the same batch: remember whether it will really show.
         if (identical(_batch, batch)) _batchAccepted = accepted;
       }),
@@ -195,7 +200,8 @@ class MessageNotificationBloc
     _batchAccepted = false;
     if (batch == null || start == null || !accepted) return;
     final elapsed = _now().difference(start);
-    final shown = (elapsed.inMilliseconds ~/ interval.inMilliseconds).clamp(
+    final shown =
+        (elapsed.inMilliseconds ~/ backgroundInterval.inMilliseconds).clamp(
       0,
       batch.length,
     );
@@ -218,14 +224,26 @@ class MessageNotificationBloc
     );
   }
 
+  void _pauseForegroundTimer() {
+    if (_timer == null) return;
+    _timer?.cancel();
+    _timer = null;
+    final startedAt = _timerStartedAt;
+    _timerStartedAt = null;
+    if (startedAt != null) {
+      final elapsed = _now().difference(startedAt);
+      _remaining -= elapsed;
+      if (_remaining < Duration.zero) _remaining = Duration.zero;
+    }
+  }
+
   void _onBackgrounded(
     MessageNotificationsAppBackgrounded event,
     Emitter<MessageNotificationState> emit,
   ) {
     if (_inBackground) return;
     _inBackground = true;
-    _timer?.cancel();
-    _timer = null;
+    _pauseForegroundTimer();
     _resume();
   }
 
@@ -248,8 +266,7 @@ class MessageNotificationBloc
     Emitter<MessageNotificationState> emit,
   ) {
     _detached = true;
-    _timer?.cancel();
-    _timer = null;
+    _pauseForegroundTimer();
     if (!_inBackground) {
       _inBackground = true;
       _resume();
@@ -257,15 +274,14 @@ class MessageNotificationBloc
   }
 
   /// A call started: no notification until it is over. No call on any more:
-  /// the 60 s start again (unless they are already running).
+  /// the timer resumes from its remaining time.
   void _onCallChanged(
     MessageNotificationsCallChanged event,
     Emitter<MessageNotificationState> emit,
   ) {
     if (!_started) return;
     if (event.active) {
-      _timer?.cancel();
-      _timer = null;
+      _pauseForegroundTimer();
       _cancelBackground();
     } else {
       _resume();
@@ -274,18 +290,24 @@ class MessageNotificationBloc
 
   void _schedule() {
     _timer?.cancel();
-    _timer = Timer(interval, () {
+    final delay = _remaining < Duration.zero ? Duration.zero : _remaining;
+    _timerStartedAt = _now();
+    _timer = Timer(delay, () {
       if (!isClosed) add(const _MessageDue());
     });
   }
 
   void _onDue(_MessageDue event, Emitter<MessageNotificationState> emit) {
     _timer = null;
+    _timerStartedAt = null;
     // In the background the scheduled notifications take over.
     if (_inBackground) return;
     // A call came up without a change event yet: skip; the next "no call"
-    // change starts the 60 s again.
-    if (_isCallActive()) return;
+    // change resumes immediately.
+    if (_isCallActive()) {
+      _remaining = Duration.zero;
+      return;
+    }
     if (_apiMessages.isEmpty && _chats != null) {
       unawaited(_loadQuickMessages());
     }
@@ -301,7 +323,8 @@ class MessageNotificationBloc
         ),
       );
     }
-    // No partner loaded yet: try again at the next interval.
+    // Reset to full interval for the next message.
+    _remaining = interval;
     _schedule();
   }
 

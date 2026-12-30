@@ -418,6 +418,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     ProfileModel partner, {
     String? conversationId,
     bool showDiamondPurchase = false,
+    VoidCallback? onAfterPush,
   }) async {
     if (!mounted || _openingIncomingCallChat || partner.id.isEmpty) return;
     _openingIncomingCallChat = true;
@@ -436,9 +437,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             context.read<HomeBloc>().add(const HomeTabChanged(2));
           }
         },
-        onAfterPush: showDiamondPurchase
-            ? () => _showPurchaseDialogAfterCallCut(partner)
-            : null,
+        onAfterPush: () {
+          onAfterPush?.call();
+          if (showDiamondPurchase) _showPurchaseDialogAfterCallCut(partner);
+        },
       );
     } finally {
       _openingIncomingCallChat = false;
@@ -587,6 +589,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         return;
       }
       int? knownBalance;
+      var navigatedToChat = false;
       while (true) {
         if (!mounted || !_noCallGoingOn) return;
         ({bool eligible, bool isFreeCall}) checkResult;
@@ -611,15 +614,38 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           }
           return;
         }
+        if (!navigatedToChat) {
+          navigatedToChat = true;
+          final conversationId = await _sendAfterCallMessage(partner);
+          if (!mounted) return;
+          final pushed = Completer<void>();
+          unawaited(
+            _openIncomingCallChat(
+              partner,
+              conversationId: conversationId,
+              onAfterPush: () {
+                if (!pushed.isCompleted) pushed.complete();
+              },
+            ).whenComplete(() {
+              if (!pushed.isCompleted) pushed.complete();
+            }),
+          );
+          await pushed.future;
+          if (!mounted) return;
+        }
+        final balance = knownBalance ?? await _currentDiamondBalance();
+        if (!mounted) return;
+        final dialogContext = appNavigatorKey.currentContext ?? context;
+        if (!dialogContext.mounted) return;
         final req = partner.callDiamonds;
         final purchasedBalance = await showDiamondPurchaseDialog(
-          context,
+          dialogContext,
           subtitle: req != null && req > 0
-              ? 'Your balance: $knownBalance diamonds · Required: $req diamonds'
-              : 'Your balance: $knownBalance diamonds',
+              ? 'Your balance: $balance diamonds · Required: $req diamonds'
+              : 'Your balance: $balance diamonds',
         );
         if (!mounted) return;
-        if (purchasedBalance == null) return _openMessages();
+        if (purchasedBalance == null) return;
         knownBalance = purchasedBalance;
         if (!diamonds.isClosed) {
           diamonds.add(DiamondBalanceUpdated(purchasedBalance));

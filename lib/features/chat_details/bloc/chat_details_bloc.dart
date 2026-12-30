@@ -168,6 +168,16 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
     }
     if (incoming.conversationId != _conversationId) return;
     emit(state.copyWith(messages: merge(state.messages, [incoming.message])));
+    // Mark as read on the backend right away since the user is already
+    // viewing this partner's chat details screen.
+    if (!incoming.message.fromMe && _conversationId.isNotEmpty) {
+      unawaited(
+        _repository.getMessages(_conversationId, page: 1, limit: 1).then(
+          (_) {},
+          onError: (Object _) {},
+        ),
+      );
+    }
   }
 
   /// Whether [conversationId] is the conversation with [partnerId] (it

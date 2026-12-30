@@ -99,9 +99,10 @@ class AuthRepository {
   /// session exactly like Quick Login (token, user id, guest flag).
   /// Throws `ApiException` ("Invalid or expired OTP", network errors...).
   Future<EmailLoginResponse> verifyEmailOtp(String email, String otp) async {
+    final deviceId = await _getPersistentDeviceId();
     final response = await _api.post(
       ApiEndpoints.emailOtpVerify,
-      data: {'email': email, 'otp': otp},
+      data: {'email': email, 'otp': otp, 'deviceId': ?deviceId},
     );
     final login = EmailLoginResponse.fromJson(response.data);
     final freeCallEligible =
