@@ -339,7 +339,7 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
       await endOngoingCall(io, callId, "no_videos");
       return false;
     }
-    const nextVideo = selectNextPartnerVideo(view, videos);
+    const nextVideo = selectNextPartnerVideo(view, videos, { allowLoop: false });
     if (!nextVideo) {
       await endOngoingCall(io, callId, "no_videos");
       return false;

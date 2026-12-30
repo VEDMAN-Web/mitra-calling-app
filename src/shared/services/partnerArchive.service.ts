@@ -15,7 +15,8 @@ export interface NextPartnerVideo {
  */
 export function selectNextPartnerVideo(
   view: Pick<IPartnerVideoView, "watchedUrls"> | null,
-  videos: string[]
+  videos: string[],
+  options?: { allowLoop?: boolean }
 ): NextPartnerVideo | null {
   if (videos.length === 0) return null;
 
@@ -23,6 +24,7 @@ export function selectNextPartnerVideo(
   const unwatched = videos.filter((url) => !watchedSet.has(url));
 
   if (unwatched.length === 0) {
+    if (options?.allowLoop === false) return null;
     return {
       videoUrl: videos[0],
       shouldResetWatched: true,
@@ -34,7 +36,7 @@ export function selectNextPartnerVideo(
   return {
     videoUrl: unwatched[0],
     shouldResetWatched: false,
-    remainingVideos: remaining > 0 ? remaining : videos.length,
+    remainingVideos: remaining > 0 || options?.allowLoop === false ? remaining : videos.length,
   };
 }
 
