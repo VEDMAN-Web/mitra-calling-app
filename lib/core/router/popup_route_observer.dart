@@ -1,11 +1,9 @@
 import 'package:flutter/widgets.dart';
 
-/// Knows whether a dialog, bottom sheet or menu is open anywhere in the app
-/// (buying diamonds, permissions, sending a gift...), so an automatic call
-/// never rings over it.
+/// Knows whether the "Buy Diamonds" sheet is open anywhere in the app, so an
+/// automatic call never rings over it.
 class PopupRouteObserver extends NavigatorObserver {
-  /// Route name for the "Buy Diamonds" sheet: opening the sheet alone does not
-  /// pause automatic calls (only an active purchase process does).
+  /// Route name for the "Buy Diamonds" sheet.
   static const String diamondPurchaseRouteName = '/diamond-purchase';
 
   final Set<Route<dynamic>> _open = {};
@@ -14,7 +12,7 @@ class PopupRouteObserver extends NavigatorObserver {
 
   void _add(Route<dynamic>? route) {
     if (route is PopupRoute &&
-        route.settings.name != diamondPurchaseRouteName) {
+        route.settings.name == diamondPurchaseRouteName) {
       _open.add(route);
     }
     _update();

@@ -239,11 +239,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       context.read<HomeBloc>().state.tabIndex == 0 &&
       (_homeRoute?.isCurrent ?? true);
 
-  /// The Reels are showing.
-  bool get _onReels =>
-      context.read<HomeBloc>().state.tabIndex == 1 &&
-      (_homeRoute?.isCurrent ?? true);
-
   /// Automatic incoming calls: the first 7 s after the start-up pop-ups and
   /// the tour are over, then one 10 s after every call has ended, on any
   /// screen but Reels. They wait while a pop-up is open, another call is on
@@ -256,7 +251,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   bool get _recordedCallsAllowed =>
       _startupDone &&
       _appActive &&
-      !_onReels &&
       !PopupRouteObserver.isOpen.value &&
       !DiscoverSpotlightTour.isShowing &&
       _incomingRoute == null &&
