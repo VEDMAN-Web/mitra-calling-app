@@ -144,8 +144,21 @@ export async function getDiscoverProfile(req: Request, res: Response) {
   });
 }
 
+// Deterministic 32-bit FNV-1a hash so per-user/session page shuffling stays consistent across page calls.
+function hashSeed(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 export async function listReelsFeed(req: Request, res: Response) {
-  const limit = Math.min(50, Number(req.query.limit) || 10);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+  const hasPageParam = req.query.page !== undefined && String(req.query.page).trim() !== "";
+  const page = hasPageParam ? Math.max(1, Math.floor(Number(req.query.page) || 1)) : 1;
+  const customSeed = typeof req.query.seed === "string" ? req.query.seed.trim() : "";
 
   const me = await User.findById(req.userId).select("favorites");
   const favorites = new Set((me?.favorites || []).map((id) => String(id)));
@@ -159,17 +172,17 @@ export async function listReelsFeed(req: Request, res: Response) {
   };
   if (blockedPartnerIds.length) filter._id = { $nin: blockedPartnerIds };
 
-  // Oversample since some sampled partners may have nothing left unwatched for this user.
-  const candidates = await Partner.aggregate([
-    { $match: filter },
-    { $sample: { size: limit * 3 } },
-    { $project: { name: 1, age: 1, avatarUrl: 1, reels: 1 } },
-  ]);
+  const candidates = await Partner.find(filter)
+    .select("name age avatarUrl reels")
+    .sort({ _id: 1 })
+    .lean();
 
   const views = await PartnerVideoView.find({
     userId: req.userId,
     partnerId: { $in: candidates.map((p) => p._id) },
-  }).select("partnerId watchedUrls");
+  })
+    .select("partnerId watchedUrls")
+    .lean();
   const watchedByPartner = new Map(views.map((v) => [String(v.partnerId), new Set(v.watchedUrls)]));
 
   type ReelItem = {
@@ -182,8 +195,14 @@ export async function listReelsFeed(req: Request, res: Response) {
     isFavorited: boolean;
   };
 
-  // Collect every unwatched, non-placeholder reel per partner (preserving each partner's own order).
-  const buckets: { partnerKey: string; items: ReelItem[]; cursor: number }[] = [];
+  // When `page` is passed, seed deterministically per user (or caller-supplied seed) so shuffling
+  // pages 1..totalPages never repeats reels across pages. Without `page`, keep each call fresh.
+  const seedKey = hasPageParam
+    ? customSeed || String(req.userId)
+    : `${String(req.userId)}:${Date.now()}:${Math.random()}`;
+
+  // Collect every unwatched, non-placeholder reel per partner.
+  const buckets: { partnerKey: string; rank: number; items: ReelItem[] }[] = [];
 
   for (const partner of candidates) {
     const partnerKey = String(partner._id);
@@ -206,36 +225,41 @@ export async function listReelsFeed(req: Request, res: Response) {
     }
 
     if (items.length > 0) {
-      buckets.push({ partnerKey, items, cursor: 0 });
+      items.sort((a, b) => hashSeed(`${seedKey}:${a.reelUrl}`) - hashSeed(`${seedKey}:${b.reelUrl}`));
+      buckets.push({ partnerKey, rank: hashSeed(`${seedKey}:${partnerKey}`), items });
     }
   }
 
-  // Interleave reels across partners so the same partner never appears back-to-back
-  // (picks randomly among partners with the most remaining reels, excluding the previous partner when possible).
-  const reels: ReelItem[] = [];
+  buckets.sort((a, b) => a.rank - b.rank);
+
+  // Round-robin across shuffled partner buckets so every partner appears once before any repeats,
+  // and avoid placing the same partner at the boundary between rounds.
+  const interleaved: ReelItem[] = [];
+  let maxReelsPerPartner = 0;
+  for (const b of buckets) {
+    if (b.items.length > maxReelsPerPartner) maxReelsPerPartner = b.items.length;
+  }
+
   let lastPartnerKey: string | null = null;
-
-  while (reels.length < limit) {
-    const available = buckets.filter((b) => b.cursor < b.items.length);
-    if (available.length === 0) break;
-
-    const pool = available.filter((b) => b.partnerKey !== lastPartnerKey);
-    const eligible = pool.length > 0 ? pool : available;
-
-    let maxRemaining = 0;
-    for (const b of eligible) {
-      const remaining = b.items.length - b.cursor;
-      if (remaining > maxRemaining) maxRemaining = remaining;
+  for (let round = 0; round < maxReelsPerPartner; round++) {
+    const roundBuckets = buckets.filter((b) => round < b.items.length);
+    if (roundBuckets.length > 1 && String(roundBuckets[0].partnerKey) === lastPartnerKey) {
+      const first = roundBuckets.shift()!;
+      roundBuckets.push(first);
     }
-    const top = eligible.filter((b) => b.items.length - b.cursor === maxRemaining);
-    const picked = top[Math.floor(Math.random() * top.length)];
-
-    reels.push(picked.items[picked.cursor]);
-    picked.cursor += 1;
-    lastPartnerKey = picked.partnerKey;
+    for (const b of roundBuckets) {
+      interleaved.push(b.items[round]);
+      lastPartnerKey = b.partnerKey;
+    }
   }
 
-  res.json({ limit, reels });
+  const total = interleaved.length;
+  const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+  const start = (page - 1) * limit;
+  const reels = start < total ? interleaved.slice(start, start + limit) : [];
+  const hasMore = hasPageParam ? page < totalPages : total > reels.length;
+
+  res.json({ page, limit, total, totalPages, hasMore, reels });
 }
 
 export async function markPartnerVideoWatched(req: Request, res: Response) {

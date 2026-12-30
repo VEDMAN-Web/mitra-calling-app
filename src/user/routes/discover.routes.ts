@@ -148,22 +148,34 @@ router.get("/favorites", asyncHandler(listFavorites));
  * /discover/reels:
  *   get:
  *     summary: Get a scrollable feed of partner reels (Instagram/TikTok-style)
- *     description: Returns a shuffled, interleaved batch of short reels across approved partners for a vertical swipe-through feed. Includes all unwatched reels per partner (up to `limit`) while avoiding consecutive reels from the same partner whenever possible. Call POST /discover/{partnerId}/videos/watched with the returned reelUrl once a reel finishes playing so it won't repeat.
+ *     description: Returns an interleaved page of short reels across approved partners, plus `page`, `limit`, `total`, `totalPages`, and `hasMore`. When `page` is supplied, ordering is deterministic per user (or `seed`) so callers can shuffle page numbers 1..totalPages without duplicates; when omitted, returns a fresh random batch. Call POST /discover/{partnerId}/videos/watched with the returned reelUrl once a reel finishes playing so it won't repeat.
  *     tags: [Discover]
  *     parameters:
  *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *         description: 1-based page number (supports shuffling across 1..totalPages)
+ *       - in: query
  *         name: limit
- *         schema: { type: integer, default: 10 }
- *         description: Max number of reels to return
+ *         schema: { type: integer, default: 10, maximum: 50 }
+ *         description: Max number of reels per page
+ *       - in: query
+ *         name: seed
+ *         schema: { type: string }
+ *         description: Optional session shuffle seed to keep page ordering consistent within one scroll session
  *     responses:
  *       200:
- *         description: A shuffled batch of reels
+ *         description: A page of interleaved reels
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
+ *                 page: { type: integer }
  *                 limit: { type: integer }
+ *                 total: { type: integer }
+ *                 totalPages: { type: integer }
+ *                 hasMore: { type: boolean }
  *                 reels:
  *                   type: array
  *                   items:
