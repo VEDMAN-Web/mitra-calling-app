@@ -23,7 +23,7 @@ function requireRazorpay() {
 // server's package, never from the app.
 export async function createRazorpayOrder(req: Request, res: Response) {
   requireRazorpay();
-  const { packageId } = req.body as { packageId?: string };
+  const { packageId, playToken } = req.body as { packageId?: string; playToken?: unknown };
   if (!packageId || !Types.ObjectId.isValid(packageId)) throw new HttpError(400, "Invalid packageId");
 
   const pack = await DiamondPackage.findById(packageId);
@@ -50,6 +50,7 @@ export async function createRazorpayOrder(req: Request, res: Response) {
     currency: "INR",
     provider: "razorpay",
     providerOrderId: order.id,
+    ...(typeof playToken === "string" && playToken && { playToken }),
   });
 
   res.status(201).json({
@@ -83,7 +84,7 @@ export async function creditPaidOrder(order: IPaymentOrder, paymentId: string) {
     amount: order.diamonds,
     balanceAfter: user.diamondBalance,
     meta: {
-      provider: "razorpay",
+      provider: order.provider,
       orderId: order.providerOrderId,
       paymentId,
       packageId: String(order.packageId),

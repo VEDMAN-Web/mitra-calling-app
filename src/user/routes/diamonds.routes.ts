@@ -3,6 +3,7 @@ import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { getBalance, listPackages, purchasePackage, listTransactions } from "../controllers/diamonds.controller";
 import { createRazorpayOrder, verifyRazorpayPayment } from "../controllers/razorpay.controller";
+import { verifyGooglePlayPurchase } from "../controllers/googlePlay.controller";
 
 const router = Router();
 router.use(requireUserAuth);
@@ -44,6 +45,7 @@ router.get("/balance", asyncHandler(getBalance));
  *                 packages:
  *                   type: array
  *                   items: { $ref: '#/components/schemas/DiamondPackage' }
+ *                 googlePlayBilling: { type: boolean, description: "true: buy through Google's payment choice screen. false: go straight to Razorpay." }
  */
 router.get("/packages", asyncHandler(listPackages));
 
@@ -109,6 +111,7 @@ router.get("/transactions", asyncHandler(listTransactions));
  *             required: [packageId]
  *             properties:
  *               packageId: { type: string, description: "The package's _id, as returned by GET /diamonds/packages" }
+ *               playToken: { type: string, description: "externalTransactionToken from Google's payment choice screen, when the user picked Razorpay there" }
  *     responses:
  *       201:
  *         description: Order created
@@ -168,5 +171,34 @@ router.post("/razorpay/order", asyncHandler(createRazorpayOrder));
  *         description: Order not found for this user
  */
 router.post("/razorpay/verify", asyncHandler(verifyRazorpayPayment));
+
+/**
+ * @openapi
+ * /diamonds/google/verify:
+ *   post:
+ *     summary: Confirm a Google Play purchase and add the diamonds
+ *     description: Send the purchase token Google Play returned. The server checks the purchase with Google, adds the package's diamonds once, and marks the purchase as used. Calling it again for the same token is safe and just returns the balance.
+ *     tags: [Diamonds]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [productId, purchaseToken]
+ *             properties:
+ *               productId: { type: string, description: "The Google Play product id, the same as the package's id", example: "starter" }
+ *               purchaseToken: { type: string }
+ *     responses:
+ *       200:
+ *         description: Diamonds added (or already added), new balance returned
+ *       400:
+ *         description: Google does not know this purchase, or it was cancelled
+ *       402:
+ *         description: Payment is not complete yet
+ *       503:
+ *         description: Google Play is not configured on the server
+ */
+router.post("/google/verify", asyncHandler(verifyGooglePlayPurchase));
 
 export default router;

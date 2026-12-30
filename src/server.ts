@@ -16,6 +16,8 @@ import { sweepOnStartup } from "./shared/services/presence.service";
 import { markStaleRingingCallsMissed } from "./sockets/calls.socket";
 import { endAllOngoingCallsOnStartup } from "./shared/services/call.service";
 import { startHeartbeat } from "./shared/services/heartbeat.service";
+import { startPlayReporting } from "./shared/services/playReporting.service";
+import { startMissedPaymentCheck } from "./shared/services/missedPayments.service";
 import { logPushStatus } from "./common/utils/onesignal";
 import { logModerationStatus } from "./common/moderation/moderation.service";
 import { loadModerationOverrides } from "./shared/services/moderationSettings.service";
@@ -73,6 +75,8 @@ connectDB(MONGODB_URI)
   .then(() => endAllOngoingCallsOnStartup(io))
   .then(() => stopAllFakePartnerCalls())
   .then(() => startHeartbeat())
+  .then(() => startPlayReporting())
+  .then(() => startMissedPaymentCheck())
   .then(() => {
     httpServer.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
