@@ -5,6 +5,7 @@ import { Transaction } from "../../models/Transaction";
 import { DiamondPackage } from "../../models/DiamondPackage";
 import { HttpError } from "../../common/utils/HttpError";
 import { googlePlayBillingEnabled } from "../../common/utils/googlePlay";
+import { getUserWalletHistory } from "../../shared/services/userWalletHistory.service";
 
 export async function getBalance(req: Request, res: Response) {
   const user = await User.findById(req.userId).select("diamondBalance");
@@ -51,11 +52,8 @@ export async function purchasePackage(req: Request, res: Response) {
 export async function listTransactions(req: Request, res: Response) {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Number(req.query.limit) || 20);
+  const type = typeof req.query.type === "string" ? req.query.type : undefined;
 
-  const transactions = await Transaction.find({ userId: req.userId })
-    .sort({ createdAt: -1 })
-    .skip((page - 1) * limit)
-    .limit(limit);
-
-  res.json({ page, limit, transactions });
+  const history = await getUserWalletHistory(req.userId!, { page, limit, type });
+  res.json(history);
 }

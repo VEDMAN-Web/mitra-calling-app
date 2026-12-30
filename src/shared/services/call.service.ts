@@ -6,7 +6,7 @@ import { PartnerVideoView } from "../../models/PartnerVideoView";
 import { User } from "../../models/User";
 import { Transaction } from "../../models/Transaction";
 import { PartnerTransaction } from "../../models/PartnerTransaction";
-import { CALL_RECONNECT_GRACE_MS } from "../../config/presence";
+import { CALL_RECONNECT_GRACE_MS, MAX_CLOUD_VIDEO_DURATION_MS } from "../../config/presence";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
 import { isConnected } from "../../sockets/connections";
@@ -27,7 +27,7 @@ export type CallEndReason =
   | "max_duration"
   | "no_videos";
 
-export const FREE_FIRST_CALL_SECONDS = 30;
+export const FREE_FIRST_CALL_SECONDS = 20;
 // How many free calls a new user gets.
 export const FREE_CALLS_LIMIT = 3;
 export const HIDE_TIMER_DIAMONDS_THRESHOLD = 100;
@@ -53,7 +53,7 @@ const billingChunkSeconds = new Map<string, number>();
 const billingStarted = new Set<string>();
 const billingTimers = new Map<string, NodeJS.Timeout>();
 const freeTrialTimers = new Map<string, NodeJS.Timeout>();
-// Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at 60s).
+// Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at MAX_CLOUD_VIDEO_DURATION_MS).
 const cloudBilledSeconds = new Map<string, number>();
 const maxDurationTimers = new Map<string, NodeJS.Timeout>();
 // Calls where the user dismissed/closed the low-diamond prompt: finish the current prepaid minute, then end.
@@ -208,7 +208,7 @@ export async function registerCallJoin(
 
   const chunkSeconds = billingChunkSeconds.get(callId) ?? DEFAULT_CHUNK_SECONDS;
 
-  const startPaidBilling = async (): Promise<void> => {
+  const startPaidBilling = async (isCloudVideo: boolean): Promise<void> => {
     const preJoinCap = maxDurationTimers.get(callId);
     if (preJoinCap) {
       clearTimeout(preJoinCap);
@@ -219,6 +219,10 @@ export async function registerCallJoin(
     if (!stillOngoing) {
       billingStarted.delete(callId);
       return;
+    }
+
+    if (isCloudVideo) {
+      scheduleCloudVideoCap(io, callId, MAX_CLOUD_VIDEO_DURATION_MS);
     }
 
     const timer = setInterval(() => {
@@ -257,15 +261,23 @@ export async function registerCallJoin(
         io.to(room("partner", String(ongoingCall.partnerId))).emit("call:free_trial_started", freePayload);
       }
 
+      const preJoinCap = maxDurationTimers.get(callId);
+      if (preJoinCap) {
+        clearTimeout(preJoinCap);
+        maxDurationTimers.delete(callId);
+      }
+
       const freeTimer = setTimeout(() => {
         freeTrialTimers.delete(callId);
-        void startPaidBilling().catch((err) => logError(`Calls: post-free-trial billing failed for ${callId}`, err));
+        void endOngoingCall(io, callId, "max_duration").catch((err) =>
+          logError(`Calls: free-trial end failed for ${callId}`, err)
+        );
       }, FREE_FIRST_CALL_SECONDS * 1000);
       freeTrialTimers.set(callId, freeTimer);
       return;
     }
 
-    await startPaidBilling();
+    await startPaidBilling(Boolean(ongoingCall.isCloudVideo));
   } catch (err) {
     billingStarted.delete(callId);
     throw err;
@@ -285,6 +297,12 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
   if (stopAfterCurrentChunkCalls.has(callId)) {
     stopAfterCurrentChunkCalls.delete(callId);
     await endOngoingCall(io, callId, "out_of_diamonds");
+    return false;
+  }
+
+  const maxCloudVideoSeconds = Math.floor(MAX_CLOUD_VIDEO_DURATION_MS / 1000);
+  if (call.isCloudVideo && (cloudBilledSeconds.get(callId) ?? 0) >= maxCloudVideoSeconds) {
+    await endOngoingCall(io, callId, "max_duration");
     return false;
   }
 

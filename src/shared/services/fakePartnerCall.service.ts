@@ -65,9 +65,9 @@ export async function prepareCloudVideoCall(
 ) {
   if (!Types.ObjectId.isValid(partnerId)) throw new HttpError(400, "Valid partnerId is required");
 
-  const partner = await Partner.findById(partnerId).select("_id verificationStatus videos isReal");
+  const partner = await Partner.findById(partnerId).select("_id verificationStatus videos isReal isHidden");
   if (!partner) throw new HttpError(404, "Partner not found");
-  if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
+  if (partner.verificationStatus !== "approved" || partner.isHidden) throw new HttpError(403, "Partner is not available");
 
   if (await isBlocked(String(partner._id), callerId)) throw new HttpError(403, "Partner is not available");
   if (await isBlockedByUser(String(partner._id), callerId)) throw new HttpError(403, "Partner is not available");
@@ -240,7 +240,7 @@ export async function startCloudVideoCall(
 
   if (io) {
     await registerCallJoin(io, channel, "partner");
-    // Safety cap if the client never emits call:joined; replaced by the exact 60s timer once joined.
+    // Safety cap if the client never emits call:joined; replaced by the paid 3-min timer once joined.
     scheduleCloudVideoCap(io, channel, MAX_CLOUD_VIDEO_DURATION_MS + 15_000);
   }
 

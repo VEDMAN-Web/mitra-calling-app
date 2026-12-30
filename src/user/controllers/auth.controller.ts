@@ -127,33 +127,47 @@ export async function verifyOtp(req: Request, res: Response) {
 export async function requestEmailOtp(req: Request, res: Response) {
   const { email } = req.body as { email?: string };
   if (!email || typeof email !== "string" || !EMAIL_REGEX.test(email)) {
+    console.warn(`Auth: POST /auth/email/otp/request rejected (400) invalid email=${JSON.stringify(email)}`);
     throw new HttpError(400, "A valid email is required");
   }
 
   const normalizedEmail = email.toLowerCase();
+  console.log(`Auth: POST /auth/email/otp/request email=${normalizedEmail}`);
   const { expiresInMinutes } = await requestOtpForEmail(normalizedEmail);
+  console.log(`Auth: email OTP sent email=${normalizedEmail} expiresInMinutes=${expiresInMinutes}`);
   res.json({ message: "OTP generated", email: normalizedEmail, expiresInMinutes });
 }
 
 export async function resendEmailOtp(req: Request, res: Response) {
   const { email } = req.body as { email?: string };
   if (!email || typeof email !== "string" || !EMAIL_REGEX.test(email)) {
+    console.warn(`Auth: POST /auth/email/otp/resend rejected (400) invalid email=${JSON.stringify(email)}`);
     throw new HttpError(400, "A valid email is required");
   }
 
   const normalizedEmail = email.toLowerCase();
+  console.log(`Auth: POST /auth/email/otp/resend email=${normalizedEmail}`);
   const { expiresInMinutes } = await requestOtpForEmail(normalizedEmail);
+  console.log(`Auth: email OTP resent email=${normalizedEmail} expiresInMinutes=${expiresInMinutes}`);
   res.json({ message: "OTP resent", email: normalizedEmail, expiresInMinutes });
 }
 
 export async function verifyEmailOtp(req: Request, res: Response) {
   const { email, otp } = req.body as { email?: string; otp?: string };
   if (!email || !otp || !EMAIL_REGEX.test(email)) {
+    console.warn(`Auth: POST /auth/email/otp/verify rejected (400) missing/invalid email=${JSON.stringify(email)} hasOtp=${Boolean(otp)}`);
     throw new HttpError(400, "A valid email and otp are required");
   }
 
   const normalizedEmail = email.toLowerCase();
-  await verifyOtpForEmail(normalizedEmail, otp);
+  console.log(`Auth: POST /auth/email/otp/verify email=${normalizedEmail}`);
+  try {
+    await verifyOtpForEmail(normalizedEmail, otp);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    console.warn(`Auth: email OTP verify FAILED email=${normalizedEmail} -> ${reason}`);
+    throw err;
+  }
 
   let user = await User.findOne({ email: normalizedEmail });
   let isNewUser = false;
@@ -172,6 +186,9 @@ export async function verifyEmailOtp(req: Request, res: Response) {
   }
 
   const token = signToken(String(user._id), "user");
+  console.log(
+    `Auth: email login SUCCESS (200) userId=${user._id} name="${user.name}" email=${normalizedEmail} isNewUser=${isNewUser} diamonds=${user.diamondBalance}`
+  );
   res.json({ token, user, isNewUser });
 }
 

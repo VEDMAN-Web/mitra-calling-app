@@ -38,6 +38,7 @@ import {
   commitStagedMedia,
   exportAllMediaZip,
   addPartnerReel,
+  deletePartnerAvatar,
   deletePartnerAsset,
   deletePartnerPreviewVideo,
   deletePartnerVideo,
@@ -274,10 +275,31 @@ router.post("/partners/:id/assets", uploadPartnerAssets.single("asset"), moderat
 
 /**
  * @openapi
+ * /admin/partners/{id}/avatar:
+ *   delete:
+ *     summary: Delete the partner's profile photo
+ *     description: Clears avatarUrl and deletes the image from cloud storage.
+ *     tags: [Admin Partners]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: MongoDB ObjectId of the partner.
+ *     responses:
+ *       200:
+ *         description: Profile photo deleted
+ *       404:
+ *         description: Partner not found, or has no profile photo
+ */
+router.delete("/partners/:id/avatar", asyncHandler(deletePartnerAvatar));
+
+/**
+ * @openapi
  * /admin/partners/{id}/assets/{index}:
  *   delete:
  *     summary: Delete one gallery image
- *     description: Removes the gallery image at the given position (0-based, in upload order). Requires at least 1 gallery image to remain.
+ *     description: Removes the gallery image at the given position (0-based, in upload order) and deletes it from cloud storage.
  *     tags: [Admin Partners]
  *     parameters:
  *       - in: path
@@ -293,7 +315,7 @@ router.post("/partners/:id/assets", uploadPartnerAssets.single("asset"), moderat
  *       200:
  *         description: Gallery image deleted
  *       400:
- *         description: Invalid asset index, or at least 1 gallery image is required
+ *         description: Invalid asset index
  *       404:
  *         description: Partner not found
  */
@@ -554,6 +576,7 @@ router.delete("/partners/:id/reels/:index", asyncHandler(deletePartnerReel));
  *               languages: { type: array, items: { type: string }, description: "Languages the partner speaks; replaces the existing list." }
  *               bio: { type: string, description: "Short bio shown on the partner's profile." }
  *               isOnline: { type: boolean, description: "Admin override of the partner's online/offline status." }
+ *               isHidden: { type: boolean, description: "When true, hides this partner from the user app (Discover, Reels, Favorites, calls) without changing approval status." }
  *               avatar: { type: string, format: binary, description: "Profile photo - replaces the existing one" }
  *     responses:
  *       200:

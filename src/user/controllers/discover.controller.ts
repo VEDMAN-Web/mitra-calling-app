@@ -20,7 +20,11 @@ function toAbsoluteUrls(paths?: string[]): string[] | undefined {
 }
 
 export async function getExcludedPartnerIds(userId: string): Promise<Types.ObjectId[]> {
-  return blockedPartnerIdsOf(userId);
+  const [blockedPartnerIds, hiddenPartners] = await Promise.all([
+    blockedPartnerIdsOf(userId),
+    Partner.find({ isHidden: true }).select("_id"),
+  ]);
+  return [...blockedPartnerIds, ...hiddenPartners.map((p) => p._id)];
 }
 
 export async function listDiscoverFeed(req: Request, res: Response) {
@@ -102,7 +106,11 @@ export async function getDiscoverProfile(req: Request, res: Response) {
   const me = await User.findById(req.userId).select("favorites");
   const favorites = new Set((me?.favorites || []).map((id) => String(id)));
 
-  const partner = await Partner.findOne({ _id: partnerId, verificationStatus: "approved" }).select(
+  const partner = await Partner.findOne({
+    _id: partnerId,
+    verificationStatus: "approved",
+    isHidden: { $ne: true },
+  }).select(
     "name age bio avatarUrl assets selfieImageUrl previewUrl reels languages isOnline isReal createdAt"
   );
   if (!partner) throw new HttpError(404, "Partner not found");
@@ -146,6 +154,7 @@ export async function listReelsFeed(req: Request, res: Response) {
 
   const filter: Record<string, unknown> = {
     verificationStatus: "approved",
+    isHidden: { $ne: true },
     reels: { $exists: true, $not: { $size: 0 } },
   };
   if (blockedPartnerIds.length) filter._id = { $nin: blockedPartnerIds };
@@ -163,7 +172,7 @@ export async function listReelsFeed(req: Request, res: Response) {
   }).select("partnerId watchedUrls");
   const watchedByPartner = new Map(views.map((v) => [String(v.partnerId), new Set(v.watchedUrls)]));
 
-  const reels: {
+  type ReelItem = {
     partnerId: unknown;
     name: string;
     age?: number;
@@ -171,24 +180,59 @@ export async function listReelsFeed(req: Request, res: Response) {
     reelUrl: string;
     reelIndex: number;
     isFavorited: boolean;
-  }[] = [];
+  };
+
+  // Collect every unwatched, non-placeholder reel per partner (preserving each partner's own order).
+  const buckets: { partnerKey: string; items: ReelItem[]; cursor: number }[] = [];
 
   for (const partner of candidates) {
-    if (reels.length >= limit) break;
-    const watched = watchedByPartner.get(String(partner._id));
+    const partnerKey = String(partner._id);
+    const watched = watchedByPartner.get(partnerKey);
     const partnerReels = partner.reels as string[];
-    const reelIndex = partnerReels.findIndex((url) => !watched?.has(url) && !isPlaceholderReel(url));
-    if (reelIndex === -1) continue;
+    const items: ReelItem[] = [];
 
-    reels.push({
-      partnerId: partner._id,
-      name: partner.name,
-      age: partner.age,
-      avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl),
-      reelUrl: partnerReels[reelIndex],
-      reelIndex,
-      isFavorited: favorites.has(String(partner._id)),
-    });
+    for (let reelIndex = 0; reelIndex < partnerReels.length; reelIndex++) {
+      const reelUrl = partnerReels[reelIndex];
+      if (watched?.has(reelUrl) || isPlaceholderReel(reelUrl)) continue;
+      items.push({
+        partnerId: partner._id,
+        name: partner.name,
+        age: partner.age,
+        avatarUrl: toAbsoluteMediaUrl(partner.avatarUrl),
+        reelUrl,
+        reelIndex,
+        isFavorited: favorites.has(partnerKey),
+      });
+    }
+
+    if (items.length > 0) {
+      buckets.push({ partnerKey, items, cursor: 0 });
+    }
+  }
+
+  // Interleave reels across partners so the same partner never appears back-to-back
+  // (picks randomly among partners with the most remaining reels, excluding the previous partner when possible).
+  const reels: ReelItem[] = [];
+  let lastPartnerKey: string | null = null;
+
+  while (reels.length < limit) {
+    const available = buckets.filter((b) => b.cursor < b.items.length);
+    if (available.length === 0) break;
+
+    const pool = available.filter((b) => b.partnerKey !== lastPartnerKey);
+    const eligible = pool.length > 0 ? pool : available;
+
+    let maxRemaining = 0;
+    for (const b of eligible) {
+      const remaining = b.items.length - b.cursor;
+      if (remaining > maxRemaining) maxRemaining = remaining;
+    }
+    const top = eligible.filter((b) => b.items.length - b.cursor === maxRemaining);
+    const picked = top[Math.floor(Math.random() * top.length)];
+
+    reels.push(picked.items[picked.cursor]);
+    picked.cursor += 1;
+    lastPartnerKey = picked.partnerKey;
   }
 
   res.json({ limit, reels });
@@ -217,6 +261,7 @@ export async function toggleFavorite(req: Request, res: Response) {
 
   const partner = await Partner.findById(partnerId);
   if (!partner) throw new HttpError(404, "Partner not found");
+  if (partner.isHidden) throw new HttpError(403, "Partner is not available");
 
   const me = await User.findById(req.userId);
   if (!me) throw new HttpError(404, "User not found");
@@ -291,6 +336,7 @@ export async function sayHello(req: Request, res: Response) {
 
   const partner = await Partner.findById(partnerId);
   if (!partner) throw new HttpError(404, "Partner not found");
+  if (partner.isHidden) throw new HttpError(403, "Partner is not available");
 
   if (await isBlocked(partnerId, req.userId!)) throw new HttpError(403, "Partner is not available");
   if (await isBlockedByUser(partnerId, req.userId!)) throw new HttpError(403, "Partner is not available");

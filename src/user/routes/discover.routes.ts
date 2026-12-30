@@ -148,7 +148,7 @@ router.get("/favorites", asyncHandler(listFavorites));
  * /discover/reels:
  *   get:
  *     summary: Get a scrollable feed of partner reels (Instagram/TikTok-style)
- *     description: Returns a shuffled batch of short reels pulled across many approved partners, one reel per partner, for a vertical swipe-through feed. Each partner contributes their next reel this user hasn't watched yet; partners with nothing unwatched left are skipped, so fewer than `limit` items may come back. Call POST /discover/{partnerId}/videos/watched with the returned reelUrl once a reel finishes playing so it won't repeat.
+ *     description: Returns a shuffled, interleaved batch of short reels across approved partners for a vertical swipe-through feed. Includes all unwatched reels per partner (up to `limit`) while avoiding consecutive reels from the same partner whenever possible. Call POST /discover/{partnerId}/videos/watched with the returned reelUrl once a reel finishes playing so it won't repeat.
  *     tags: [Discover]
  *     parameters:
  *       - in: query

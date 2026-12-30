@@ -20,7 +20,9 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     req.actor = { id: payload.sub, role: payload.role };
     if (payload.role === "user") req.userId = payload.sub;
     next();
-  } catch {
+  } catch (err) {
+    const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    console.warn(`Auth 401 [any] ${req.method} ${req.originalUrl} -> ${reason}`);
     throw new HttpError(401, "Invalid or expired token");
   }
 }

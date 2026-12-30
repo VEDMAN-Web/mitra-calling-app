@@ -193,6 +193,7 @@ export async function bulkImportPartners(req: Request, res: Response) {
   const videoSuffix = shouldCompress ? "-hq2" : "";
 
   const created: { row: number; id: string; name: string }[] = [];
+  const warnings: { row: number; id: string; name: string; missing: string[] }[] = [];
   const errors: { row: number; error: string }[] = [];
 
   for (let i = 0; i < rows.length; i++) {
@@ -255,12 +256,16 @@ export async function bulkImportPartners(req: Request, res: Response) {
         }
       }
 
+      const ageRaw = row.age?.trim();
+      const parsedAge = ageRaw ? Number(ageRaw) : undefined;
+      const languages = splitCsvList(row.languages);
+
       const partner = await Partner.create({
         name,
         phone: row.phone?.trim() || undefined,
         email: row.email?.trim() ? row.email.trim().toLowerCase() : undefined,
-        age: row.age?.trim() ? Number(row.age) : undefined,
-        languages: splitCsvList(row.languages),
+        age: parsedAge !== undefined && Number.isFinite(parsedAge) ? parsedAge : undefined,
+        languages,
         bio: row.bio?.trim() || undefined,
         avatarUrl,
         selfieImageUrl,
@@ -270,8 +275,21 @@ export async function bulkImportPartners(req: Request, res: Response) {
         isReal: false,
         isOnline: true,
         isSelfRegistered: false,
-        verificationStatus: "approved",
+        // Never auto-approve CSV imports: keep them hidden until Admin reviews missing items and approves.
+        verificationStatus: "in_review",
       });
+
+      const missing: string[] = [];
+      if (parsedAge === undefined || !Number.isFinite(parsedAge) || parsedAge < 18) missing.push("age (18+)");
+      if (!languages?.length) missing.push("languages");
+      if (!avatarUrl) missing.push("profile photo");
+      if (!previewUrl) missing.push("preview video");
+      missing.push("gallery image (min 1)");
+      if (!videos?.length) missing.push("profile video (min 1)");
+      if (missing.length > 0) {
+        warnings.push({ row: rowNumber, id: String(partner._id), name: partner.name, missing });
+      }
+
       created.push({ row: rowNumber, id: String(partner._id), name: partner.name });
     } catch (err) {
       const message = (err as { code?: number }).code === 11000 ? "Phone or email already in use" : (err as Error).message;
@@ -279,7 +297,7 @@ export async function bulkImportPartners(req: Request, res: Response) {
     }
   }
 
-  res.status(201).json({ created: created.length, failed: errors.length, partners: created, errors });
+  res.status(201).json({ created: created.length, failed: errors.length, partners: created, warnings, errors });
 }
 
 export async function addPartnerAsset(req: Request, res: Response) {
@@ -1055,12 +1073,26 @@ export async function deletePartnerAsset(req: Request, res: Response) {
   if (!Number.isInteger(index) || index < 0 || index >= assets.length) {
     throw new HttpError(400, "Invalid asset index");
   }
-  if (assets.length <= 1) {
-    throw new HttpError(400, "At least 1 gallery image is required");
-  }
-
   const [removedUrl] = assets.splice(index, 1);
   partner.assets = assets;
+  await partner.save();
+
+  await deletePartnerFile(removedUrl);
+
+  res.json({ partner });
+}
+
+export async function deletePartnerAvatar(req: Request, res: Response) {
+  const id = String(req.params.id);
+  requireValidPartnerId(id);
+
+  const partner = await Partner.findById(id).select("avatarUrl");
+  if (!partner) throw new HttpError(404, "Partner not found");
+
+  const removedUrl = partner.avatarUrl;
+  if (!removedUrl) throw new HttpError(404, "Partner has no profile photo");
+
+  partner.avatarUrl = undefined;
   await partner.save();
 
   await deletePartnerFile(removedUrl);
@@ -1137,7 +1169,7 @@ export async function updatePartner(req: Request, res: Response) {
   const existing = await Partner.findById(id).select("avatarUrl isReal");
   if (!existing) throw new HttpError(404, "Partner not found");
 
-  const { name, phone, email, age, languages, bio, isOnline } = req.body as {
+  const { name, phone, email, age, languages, bio, isOnline, isHidden } = req.body as {
     name?: string;
     phone?: string;
     email?: string;
@@ -1145,6 +1177,7 @@ export async function updatePartner(req: Request, res: Response) {
     languages?: string[];
     bio?: string;
     isOnline?: string | boolean;
+    isHidden?: string | boolean;
   };
 
   const avatarFile = (req.files as MulterFiles | undefined)?.avatar?.[0];
@@ -1153,6 +1186,7 @@ export async function updatePartner(req: Request, res: Response) {
   // Non-real partners always stay isOnline=true, regardless of what's sent.
   const resolvedIsOnline =
     isOnline !== undefined ? (existing.isReal ? isOnline === true || isOnline === "true" : true) : undefined;
+  const resolvedIsHidden = isHidden !== undefined ? isHidden === true || isHidden === "true" : undefined;
 
   let partner;
   try {
@@ -1168,6 +1202,7 @@ export async function updatePartner(req: Request, res: Response) {
           ...(bio !== undefined && { bio }),
           ...(avatarUrl !== undefined && { avatarUrl }),
           ...(resolvedIsOnline !== undefined && { isOnline: resolvedIsOnline }),
+          ...(resolvedIsHidden !== undefined && { isHidden: resolvedIsHidden }),
         },
       },
       { new: true }

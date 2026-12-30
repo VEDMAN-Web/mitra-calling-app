@@ -20,6 +20,7 @@ export interface IPartner extends Document {
   videos?: string[];
   reels?: string[];
   isOnline: boolean;
+  isHidden: boolean;
   // True once an admin approves a partner who signed herself up via the partner app.
   // Partners the admin added directly stay false forever.
   isReal: boolean;
@@ -59,6 +60,7 @@ const partnerSchema = new Schema<IPartner>(
     videos: { type: [String] },
     reels: { type: [String] },
     isOnline: { type: Boolean, required: true, default: false },
+    isHidden: { type: Boolean, required: true, default: false },
     isReal: { type: Boolean, required: true, default: false },
     isSelfRegistered: { type: Boolean, required: true, default: false },
     verificationStatus: {

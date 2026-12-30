@@ -78,10 +78,10 @@ export async function markStaleRingingCallsMissed(): Promise<void> {
 }
 
 async function assertPartnerCallable(
-  partner: { _id: Types.ObjectId; verificationStatus: string; isOnline: boolean },
+  partner: { _id: Types.ObjectId; verificationStatus: string; isOnline: boolean; isHidden?: boolean },
   callerId: Types.ObjectId
 ): Promise<void> {
-  if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
+  if (partner.verificationStatus !== "approved" || partner.isHidden) throw new HttpError(403, "Partner is not available");
   if (await isBlocked(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
   if (await isBlockedByUser(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
   if (!partner.isOnline) throw new HttpError(409, "Partner is offline");
@@ -189,7 +189,9 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
         const partner = await Partner.findById(actor.id);
         if (!partner) throw new HttpError(404, "Partner not found");
-        if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not approved to make calls");
+        if (partner.verificationStatus !== "approved" || partner.isHidden) {
+          throw new HttpError(403, "Partner is not approved to make calls");
+        }
 
         const callee = await User.findById(userId);
         if (!callee) throw new HttpError(404, "User not found");
