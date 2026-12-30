@@ -7,6 +7,7 @@ import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../home/bloc/home_bloc.dart';
+import '../../wallet/bloc/diamond_bloc.dart';
 import 'call_limit_dialog.dart';
 
 part 'host_busy_dialog.dart';
@@ -28,11 +29,23 @@ Future<void> showDiamondsRanOutDialog(
   VoidCallback? onWatchAd,
   VoidCallback? onDismissed,
   bool? hasEnoughDiamonds,
+  int? currentBalance,
+  int? requiredDiamonds,
   VoidCallback? onSpendDiamonds,
 }) async {
+  int? resolvedBalance = currentBalance;
+  if (resolvedBalance == null) {
+    try {
+      resolvedBalance = context.read<DiamondBloc>().state.balance;
+    } catch (_) {}
+  }
   final choice = await showDialog<_Choice>(
     context: context,
-    builder: (_) => _DiamondsRanOutDialog(hasEnoughDiamonds: hasEnoughDiamonds),
+    builder: (_) => _DiamondsRanOutDialog(
+      hasEnoughDiamonds: hasEnoughDiamonds,
+      currentBalance: resolvedBalance,
+      requiredDiamonds: requiredDiamonds,
+    ),
   );
   if (choice == _Choice.watchAd) {
     onWatchAd?.call();
@@ -52,17 +65,45 @@ Future<void> showDiamondsRanOutDialog(
 enum _Choice { buy, spend, watchAd, close }
 
 class _DiamondsRanOutDialog extends StatelessWidget {
-  const _DiamondsRanOutDialog({this.hasEnoughDiamonds});
+  const _DiamondsRanOutDialog({
+    this.hasEnoughDiamonds,
+    this.currentBalance,
+    this.requiredDiamonds,
+  });
 
   /// Null: the original "Diamonds Ran Out" copy. Non-null: the
   /// `check-eligibility` scenario's copy, true/false picking "Spend" or
   /// "Buy" Diamonds.
   final bool? hasEnoughDiamonds;
+  final int? currentBalance;
+  final int? requiredDiamonds;
+
+  int? _currentBalance(BuildContext context) {
+    if (currentBalance != null) return currentBalance;
+    try {
+      return context.read<DiamondBloc>().state.balance;
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final eligibility = hasEnoughDiamonds;
     final inEligibilityFlow = eligibility != null;
+    final balance = _currentBalance(context);
+    final hasPositiveBalance = balance != null && balance > 0;
+    final title = inEligibilityFlow
+        ? AppStrings.eligibilityTitle
+        : (hasPositiveBalance
+              ? 'Insufficient Balance'
+              : AppStrings.diamondsRanOutTitle);
+    final subtitle = inEligibilityFlow
+        ? AppStrings.eligibilitySubtitle
+        : (hasPositiveBalance
+              ? 'You do not have enough diamonds for this call. '
+                    'Recharge to continue.'
+              : AppStrings.diamondsRanOutSubtitle);
     final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
     return Dialog(
       key: const ValueKey('diamonds-ran-out-dialog'),
@@ -111,9 +152,7 @@ class _DiamondsRanOutDialog extends StatelessWidget {
                     const _Diamond(size: 76),
                     const SizedBox(height: AppDimensions.md),
                     Text(
-                      inEligibilityFlow
-                          ? AppStrings.eligibilityTitle
-                          : AppStrings.diamondsRanOutTitle,
+                      title,
                       textAlign: TextAlign.center,
                       style: AppTypography.sectionTitle.copyWith(
                         fontSize: 24,
@@ -127,9 +166,7 @@ class _DiamondsRanOutDialog extends StatelessWidget {
                         horizontal: AppDimensions.lg,
                       ),
                       child: Text(
-                        inEligibilityFlow
-                            ? AppStrings.eligibilitySubtitle
-                            : AppStrings.diamondsRanOutSubtitle,
+                        subtitle,
                         textAlign: TextAlign.center,
                         style: AppTypography.body.copyWith(
                           color: AppColors.textPrimary,
@@ -137,6 +174,40 @@ class _DiamondsRanOutDialog extends StatelessWidget {
                           height: 1.4,
                         ),
                       ),
+                    ),
+                    Builder(
+                      builder: (context) {
+                        final req = requiredDiamonds;
+                        if (balance == null && (req == null || req <= 0)) {
+                          return const SizedBox.shrink();
+                        }
+                        final parts = <String>[
+                          if (balance != null) 'Your balance: $balance diamonds',
+                          if (req != null && req > 0) 'Required: $req diamonds',
+                        ];
+                        return Padding(
+                          padding: const EdgeInsets.only(top: AppDimensions.sm),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppDimensions.md,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.purpleDeep.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              parts.join(' · '),
+                              textAlign: TextAlign.center,
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.purpleDeep,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: AppDimensions.xl),
                     _BuyOption(

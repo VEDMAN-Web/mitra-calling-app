@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
@@ -150,12 +151,20 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
   /// Razorpay Checkout takes the payment, the server verifies it and adds
   /// the diamonds. One purchase at a time; the server's returned balance is
   /// the truth (fetched again if the response has none).
+  static int _activePurchases = 0;
+
+  /// True while any [DiamondBloc] instance (including the Buy Diamonds sheet's
+  /// local bloc) is in the middle of a purchase flow.
+  static final ValueNotifier<bool> isAnyPurchasing = ValueNotifier(false);
+
   Future<void> _onPurchaseRequested(
     DiamondPurchaseRequested event,
     Emitter<DiamondState> emit,
   ) async {
     final pack = state.selectedPack;
     if (state.isPurchasing || pack == null) return;
+    _activePurchases++;
+    isAnyPurchasing.value = true;
     emit(state.copyWith(purchasingId: pack.id));
     try {
       final order = await _repository.createRazorpayOrder(pack.id);
@@ -232,6 +241,9 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
           ),
         ),
       );
+    } finally {
+      if (_activePurchases > 0) _activePurchases--;
+      isAnyPurchasing.value = _activePurchases > 0;
     }
   }
 

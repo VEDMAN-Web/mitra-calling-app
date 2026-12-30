@@ -217,29 +217,8 @@ class _TopBar extends StatelessWidget {
               onPressed: onBack,
             ),
             const Spacer(),
-            BlocBuilder<DiamondBloc, DiamondState>(
-              buildWhen: (a, b) => a.balance != b.balance,
-              builder: (context, state) => CoinChip(
-                coins: state.balance,
-                compact: MediaQuery.sizeOf(context).width < 350,
-                onTap: () async {
-                  final diamonds = context.read<DiamondBloc>();
-                  final purchasedBalance = await showDiamondPurchaseDialog(
-                    context,
-                  );
-                  if (!diamonds.isClosed) {
-                    if (purchasedBalance != null) {
-                      diamonds.add(DiamondBalanceUpdated(purchasedBalance));
-                    }
-                    diamonds.add(const DiamondBalanceRequested(silent: true));
-                  }
-                },
-              ),
-            ),
-            const Spacer(),
             // Shown once the details API reports the real state.
             if (status == ProfileDetailsStatus.loaded) ...[
-              const SizedBox(width: AppDimensions.sm),
               _CircleIconButton(
                 key: const ValueKey('details-favorite'),
                 icon: profile.isFavorited
@@ -248,8 +227,8 @@ class _TopBar extends StatelessWidget {
                 iconColor: profile.isFavorited ? AppColors.pink : Colors.white,
                 onPressed: onFavorite,
               ),
+              const SizedBox(width: AppDimensions.sm),
             ],
-            const SizedBox(width: AppDimensions.sm),
             _CircleIconButton(
               key: const ValueKey('details-more'),
               icon: Icons.more_vert_rounded,
@@ -428,26 +407,26 @@ class _Content extends StatelessWidget {
             child: _NameRow(profile: profile),
           ),
           if (profile.hasCallPricing) ...[
-            const SizedBox(height: AppDimensions.xl),
+            const SizedBox(height: AppDimensions.lg),
             FadeSlideIn(
               delay: const Duration(milliseconds: 150),
               child: _CallRateSection(profile: profile),
             ),
           ],
-          const SizedBox(height: AppDimensions.xl),
+          const SizedBox(height: AppDimensions.lg),
           FadeSlideIn(
             delay: const Duration(milliseconds: 200),
             child: _AboutSection(bio: profile.bio),
           ),
           if (profile.languages.isNotEmpty) ...[
-            const SizedBox(height: AppDimensions.xl),
+            const SizedBox(height: AppDimensions.lg),
             FadeSlideIn(
               delay: const Duration(milliseconds: 260),
               child: _LanguagesSection(languages: profile.languages),
             ),
           ],
           if (profile.videoUrls.isNotEmpty) ...[
-            const SizedBox(height: AppDimensions.xl),
+            const SizedBox(height: AppDimensions.lg),
             FadeSlideIn(
               delay: const Duration(milliseconds: 300),
               child: _VideosSection(videos: profile.videoUrls),
@@ -459,7 +438,8 @@ class _Content extends StatelessWidget {
   }
 }
 
-/// Name on the left, online status on the right.
+/// Online status on the left, diamond balance at the end of the same row,
+/// and the partner's name below.
 class _NameRow extends StatelessWidget {
   const _NameRow({required this.profile});
 
@@ -467,19 +447,46 @@ class _NameRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Text(
-            profile.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.screenTitle.copyWith(fontSize: 31),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            StatusPill(isOnline: profile.isOnline),
+            const SizedBox(width: AppDimensions.sm),
+            BlocBuilder<DiamondBloc, DiamondState>(
+              buildWhen: (a, b) => a.balance != b.balance,
+              builder: (context, state) => CoinChip(
+                coins: state.balance,
+                compact: MediaQuery.sizeOf(context).width < 350,
+                onTap: () async {
+                  final diamonds = context.read<DiamondBloc>();
+                  final purchasedBalance = await showDiamondPurchaseDialog(
+                    context,
+                  );
+                  if (!diamonds.isClosed) {
+                    if (purchasedBalance != null) {
+                      diamonds.add(DiamondBalanceUpdated(purchasedBalance));
+                    }
+                    diamonds.add(const DiamondBalanceRequested(silent: true));
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppDimensions.xs),
+        Text(
+          profile.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.screenTitle.copyWith(
+            fontSize: 24,
+            height: 1.2,
           ),
         ),
-        const SizedBox(width: AppDimensions.md),
-        StatusPill(isOnline: profile.isOnline),
       ],
     );
   }
@@ -1113,7 +1120,7 @@ class _BottomActionsState extends State<_BottomActions> {
         context,
         partnerId: profile.id,
         name: profile.name,
-        avatar: profile.imageUrl ?? '',
+        avatar: profile.avatarImageUrl ?? '',
         conversationId: conversationId,
       );
     } finally {

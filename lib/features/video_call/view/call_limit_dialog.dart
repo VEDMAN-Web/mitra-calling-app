@@ -6,6 +6,7 @@ import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/payments/payment_checkout.dart';
+import '../../../core/router/popup_route_observer.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/shining_diamond.dart';
 import '../../../data/models/purchase_notice.dart';
@@ -27,6 +28,9 @@ Future<int?> showDiamondPurchaseDialog(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
+    routeSettings: const RouteSettings(
+      name: PopupRouteObserver.diamondPurchaseRouteName,
+    ),
     backgroundColor: Colors.transparent,
     barrierColor: const Color(0xB31C0838),
     constraints: const BoxConstraints(maxWidth: 520),

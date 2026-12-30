@@ -112,6 +112,7 @@ class DiscoverVideoCallBloc
             clearChecking: true,
             accessNotice: ++_accessNoticeId,
             hasEnoughDiamonds: false,
+            requiredDiamonds: result.requiredDiamonds ?? profile.callDiamonds,
           ),
         );
         return;
@@ -209,6 +210,7 @@ class DiscoverVideoCallBloc
           isFreeCall: false,
           accessNotice: ++_accessNoticeId,
           hasEnoughDiamonds: false,
+          requiredDiamonds: state.videoCall?.callDiamonds,
         ),
       );
       return;
@@ -300,9 +302,11 @@ class DiscoverVideoCallBloc
     Emitter<DiscoverVideoCallState> emit,
   ) async {
     bool hasEnough;
+    int? requiredDiamonds = profile.callDiamonds;
     try {
       final result = await _repository.checkCallEligibility(profile.id);
       hasEnough = result.hasEnoughDiamonds;
+      requiredDiamonds = result.requiredDiamonds ?? profile.callDiamonds;
     } catch (e) {
       debugPrint('[CALL CHECK] eligibility partner=${profile.id} failed: $e');
       hasEnough = false;
@@ -314,6 +318,7 @@ class DiscoverVideoCallBloc
         continuePrompt: profile,
         continueNotice: ++_continueNoticeId,
         hasEnoughDiamonds: hasEnough,
+        requiredDiamonds: requiredDiamonds,
       ),
     );
   }
@@ -397,6 +402,7 @@ class DiscoverVideoCallBloc
               clearRealCall: true,
               accessNotice: ++_accessNoticeId,
               hasEnoughDiamonds: false,
+              requiredDiamonds: event.profile.callDiamonds,
             ),
           );
         }

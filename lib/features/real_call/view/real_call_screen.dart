@@ -335,12 +335,15 @@ class _RealCallScreenState extends State<RealCallScreen> {
                         key: const ValueKey('remote-camera-off'),
                         fit: StackFit.expand,
                         children: [
-                          RingBackdrop(photoUrl: profile?.imageUrl),
+                          RingBackdrop(photoUrl: profile?.avatarImageUrl),
                           Center(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                RingAvatar(url: profile?.imageUrl, size: 132),
+                                RingAvatar(
+                                  url: profile?.avatarImageUrl,
+                                  size: 132,
+                                ),
                                 const SizedBox(height: AppDimensions.sm),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
@@ -375,7 +378,7 @@ class _RealCallScreenState extends State<RealCallScreen> {
                         ],
                       ),
                   ] else if (profile != null)
-                    RingBackdrop(photoUrl: profile.imageUrl),
+                    RingBackdrop(photoUrl: profile.avatarImageUrl),
                   if (inChannel)
                     const IgnorePointer(
                       child: DecoratedBox(
@@ -415,7 +418,7 @@ class _RealCallScreenState extends State<RealCallScreen> {
                             ),
                           ),
                           const Spacer(),
-                        ] else if (profile?.imageUrl != null)
+                        ] else if (profile?.avatarImageUrl != null)
                           Expanded(
                             child: Align(
                               alignment: Alignment.bottomCenter,
@@ -441,7 +444,7 @@ class _RealCallScreenState extends State<RealCallScreen> {
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      RingAvatar(url: profile?.imageUrl),
+                                      RingAvatar(url: profile?.avatarImageUrl),
                                       _CallInfo(state: state, ringing: true),
                                     ],
                                   ),
@@ -617,7 +620,7 @@ class _CallInfo extends StatelessWidget {
                 ClipOval(
                   child: SizedBox.square(
                     dimension: 42,
-                    child: NetworkImageFallback(url: profile?.imageUrl),
+                    child: NetworkImageFallback(url: profile?.avatarImageUrl),
                   ),
                 ),
                 const SizedBox(width: 10),

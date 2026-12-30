@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -13,6 +15,8 @@ import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/screen_header.dart';
 import '../../../core/widgets/shimmer.dart';
 import '../../../data/models/chat_preview.dart';
+import '../../../data/repositories/discover_repository.dart';
+import '../../discover/bloc/discover_bloc.dart';
 import '../bloc/chats_bloc.dart';
 
 class ChatsScreen extends StatelessWidget {
@@ -160,7 +164,21 @@ void _maybeLoadNextPage(BuildContext context, Notification n) {
 /// messages).
 Future<void> _openChat(BuildContext context, ChatPreview chat) async {
   final bloc = context.read<ChatsBloc>();
-  await Navigator.of(context).pushNamed(AppRoutes.chatDetails, arguments: chat);
+  final cachedAvatar = _ChatTileState._avatarCache[chat.partnerId];
+  final target = (cachedAvatar != null && cachedAvatar.isNotEmpty)
+      ? ChatPreview(
+          id: chat.id,
+          partnerId: chat.partnerId,
+          name: chat.name,
+          message: chat.message,
+          time: chat.time,
+          avatar: cachedAvatar,
+          unread: chat.unread,
+        )
+      : chat;
+  await Navigator.of(
+    context,
+  ).pushNamed(AppRoutes.chatDetails, arguments: target);
   if (!bloc.isClosed) bloc.add(const ChatsRefreshed());
 }
 
@@ -281,13 +299,95 @@ class _ErrorView extends StatelessWidget {
   }
 }
 
-class _ChatTile extends StatelessWidget {
+class _ChatTile extends StatefulWidget {
   const _ChatTile({required this.chat});
 
   final ChatPreview chat;
 
   @override
+  State<_ChatTile> createState() => _ChatTileState();
+}
+
+class _ChatTileState extends State<_ChatTile> {
+  static final Map<String, String> _avatarCache = {};
+  static final Map<String, Future<String?>> _inFlight = {};
+
+  String? _resolvedAvatar;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolvePartnerAvatar();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChatTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chat.partnerId != widget.chat.partnerId) {
+      _resolvedAvatar = null;
+      _resolvePartnerAvatar();
+    }
+  }
+
+  String? _fromDiscoverBloc(BuildContext context) {
+    final partnerId = widget.chat.partnerId;
+    if (partnerId.isEmpty) return null;
+    try {
+      final profiles = context.watch<DiscoverBloc>().state.profiles;
+      for (final p in profiles) {
+        if (p.id == partnerId) {
+          final url = p.avatarImageUrl;
+          if (url != null && url.isNotEmpty) {
+            _avatarCache[partnerId] = url;
+            return url;
+          }
+          break;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  void _resolvePartnerAvatar() {
+    final partnerId = widget.chat.partnerId;
+    if (partnerId.isEmpty) return;
+    final cached = _avatarCache[partnerId];
+    if (cached != null && cached.isNotEmpty) {
+      _resolvedAvatar = cached;
+      return;
+    }
+    try {
+      final discover = context.read<DiscoverRepository>();
+      final future = _inFlight.putIfAbsent(partnerId, () async {
+        try {
+          final res = await discover.getPartnerDetails(partnerId);
+          final p = res.profile;
+          final url = p.avatarImageUrl;
+          if (url != null && url.isNotEmpty) {
+            _avatarCache[partnerId] = url;
+            return url;
+          }
+        } catch (_) {}
+        return null;
+      });
+      unawaited(
+        future.then((url) {
+          _inFlight.remove(partnerId);
+          if (!mounted || url == null || url.isEmpty) return;
+          if (_resolvedAvatar != url) {
+            setState(() => _resolvedAvatar = url);
+          }
+        }),
+      );
+    } catch (_) {}
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final chat = widget.chat;
+    final discoverAvatar = _fromDiscoverBloc(context);
+    final displayAvatar =
+        discoverAvatar ?? _resolvedAvatar ?? _avatarCache[chat.partnerId] ?? chat.avatar;
     return Container(
       margin: const EdgeInsets.only(bottom: 9),
       padding: const EdgeInsets.symmetric(
@@ -312,7 +412,7 @@ class _ChatTile extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               child: AvatarImage(
-                asset: chat.avatar,
+                asset: displayAvatar,
                 size: AppDimensions.avatarSize - 4,
                 radius: AppDimensions.avatarSize / 2,
               ),

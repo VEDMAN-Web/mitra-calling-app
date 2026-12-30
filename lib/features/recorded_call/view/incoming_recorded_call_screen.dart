@@ -98,7 +98,7 @@ class _IncomingRecordedCallScreenState
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
-    final photoUrl = profile.imageUrl;
+    final photoUrl = profile.avatarImageUrl;
 
     return PopScope(
       canPop: false,

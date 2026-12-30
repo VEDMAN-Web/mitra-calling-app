@@ -34,7 +34,6 @@ import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
-import '../../real_call/view/low_diamond_call_dialog.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import 'call_emoji_overlay.dart';
 import 'continue_call_dialog.dart';
@@ -327,8 +326,7 @@ class _VideoCallViewState extends State<VideoCallScreen>
   bool? _serverShowTimer;
   int? _diamondBalance;
   int _lowDiamondThreshold = 20;
-  bool _hasShownLowDiamondPopup = false;
-  bool _lowDiamondDialogOpen = false;
+  final bool _lowDiamondDialogOpen = false;
   ValueNotifier<bool>? _lowDiamondCancelSignal;
 
   /// The publisher's video; null until it joins.
@@ -866,22 +864,9 @@ class _VideoCallViewState extends State<VideoCallScreen>
         final balance = readDiamondBalance(event.data);
         if (balance != null) {
           _diamondBalance = balance;
-          if (balance > _lowDiamondThreshold) {
-            _hasShownLowDiamondPopup = false;
-          }
           widget.onDiamondBalanceUpdated?.call(balance);
         }
         if (mounted) setState(() {});
-        final isLowDiamonds = event.data['isLowDiamonds'] == true;
-        if (isLowDiamonds && !_hasShownLowDiamondPopup && _playbackStarted) {
-          _hasShownLowDiamondPopup = true;
-          unawaited(
-            _showLowDiamondPrompt(
-              balance ?? _lowDiamondThreshold,
-              _lowDiamondThreshold,
-            ),
-          );
-        }
       case 'call:low_diamonds':
         if (_isFreeCall) break;
         final rawRequired = event.data['requiredDiamonds'];
@@ -898,15 +883,6 @@ class _VideoCallViewState extends State<VideoCallScreen>
           widget.onDiamondBalanceUpdated?.call(parsedBalance);
         }
         if (mounted) setState(() {});
-        if (!_hasShownLowDiamondPopup && _playbackStarted) {
-          _hasShownLowDiamondPopup = true;
-          unawaited(
-            _showLowDiamondPrompt(
-              parsedBalance ?? _diamondBalance ?? parsedRequired,
-              parsedRequired,
-            ),
-          );
-        }
       case 'call:emoji':
         final reaction = CallEmojiReaction.fromPayload(event.data);
         if (reaction == null) break;
@@ -1087,75 +1063,13 @@ class _VideoCallViewState extends State<VideoCallScreen>
     if (mounted) setState(() {});
   }
 
-  Future<void> _showLowDiamondPrompt(
-    int diamondBalance,
-    int requiredDiamonds,
-  ) async {
-    if (_closed ||
-        _ended ||
-        _endedByServer ||
-        _lowDiamondDialogOpen ||
-        !mounted) {
-      return;
-    }
-    _lowDiamondDialogOpen = true;
-    _lowDiamondCancelSignal?.dispose();
-    final cancelSignal = ValueNotifier<bool>(false);
-    _lowDiamondCancelSignal = cancelSignal;
-
-    LowDiamondDialogOutcome outcome = LowDiamondDialogOutcome.continued;
-    try {
-      outcome = await showLowDiamondCallDialog(
-        context,
-        diamondBalance: diamondBalance,
-        requiredDiamonds: requiredDiamonds,
-        cancelSignal: cancelSignal,
-        openPurchaseDialog: widget.openPurchaseDialog,
-        onDiamondBalanceUpdated: (balance) {
-          if (!mounted) return;
-          _diamondBalance = balance;
-          _serverShowTimer = null;
-          if (balance > _lowDiamondThreshold) {
-            _hasShownLowDiamondPopup = false;
-          }
-          widget.onDiamondBalanceUpdated?.call(balance);
-          try {
-            final diamonds = context.read<DiamondBloc>();
-            if (!diamonds.isClosed) {
-              diamonds.add(DiamondBalanceUpdated(balance));
-            }
-          } catch (_) {}
-          if (mounted) setState(() {});
-        },
-      );
-    } finally {
-      _lowDiamondDialogOpen = false;
-      if (_lowDiamondCancelSignal == cancelSignal) {
-        _lowDiamondCancelSignal = null;
-      }
-      cancelSignal.dispose();
-    }
-
-    if (_closed || _ended || _endedByServer || !mounted) return;
-    AnalyticsService.instance.buttonTap(
-      'low_diamond_dialog',
-      extra: {'action': outcome.name},
-    );
-    if (outcome == LowDiamondDialogOutcome.ended) {
-      _endCallOnce(sendCallEnd: true, leaveNow: true);
-    } else if (outcome == LowDiamondDialogOutcome.dismissed) {
-      final callId = _callId;
-      if (callId != null) {
-        unawaited(_calls.declineContinue(callId));
-      }
-    }
-  }
-
   void _startMaxDurationTimer() {
     _maxDurationTimer?.cancel();
     _maxDurationTimer = null;
     final maxDuration = _isFreeCall && _freeCallSeconds > 0
-        ? Duration(seconds: _freeCallSeconds)
+        ? (_freeCallSeconds >= 2
+              ? Duration(milliseconds: _freeCallSeconds * 1000 - 500)
+              : Duration(seconds: _freeCallSeconds))
         : widget.maxCallDuration;
     if (maxDuration != null && !_closed && !_ended) {
       _maxDurationTimer = Timer(maxDuration, _onMaxDurationReached);

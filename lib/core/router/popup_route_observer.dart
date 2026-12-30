@@ -4,12 +4,19 @@ import 'package:flutter/widgets.dart';
 /// (buying diamonds, permissions, sending a gift...), so an automatic call
 /// never rings over it.
 class PopupRouteObserver extends NavigatorObserver {
+  /// Route name for the "Buy Diamonds" sheet: opening the sheet alone does not
+  /// pause automatic calls (only an active purchase process does).
+  static const String diamondPurchaseRouteName = '/diamond-purchase';
+
   final Set<Route<dynamic>> _open = {};
 
   static final ValueNotifier<bool> isOpen = ValueNotifier(false);
 
   void _add(Route<dynamic>? route) {
-    if (route is PopupRoute) _open.add(route);
+    if (route is PopupRoute &&
+        route.settings.name != diamondPurchaseRouteName) {
+      _open.add(route);
+    }
     _update();
   }
 

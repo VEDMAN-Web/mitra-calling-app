@@ -171,7 +171,7 @@ class HomeScreen extends StatelessWidget {
                             navContext,
                             partnerId: partner.id,
                             name: partner.name,
-                            avatar: partner.imageUrl ?? '',
+                            avatar: partner.avatarImageUrl ?? '',
                             rootNavigator: true,
                             replaceExistingChat: true,
                           ),
@@ -262,6 +262,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       _incomingRoute == null &&
       !_checkingIncomingRecordedCall &&
       !RazorpayPaymentCheckout.isCheckoutOpen &&
+      !DiamondBloc.isAnyPurchasing.value &&
       !context.read<DiamondBloc>().state.isPurchasing &&
       _noCallGoingOn &&
       _recordedCallers.isNotEmpty;
@@ -284,6 +285,29 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
 
   /// Who rang already; nobody rings twice before everyone else has.
   final Set<String> _rang = {};
+  String? _lastCalledPartnerId;
+
+  /// Picks an online partner different from [current] (falling back to
+  /// [current] only if no other online partner is available).
+  ProfileModel _nextDifferentPartner(ProfileModel current) {
+    _lastCalledPartnerId = current.id;
+    _rang.add(current.id);
+    final profiles = context.read<DiscoverBloc>().state.profiles;
+    final others = [
+      for (final p in profiles)
+        if (p.isOnline && p.id.isNotEmpty && p.id != current.id) p,
+    ];
+    if (others.isEmpty) return current;
+    final unseen = [
+      for (final p in others)
+        if (!_rang.contains(p.id)) p,
+    ];
+    final pool = unseen.isNotEmpty ? unseen : others;
+    final picked = pool[_random.nextInt(pool.length)];
+    _rang.add(picked.id);
+    _lastCalledPartnerId = picked.id;
+    return picked;
+  }
 
   /// A call is due: a random partner rings over whichever screen is showing.
   bool _ringRecordedCall() {
@@ -294,14 +318,19 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
     var partners = [
       for (final p in _recordedCallers)
-        if (!_rang.contains(p.id)) p,
+        if (!_rang.contains(p.id) && p.id != _lastCalledPartnerId) p,
     ];
     if (partners.isEmpty) {
       _rang.clear();
-      partners = _recordedCallers;
+      partners = [
+        for (final p in _recordedCallers)
+          if (p.id != _lastCalledPartnerId) p,
+      ];
+      if (partners.isEmpty) partners = _recordedCallers;
     }
     final partner = partners[_random.nextInt(partners.length)];
     _rang.add(partner.id);
+    _lastCalledPartnerId = partner.id;
     _recordedCalls.cancel();
     MessageNotificationBanner.hide();
     late final Route<void> route;
@@ -397,7 +426,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         context,
         partnerId: partner.id,
         name: partner.name,
-        avatar: partner.imageUrl ?? '',
+        avatar: partner.avatarImageUrl ?? '',
         conversationId: conversationId,
         rootNavigator: true,
         replaceExistingChat: true,
@@ -433,8 +462,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                 diamonds.add(DiamondBalanceUpdated(balance));
                 diamonds.add(const DiamondBalanceRequested(silent: true));
               }
+              final nextPartner = _nextDifferentPartner(partner);
               if (!videoCalls.isClosed) {
-                videoCalls.add(DiscoverVideoCallRequested(partner));
+                videoCalls.add(DiscoverVideoCallRequested(nextPartner));
               }
             })
             .whenComplete(() => _ranOutDialogOpen = false),
@@ -480,10 +510,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     if (!mounted) return;
     if (balance == null) return _openMessages();
     context.read<DiamondBloc>().add(DiamondBalanceUpdated(balance));
+    final nextPartner = _nextDifferentPartner(partner);
     context.read<DiscoverVideoCallBloc>().add(
       wasAutomatic
-          ? DiscoverRecordedCallAccepted(partner)
-          : DiscoverVideoCallRequested(partner),
+          ? DiscoverRecordedCallAccepted(nextPartner)
+          : DiscoverVideoCallRequested(nextPartner),
     );
   }
 
@@ -580,7 +611,13 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           }
           return;
         }
-        final purchasedBalance = await showDiamondPurchaseDialog(context);
+        final req = partner.callDiamonds;
+        final purchasedBalance = await showDiamondPurchaseDialog(
+          context,
+          subtitle: req != null && req > 0
+              ? 'Your balance: $knownBalance diamonds · Required: $req diamonds'
+              : 'Your balance: $knownBalance diamonds',
+        );
         if (!mounted) return;
         if (purchasedBalance == null) return _openMessages();
         knownBalance = purchasedBalance;
@@ -665,17 +702,24 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   Future<void> _showDiscoverRanOutDialog(
     BuildContext context, [
     bool? hasEnoughDiamonds,
+    int? requiredDiamonds,
   ]) async {
     final bloc = context.read<DiscoverVideoCallBloc>();
     if (_ranOutDialogOpen) {
       bloc.add(const DiscoverVideoCallDialogDismissed());
       return;
     }
+    int? currentBalance;
+    try {
+      currentBalance = context.read<DiamondBloc>().state.balance;
+    } catch (_) {}
     _ranOutDialogOpen = true;
     try {
       await showDiamondsRanOutDialog(
         context,
         hasEnoughDiamonds: hasEnoughDiamonds,
+        currentBalance: currentBalance,
+        requiredDiamonds: requiredDiamonds,
         onSpendDiamonds: () => bloc.add(const DiscoverVideoCallAdWatched()),
         onWatchAd: () => bloc.add(const DiscoverVideoCallAdWatched()),
         onDismissed: () => bloc.add(const DiscoverVideoCallDialogDismissed()),
@@ -692,18 +736,25 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   /// (video, real, or "The Host is Busy").
   Future<void> _showDiscoverContinueDialog(
     BuildContext context,
-    bool hasEnoughDiamonds,
-  ) async {
+    bool hasEnoughDiamonds, [
+    int? requiredDiamonds,
+  ]) async {
     final bloc = context.read<DiscoverVideoCallBloc>();
     if (_ranOutDialogOpen) {
       bloc.add(const DiscoverVideoCallContinueDismissed());
       return;
     }
+    int? currentBalance;
+    try {
+      currentBalance = context.read<DiamondBloc>().state.balance;
+    } catch (_) {}
     _ranOutDialogOpen = true;
     try {
       await showDiamondsRanOutDialog(
         context,
         hasEnoughDiamonds: hasEnoughDiamonds,
+        currentBalance: currentBalance,
+        requiredDiamonds: requiredDiamonds,
         onSpendDiamonds: () =>
             bloc.add(const DiscoverVideoCallContinueRequested()),
         onWatchAd: () => bloc.add(const DiscoverVideoCallContinueRequested()),
@@ -922,6 +973,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                   if (wasIncomingRecordedCall) {
                     unawaited(_sendAfterCallMessage(profile));
                   }
+                  _showPurchaseDialogAfterCallCut(profile);
                 }),
               );
             }
@@ -936,6 +988,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           if (wasIncomingRecordedCall) {
             unawaited(_sendAfterCallMessage(profile));
           }
+          _showPurchaseDialogAfterCallCut(profile);
         },
         onDiamondBalanceUpdated: (balance) {
           if (!diamonds.isClosed) diamonds.add(DiamondBalanceUpdated(balance));
@@ -956,6 +1009,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     PopupRouteObserver.isOpen.addListener(_syncRecordedCalls);
+    DiamondBloc.isAnyPurchasing.addListener(_syncRecordedCalls);
     DiscoverSpotlightTour.visible.addListener(_syncRecordedCalls);
 
     // Profile Details (opened from Discover or Favorites) uses the same
@@ -1200,7 +1254,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         context,
         partnerId: partner.id,
         name: partner.name,
-        avatar: partner.imageUrl ?? '',
+        avatar: partner.avatarImageUrl ?? '',
         rootNavigator: true,
         replaceExistingChat: true,
         onBeforeNavigate: () {
@@ -1356,6 +1410,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   @override
   void dispose() {
     PopupRouteObserver.isOpen.removeListener(_syncRecordedCalls);
+    DiamondBloc.isAnyPurchasing.removeListener(_syncRecordedCalls);
     DiscoverSpotlightTour.visible.removeListener(_syncRecordedCalls);
     DiscoverSpotlightTour.dismiss();
     _incomingChatSub?.cancel();
@@ -1574,7 +1629,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             final partner = state.lastIncomingProfile!;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted || !_appActive) return;
-              unawaited(_openIncomingCallChat(partner));
+              unawaited(
+                _openIncomingCallChat(partner, showDiamondPurchase: true),
+              );
             });
           },
         ),
@@ -1617,8 +1674,9 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                       if (!diamonds.isClosed) {
                         diamonds.add(DiamondBalanceUpdated(balance));
                       }
+                      final nextPartner = _nextDifferentPartner(partner);
                       if (!videoCalls.isClosed) {
-                        videoCalls.add(DiscoverVideoCallRequested(partner));
+                        videoCalls.add(DiscoverVideoCallRequested(nextPartner));
                       }
                     }
                   })
@@ -1632,6 +1690,13 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                 if (!mounted || !_appActive) return;
                 unawaited(_openPartnerChatWithFakeMessage(partner));
               });
+            } else if (!freeTrialOutOfDiamonds &&
+                state.lastEndReason != null &&
+                state.lastIncomingProfile == null &&
+                _lastCallPartner != null &&
+                context.read<DiscoverVideoCallBloc>().state.realCall == null) {
+              final partner = _lastCallPartner!;
+              _showPurchaseDialogAfterCallCut(partner);
             }
           },
         ),
@@ -1689,7 +1754,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) =>
               b.accessNotice != 0 && b.accessNotice != a.accessNotice,
-          listener: (context, _) => _showDiscoverRanOutDialog(context),
+          listener: (context, state) => _showDiscoverRanOutDialog(
+            context,
+            null,
+            state.requiredDiamonds,
+          ),
         ),
         // A fallback video call could not connect.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
@@ -1704,8 +1773,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(
           listenWhen: (a, b) =>
               b.continueNotice != 0 && b.continueNotice != a.continueNotice,
-          listener: (context, state) =>
-              _showDiscoverContinueDialog(context, state.hasEnoughDiamonds),
+          listener: (context, state) => _showDiscoverContinueDialog(
+            context,
+            state.hasEnoughDiamonds,
+            state.requiredDiamonds,
+          ),
         ),
         // A Discover video call was logged: reload the chat list.
         BlocListener<DiscoverVideoCallBloc, DiscoverVideoCallState>(

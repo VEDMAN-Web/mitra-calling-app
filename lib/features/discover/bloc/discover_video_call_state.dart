@@ -19,6 +19,7 @@ class DiscoverVideoCallState extends Equatable {
     this.cancelRealCallNotice = 0,
     this.cancelRealCallUpgraded = false,
     this.hasEnoughDiamonds = false,
+    this.requiredDiamonds,
     this.busyPrompt,
     this.busyNotice = 0,
     this.archiveProfile,
@@ -72,6 +73,7 @@ class DiscoverVideoCallState extends Equatable {
   /// The `check-eligibility` API's answer for [continuePrompt], read when
   /// [continueNotice] opens its dialog.
   final bool hasEnoughDiamonds;
+  final int? requiredDiamonds;
 
   /// New each time `check-eligibility` or a fallback video call could not
   /// connect.
@@ -141,6 +143,8 @@ class DiscoverVideoCallState extends Equatable {
     int? cancelRealCallNotice,
     bool? cancelRealCallUpgraded,
     bool? hasEnoughDiamonds,
+    int? requiredDiamonds,
+    bool clearRequiredDiamonds = false,
     ProfileModel? busyPrompt,
     int? busyNotice,
     ProfileModel? archiveProfile,
@@ -174,6 +178,9 @@ class DiscoverVideoCallState extends Equatable {
     cancelRealCallUpgraded:
         cancelRealCallUpgraded ?? this.cancelRealCallUpgraded,
     hasEnoughDiamonds: hasEnoughDiamonds ?? this.hasEnoughDiamonds,
+    requiredDiamonds: clearRequiredDiamonds
+        ? null
+        : requiredDiamonds ?? this.requiredDiamonds,
     busyPrompt: busyPrompt ?? this.busyPrompt,
     busyNotice: busyNotice ?? this.busyNotice,
     archiveProfile: archiveProfile ?? this.archiveProfile,
@@ -199,6 +206,7 @@ class DiscoverVideoCallState extends Equatable {
     cancelRealCallNotice,
     cancelRealCallUpgraded,
     hasEnoughDiamonds,
+    requiredDiamonds,
     busyPrompt,
     busyNotice,
     archiveProfile,

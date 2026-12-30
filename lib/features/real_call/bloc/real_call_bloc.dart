@@ -172,9 +172,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   /// Explicit `showTimer` flag sent by the backend (`false` when balance > 100).
   bool? _serverShowTimer;
 
-  /// Per-call guard so the low-diamond popup only triggers once per transition.
-  bool _hasShownLowDiamondPopup = false;
-
   /// Threshold used for the low-diamond transition (defaults to 20 diamonds).
   int _lowDiamondThreshold = 20;
 
@@ -223,7 +220,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _busyWaiting = false;
     _ending = false;
     _serverShowTimer = null;
-    _hasShownLowDiamondPopup = false;
     _lowDiamondThreshold = 20;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
@@ -343,8 +339,13 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           _busyWaiting = true;
           _partnerCut = true;
           emit(state.copyWith(status: RealCallStatus.ringing));
+          final busyTimeout =
+              !event.profile.isReal &&
+                  noAnswerTimeout >= const Duration(seconds: 7)
+              ? const Duration(seconds: 7)
+              : noAnswerTimeout;
           _noAnswerTimer?.cancel();
-          _noAnswerTimer = Timer(noAnswerTimeout, () {
+          _noAnswerTimer = Timer(busyTimeout, () {
             if (!isClosed) add(const _RealCallNoAnswerTimedOut());
           });
           return;
@@ -396,14 +397,18 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       return;
     }
 
-    // Wait for `call:accepted`, `call:declined`, or `call:missed` (at 10 s).
-    // For fake partners (`ack.isReal == false`), trigger fallback at 10 s
-    // directly; for real partners keep a slightly longer safety timer.
+    // Wait for `call:accepted`, `call:declined`, or `call:missed`.
+    // For fake partners (`isReal == false`), trigger fallback at 7 s;
+    // for real partners keep the 15 s + 5 s safety timer.
     emit(state.copyWith(status: RealCallStatus.ringing));
-    final safetyTimeout =
-        ack.isReal == false || noAnswerTimeout < const Duration(seconds: 2)
-        ? noAnswerTimeout
-        : noAnswerTimeout + const Duration(seconds: 5);
+    final isFake = !event.profile.isReal || ack.isReal == false;
+    final safetyTimeout = isFake
+        ? (noAnswerTimeout < const Duration(seconds: 7)
+              ? noAnswerTimeout
+              : const Duration(seconds: 7))
+        : (noAnswerTimeout < const Duration(seconds: 2)
+              ? noAnswerTimeout
+              : noAnswerTimeout + const Duration(seconds: 5));
     _noAnswerTimer?.cancel();
     _noAnswerTimer = Timer(safetyTimeout, () {
       if (!isClosed) add(const _RealCallNoAnswerTimedOut());
@@ -586,17 +591,7 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
           _lowDiamondThreshold = rawThreshold.toInt();
         }
         final isLowDiamonds = e.event.data['isLowDiamonds'] == true;
-        final shouldTriggerLowPopup =
-            isLowDiamonds &&
-            !_hasShownLowDiamondPopup &&
-            state.status == RealCallStatus.active &&
-            state.publisherUid == null;
-        if (shouldTriggerLowPopup) {
-          _hasShownLowDiamondPopup = true;
-        }
-        if (parsedBalance != null ||
-            rawShowTimer is bool ||
-            shouldTriggerLowPopup) {
+        if (parsedBalance != null || rawShowTimer is bool) {
           ChatLog.log(
             ChatLog.agora,
             'call:diamonds_deducted callId=$id '
@@ -608,15 +603,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
             state.copyWith(
               diamondBalance: parsedBalance ?? state.diamondBalance,
               showTimer: nextShowTimer,
-              lowDiamondNotice: shouldTriggerLowPopup
-                  ? state.lowDiamondNotice + 1
-                  : state.lowDiamondNotice,
-              lowDiamondBalance: shouldTriggerLowPopup
-                  ? (parsedBalance ?? _lowDiamondThreshold)
-                  : state.lowDiamondBalance,
-              lowDiamondRequired: shouldTriggerLowPopup
-                  ? _lowDiamondThreshold
-                  : state.lowDiamondRequired,
             ),
           );
         }
@@ -624,7 +610,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
         if (_isFreeCall || state.publisherUid != null) break;
         if (state.status != RealCallStatus.active) break;
         final rawRequired = e.event.data['requiredDiamonds'];
-        final rawMessage = e.event.data['message'];
         final parsedBalance = readDiamondBalance(e.event.data);
         if (parsedBalance != null) {
           _onDiamondBalanceUpdated?.call(parsedBalance);
@@ -633,39 +618,20 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
             ? rawRequired.toInt()
             : _lowDiamondThreshold;
         if (parsedRequired > 0) _lowDiamondThreshold = parsedRequired;
-        final message = rawMessage is String && rawMessage.trim().isNotEmpty
-            ? rawMessage.trim()
-            : null;
         if (parsedBalance != null && parsedBalance <= 100) {
           _serverShowTimer = true;
         }
         final nextShowTimer = _computeShowTimer(balance: parsedBalance);
-        final shouldTriggerLowPopup = !_hasShownLowDiamondPopup;
-        if (shouldTriggerLowPopup) {
-          _hasShownLowDiamondPopup = true;
-        }
         ChatLog.log(
           ChatLog.agora,
           'call:low_diamonds callId=$id diamondBalance=$parsedBalance '
-          'requiredDiamonds=$parsedRequired trigger=$shouldTriggerLowPopup',
+          'requiredDiamonds=$parsedRequired',
         );
-        if (shouldTriggerLowPopup || parsedBalance != null) {
+        if (parsedBalance != null) {
           emit(
             state.copyWith(
-              diamondBalance: parsedBalance ?? state.diamondBalance,
+              diamondBalance: parsedBalance,
               showTimer: nextShowTimer,
-              lowDiamondNotice: shouldTriggerLowPopup
-                  ? state.lowDiamondNotice + 1
-                  : state.lowDiamondNotice,
-              lowDiamondBalance: shouldTriggerLowPopup
-                  ? (parsedBalance ?? state.diamondBalance ?? parsedRequired)
-                  : state.lowDiamondBalance,
-              lowDiamondRequired: shouldTriggerLowPopup
-                  ? parsedRequired
-                  : state.lowDiamondRequired,
-              lowDiamondMessage: shouldTriggerLowPopup
-                  ? message
-                  : state.lowDiamondMessage,
             ),
           );
         }
@@ -779,7 +745,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _busyWaiting = false;
     _ending = false;
     _serverShowTimer = call.showTimer;
-    _hasShownLowDiamondPopup = false;
     _lowDiamondThreshold = 20;
     _continueDecisionTimer?.cancel();
     _continueDecisionTimer = null;
@@ -1169,7 +1134,11 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       // (`diamondBalance <= 20`) or `call:ended` prompts/ends the call.
       return;
     }
-    _autoEndTimer = Timer(freeCallDuration, () {
+    final effectiveFreeDuration =
+        freeCallDuration >= const Duration(seconds: 2)
+        ? Duration(milliseconds: freeCallDuration.inMilliseconds - 500)
+        : freeCallDuration;
+    _autoEndTimer = Timer(effectiveFreeDuration, () {
       if (isClosed) return;
       add(const RealCallEndPressed());
     });
@@ -1219,9 +1188,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   ) {
     if (!state.isCallActive) return;
     _serverShowTimer = null;
-    if (event.diamondBalance > _lowDiamondThreshold) {
-      _hasShownLowDiamondPopup = false;
-    }
     emit(
       state.copyWith(
         diamondBalance: event.diamondBalance,
@@ -1296,7 +1262,6 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
     _continueDecisionTimer = null;
     _ending = false;
     _serverShowTimer = null;
-    _hasShownLowDiamondPopup = false;
     _lowDiamondThreshold = 20;
     _lastEmojiSentAt = null;
     _noAnswerTimer?.cancel();
