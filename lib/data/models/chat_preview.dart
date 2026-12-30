@@ -46,10 +46,11 @@ class ChatPreview extends Equatable {
         }
       }
     }
+    final rawName = '${o['name'] ?? ''}'.trim();
     return ChatPreview(
       id: '${json['id'] ?? json['_id'] ?? ''}',
       partnerId: '${o['id'] ?? o['_id'] ?? ''}',
-      name: '${o['name'] ?? ''}'.trim(),
+      name: rawName.isEmpty ? 'Unknown' : rawName,
       avatar: rawAvatar.isEmpty ? '' : ApiConfig.resolveUrl(rawAvatar),
       message: '${l['text'] ?? ''}',
       time: formatTime(

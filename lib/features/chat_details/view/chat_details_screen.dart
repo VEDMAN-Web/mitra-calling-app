@@ -234,7 +234,7 @@ class _Header extends StatelessWidget {
                         const SizedBox(width: AppDimensions.sm),
                         Expanded(
                           child: Text(
-                            chat.name,
+                            chat.name.trim().isEmpty ? 'Unknown' : chat.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.sectionTitle.copyWith(

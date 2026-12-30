@@ -424,7 +424,7 @@ class _ChatTileState extends State<_ChatTile> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  chat.name,
+                  chat.name.trim().isEmpty ? 'Unknown' : chat.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.bodyBold.copyWith(
