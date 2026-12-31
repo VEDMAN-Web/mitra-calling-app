@@ -147,6 +147,7 @@ void main() {
         ),
       );
 
+      expect(find.text('Video message daily'), findsOneWidget);
       await tester.pump(const Duration(seconds: 14));
       expect(declines, 0);
       await tester.pump(const Duration(seconds: 1));
