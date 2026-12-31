@@ -27,6 +27,10 @@ class ApiEndpoints {
   static const String diamondPurchase = '/api/diamonds/purchase';
   static const String diamondRazorpayOrder = '/api/diamonds/razorpay/order';
   static const String diamondRazorpayVerify = '/api/diamonds/razorpay/verify';
+
+  /// POST `{productId, purchaseToken}`: checks a Google Play purchase and
+  /// adds its diamonds once (same answer as [diamondRazorpayVerify]).
+  static const String diamondGoogleVerify = '/api/diamonds/google/verify';
   static const String myProfile = '/api/users/me';
   static const String discover = '/api/discover';
   static const String favorites = '/api/discover/favorites';

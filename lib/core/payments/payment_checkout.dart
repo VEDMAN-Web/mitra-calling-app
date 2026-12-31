@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 import '../../data/models/razorpay_order_response.dart';
+import 'google_play_payments.dart';
 
 /// Result of one checkout attempt.
 sealed class CheckoutResult {
@@ -46,9 +47,11 @@ class RazorpayPaymentCheckout implements PaymentCheckout {
 
   static int _activeCheckouts = 0;
 
-  /// True while a native Razorpay checkout activity is covering the app, so
-  /// mid-call diamond recharges do not trigger background auto-end.
-  static bool get isCheckoutOpen => _activeCheckouts > 0;
+  /// True while a native Razorpay checkout activity or Google's payment
+  /// screen is covering the app, so mid-call diamond recharges do not trigger
+  /// background auto-end.
+  static bool get isCheckoutOpen =>
+      _activeCheckouts > 0 || GooglePlayPayments.isOpen;
 
   @override
   Future<CheckoutResult> open(

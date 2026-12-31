@@ -1,4 +1,5 @@
 import 'core/analytics/analytics_route_observer.dart';
+import 'core/payments/google_play_payments.dart';
 import 'core/payments/payment_checkout.dart';
 
 import 'package:flutter/material.dart';
@@ -198,6 +199,14 @@ class _AppBody extends StatelessWidget {
         ),
         RepositoryProvider<PaymentCheckout>(
           create: (_) => paymentCheckout ?? RazorpayPaymentCheckout(),
+        ),
+        // Above every screen that sells diamonds; read as nullable there, so
+        // a screen shown without it simply uses Razorpay.
+        RepositoryProvider<PlayPayments>(
+          create: (ctx) => GooglePlayPayments(
+            userId: () => ctx.read<TokenManager>().userId,
+            verify: ctx.read<DiamondRepository>().verifyGooglePlayPurchase,
+          ),
         ),
         RepositoryProvider(
           create: (ctx) => SafetyRepository(apiService: ctx.read<ApiService>()),
