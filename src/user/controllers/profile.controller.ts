@@ -5,6 +5,7 @@ import { uploadedUserFileUrl, deleteUserImage, toAbsoluteMediaUrl } from "../../
 import { getTokenExpiry } from "../../common/utils/jwt";
 import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
 import { getExcludedPartnerIds } from "./discover.controller";
+import { getEffectiveFreeCallAvailable } from "../../shared/services/deviceFreeTrial.service";
 
 function toClientUser(user: IUser) {
   const imageUrl = toAbsoluteMediaUrl(user.imageUrl);
@@ -16,6 +17,7 @@ export async function getMe(req: Request, res: Response) {
   const user = await User.findById(req.userId);
   if (!user) throw new HttpError(404, "User not found");
 
+  user.freeCallAvailable = await getEffectiveFreeCallAvailable(user);
   const excludedIds = new Set((await getExcludedPartnerIds(String(user._id))).map(String));
   const visibleFavorites = user.favorites.filter((id) => !excludedIds.has(String(id)));
   const clientUser = toClientUser(user);

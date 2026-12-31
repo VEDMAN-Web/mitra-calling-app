@@ -1,106 +1,78 @@
 import { Types } from "mongoose";
-import { Partner } from "../../models/Partner";
 import { IPartnerVideoView, PartnerVideoView } from "../../models/PartnerVideoView";
-import { getRealPartnerUnarchiveMs } from "./callRate.service";
 
-type ArchiveCheckPartner = {
-  _id: Types.ObjectId;
-  isReal?: boolean;
-  videos?: string[];
-};
-
-function isUnarchiveDue(
-  view: Pick<IPartnerVideoView, "videosExhaustedAt" | "updatedAt">,
-  now: Date,
-  unarchiveMs: number
-): boolean {
-  const archivedAt = view.videosExhaustedAt ?? view.updatedAt;
-  if (!archivedAt) return false;
-  return now.getTime() - archivedAt.getTime() >= unarchiveMs;
+export interface NextPartnerVideo {
+  videoUrl: string;
+  shouldResetWatched: boolean;
+  remainingVideos: number;
 }
 
 /**
- * Checks whether all of a partner's videos are watched for this user. For real partners
- * (isReal: true), once the configured unarchive duration (4h by default, editable in Admin)
- * has elapsed since archiving, clears her watched call-video URLs so she becomes unarchived.
+ * Selects the next video in a partner's `videos[]` array for this user.
+ * Never archives the partner (for both `isReal: true` and `isReal: false`): once every
+ * entry in `videos[]` has been watched, loops back to `videos[0]` and signals the caller
+ * to reset this cycle's watched call-video URLs (preserving unrelated reel URLs).
  */
-export async function resolvePartnerArchiveState(
-  view: Pick<IPartnerVideoView, "_id" | "watchedUrls" | "videosExhaustedAt" | "updatedAt"> | null,
-  partner: ArchiveCheckPartner,
-  now: Date = new Date(),
-  unarchiveMs?: number
-): Promise<{ watchedSet: Set<string>; isArchived: boolean }> {
+export function selectNextPartnerVideo(
+  view: Pick<IPartnerVideoView, "watchedUrls"> | null,
+  videos: string[],
+  options?: { allowLoop?: boolean }
+): NextPartnerVideo | null {
+  if (videos.length === 0) return null;
+
   const watchedSet = new Set(view?.watchedUrls ?? []);
-  const videos = partner.videos ?? [];
-  if (!view || videos.length === 0) {
-    return { watchedSet, isArchived: false };
+  const unwatched = videos.filter((url) => !watchedSet.has(url));
+
+  if (unwatched.length === 0) {
+    if (options?.allowLoop === false) return null;
+    return {
+      videoUrl: videos[0],
+      shouldResetWatched: true,
+      remainingVideos: videos.length,
+    };
   }
 
-  const allWatched = videos.every((url) => watchedSet.has(url));
-  if (!allWatched) {
-    return { watchedSet, isArchived: false };
-  }
-
-  if (partner.isReal) {
-    const thresholdMs = unarchiveMs ?? (await getRealPartnerUnarchiveMs());
-    if (isUnarchiveDue(view, now, thresholdMs)) {
-      await PartnerVideoView.updateOne(
-        { _id: view._id },
-        { $pullAll: { watchedUrls: videos }, $unset: { videosExhaustedAt: "" } }
-      );
-      for (const url of videos) watchedSet.delete(url);
-      return { watchedSet, isArchived: false };
-    }
-  }
-
-  return { watchedSet, isArchived: true };
+  const remaining = unwatched.length - 1;
+  return {
+    videoUrl: unwatched[0],
+    shouldResetWatched: false,
+    remainingVideos: remaining > 0 || options?.allowLoop === false ? remaining : videos.length,
+  };
 }
 
 /**
- * Returns partner ObjectIds currently archived for this user (all videos[] watched, excluding
- * real partners whose unarchive window has expired and been reset).
+ * Partner archiving is disabled for both real (`isReal: true`) and non-real (`isReal: false`)
+ * partners. Videos loop from the first entry once all have been watched.
  */
-export async function getExhaustedPartnerIds(userId: string): Promise<Types.ObjectId[]> {
-  const views = await PartnerVideoView.find({ userId }).select("partnerId watchedUrls videosExhaustedAt updatedAt");
-  if (views.length === 0) return [];
-
-  const [partners, unarchiveMs] = await Promise.all([
-    Partner.find({ _id: { $in: views.map((v) => v.partnerId) } }).select("videos isReal"),
-    getRealPartnerUnarchiveMs(),
-  ]);
-  const partnerById = new Map(partners.map((p) => [String(p._id), p]));
-  const now = new Date();
-
-  const exhausted: Types.ObjectId[] = [];
-  for (const view of views) {
-    const partner = partnerById.get(String(view.partnerId));
-    if (!partner) continue;
-    const { isArchived } = await resolvePartnerArchiveState(view, partner, now, unarchiveMs);
-    if (isArchived) exhausted.push(partner._id);
-  }
-  return exhausted;
+export async function getExhaustedPartnerIds(_userId: string): Promise<Types.ObjectId[]> {
+  return [];
 }
 
 /**
- * Marks a partner video (or reel) as watched for a user, and records videosExhaustedAt once
- * every entry in partnerVideos[] has been watched.
+ * Marks a partner video (or reel) as watched for a user. When restarting a video loop
+ * (`resetCycle: true`), clears `partnerVideos` from `watchedUrls` (keeping unrelated reels)
+ * and unsets any legacy `videosExhaustedAt` timestamp before recording `videoUrl`.
  */
 export async function recordPartnerVideoView(
   userId: Types.ObjectId | string,
   partnerId: Types.ObjectId | string,
   videoUrl: string,
-  partnerVideos: string[] = []
+  partnerVideos: string[] = [],
+  options?: { resetCycle?: boolean }
 ): Promise<boolean> {
+  if (options?.resetCycle && partnerVideos.length > 0) {
+    await PartnerVideoView.updateOne(
+      { userId, partnerId },
+      { $pullAll: { watchedUrls: partnerVideos }, $unset: { videosExhaustedAt: "" } }
+    );
+  }
+
   const view = await PartnerVideoView.findOneAndUpdate(
     { userId, partnerId },
-    { $addToSet: { watchedUrls: videoUrl } },
+    { $addToSet: { watchedUrls: videoUrl }, $unset: { videosExhaustedAt: "" } },
     { upsert: true, new: true }
   );
 
   const watched = new Set(view.watchedUrls ?? []);
-  const allVideosWatched = partnerVideos.length > 0 && partnerVideos.every((url) => watched.has(url));
-  if (allVideosWatched && !view.videosExhaustedAt) {
-    await PartnerVideoView.updateOne({ _id: view._id }, { $set: { videosExhaustedAt: new Date() } });
-  }
-  return allVideosWatched;
+  return partnerVideos.length > 0 && partnerVideos.every((url) => watched.has(url));
 }

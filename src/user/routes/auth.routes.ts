@@ -16,13 +16,29 @@ const router = Router();
  * @openapi
  * /auth/guest:
  *   post:
- *     summary: Quick login - create an instant guest account
- *     description: Creates a brand-new guest account with no phone number required and returns a JWT immediately - backs the Quick Login screen's "Continue as Guest" action.
+ *     summary: Quick login - guest account (persistent per deviceId)
+ *     description: >
+ *       Returns the existing guest account if a matching `deviceId` already exists (keeping the same `_id`, `name`,
+ *       `diamondBalance`, `freeCallsUsed`, favorites and history). Otherwise creates a new guest account.
+ *       If `deviceId` is omitted (older app builds), creates a brand-new guest account as before.
  *     tags: [Auth]
  *     security: []
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               deviceId:
+ *                 type: string
+ *                 minLength: 8
+ *                 maxLength: 128
+ *                 description: Persistent device identifier (Android ANDROID_ID / iOS Keychain UUID).
+ *                 example: "a1b2c3d4e5f67890"
  *     responses:
- *       201:
- *         description: Guest account created
+ *       200:
+ *         description: Existing guest account restored for this deviceId
  *         content:
  *           application/json:
  *             schema:
@@ -30,6 +46,19 @@ const router = Router();
  *               properties:
  *                 token: { type: string }
  *                 user: { $ref: '#/components/schemas/User' }
+ *                 isNewUser: { type: boolean, example: false }
+ *       201:
+ *         description: New guest account created
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 token: { type: string }
+ *                 user: { $ref: '#/components/schemas/User' }
+ *                 isNewUser: { type: boolean, example: true }
+ *       409:
+ *         description: deviceId is already linked to a non-guest registered account
  */
 router.post("/guest", asyncHandler(createGuest));
 
@@ -159,6 +188,7 @@ router.post("/email/otp/resend", asyncHandler(resendEmailOtp));
  *             properties:
  *               email: { type: string, example: "someone@gmail.com", description: "Email address that requested the OTP" }
  *               otp: { type: string, example: "123456", description: "The OTP sent to the email (always 123456 for now since no email provider is wired up)" }
+ *               deviceId: { type: string, minLength: 8, maxLength: 128, description: "Optional persistent device identifier to enforce the per-device 3 free calls limit across guest and email accounts" }
  *     responses:
  *       200:
  *         description: Logged in

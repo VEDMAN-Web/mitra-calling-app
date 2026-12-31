@@ -20,7 +20,9 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     req.actor = { id: payload.sub, role: payload.role };
     if (payload.role === "user") req.userId = payload.sub;
     next();
-  } catch {
+  } catch (err) {
+    const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    console.warn(`Auth 401 [any] ${req.method} ${req.originalUrl} -> ${reason}`);
     throw new HttpError(401, "Invalid or expired token");
   }
 }
@@ -29,13 +31,15 @@ export async function requireUserAuth(req: Request, _res: Response, next: NextFu
   try {
     const token = extractToken(req);
     const payload = verifyToken(token);
-    if (payload.role !== "user") throw new Error("wrong role");
+    if (payload.role !== "user") throw new Error(`wrong role (${payload.role})`);
     if (await isTokenBlacklisted(token)) throw new Error("token blacklisted");
     req.token = token;
     req.actor = { id: payload.sub, role: "user" };
     req.userId = payload.sub;
     next();
-  } catch {
+  } catch (err) {
+    const reason = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    console.warn(`Auth 401 [user] ${req.method} ${req.originalUrl} -> ${reason}`);
     throw new HttpError(401, "Invalid or expired token");
   }
 }

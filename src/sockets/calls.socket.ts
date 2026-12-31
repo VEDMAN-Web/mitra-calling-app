@@ -24,6 +24,7 @@ import { toAbsoluteMediaUrl } from "../common/utils/storage";
 import { room } from "./rooms";
 import { clearFakeRingTimer, startFakeRingCall } from "../shared/services/fakePartnerCall.service";
 import { findActiveCallEmoji } from "../shared/services/callEmoji.service";
+import { getEffectiveFreeCallAvailable } from "../shared/services/deviceFreeTrial.service";
 
 type Actor = { id: string; role: ActorRole };
 type Ack = (response: Record<string, unknown>) => void;
@@ -78,10 +79,10 @@ export async function markStaleRingingCallsMissed(): Promise<void> {
 }
 
 async function assertPartnerCallable(
-  partner: { _id: Types.ObjectId; verificationStatus: string; isOnline: boolean },
+  partner: { _id: Types.ObjectId; verificationStatus: string; isOnline: boolean; isHidden?: boolean },
   callerId: Types.ObjectId
 ): Promise<void> {
-  if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not available");
+  if (partner.verificationStatus !== "approved" || partner.isHidden) throw new HttpError(403, "Partner is not available");
   if (await isBlocked(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
   if (await isBlockedByUser(String(partner._id), String(callerId))) throw new HttpError(403, "Partner is not available");
   if (!partner.isOnline) throw new HttpError(409, "Partner is offline");
@@ -94,7 +95,7 @@ async function assertPartnerCallable(
 }
 
 async function assertUserCallable(
-  user: { _id: Types.ObjectId; diamondBalance: number; freeCallAvailable?: boolean },
+  user: { _id: Types.ObjectId; diamondBalance: number; freeCallAvailable?: boolean; deviceId?: string; lastDeviceId?: string },
   partnerId: Types.ObjectId
 ): Promise<void> {
   if (await isBlocked(String(partnerId), String(user._id))) throw new HttpError(403, "User is not available");
@@ -105,6 +106,7 @@ async function assertUserCallable(
   if (await CallLog.exists({ partnerId, status: { $in: ACTIVE_CALL_STATUSES }, isCloudVideo: { $ne: true } })) {
     throw new HttpError(409, "You are already in a call");
   }
+  user.freeCallAvailable = await getEffectiveFreeCallAvailable(user);
   const ratePerMinute = await getRatePerMinute();
   if (!hasCallAccess(user, ratePerMinute)) {
     throw new HttpError(402, "User does not have enough diamonds for a call");
@@ -139,6 +141,7 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
         const caller = await User.findById(actor.id);
         if (!caller) throw new HttpError(404, "User not found");
+        caller.freeCallAvailable = await getEffectiveFreeCallAvailable(caller);
         const ratePerMinute = await getRatePerMinute();
         if (!hasCallAccess(caller, ratePerMinute)) {
           throw new HttpError(402, "Insufficient diamond balance to start a call");
@@ -189,7 +192,9 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
 
         const partner = await Partner.findById(actor.id);
         if (!partner) throw new HttpError(404, "Partner not found");
-        if (partner.verificationStatus !== "approved") throw new HttpError(403, "Partner is not approved to make calls");
+        if (partner.verificationStatus !== "approved" || partner.isHidden) {
+          throw new HttpError(403, "Partner is not approved to make calls");
+        }
 
         const callee = await User.findById(userId);
         if (!callee) throw new HttpError(404, "User not found");
@@ -442,6 +447,62 @@ export function registerCallHandlers(io: Server, socket: Socket, actor: Actor) {
         ack?.({ ok: true, reaction });
       } catch (err) {
         ack?.({ error: err instanceof HttpError ? err.message : "Failed to send emoji" });
+      }
+    }
+  );
+
+  // Syncs live camera/mic on-off state between participants in real-to-real video calls.
+  // Sends the update only to the other side so the app can render a "Camera off" / muted UI.
+  socket.on(
+    "call:media_state",
+    async (payload: { callId?: string; isCameraOn?: unknown; isMicOn?: unknown }, ack?: Ack) => {
+      try {
+        if (actor.role !== "user" && actor.role !== "partner") throw new HttpError(403, "Not allowed");
+
+        const { callId, isCameraOn, isMicOn } = payload || {};
+        if (!callId || !Types.ObjectId.isValid(callId)) throw new HttpError(400, "Valid callId is required");
+
+        const hasCamera = isCameraOn !== undefined;
+        const hasMic = isMicOn !== undefined;
+        if (!hasCamera && !hasMic) {
+          throw new HttpError(400, "Provide isCameraOn and/or isMicOn");
+        }
+        if (hasCamera && typeof isCameraOn !== "boolean") {
+          throw new HttpError(400, "isCameraOn must be a boolean");
+        }
+        if (hasMic && typeof isMicOn !== "boolean") {
+          throw new HttpError(400, "isMicOn must be a boolean");
+        }
+
+        const call = await CallLog.findById(callId).select("callerId partnerId status isCloudVideo");
+        if (!call) throw new HttpError(404, "Call not found");
+        if (call.status !== "ongoing") throw new HttpError(400, "Call is not ongoing");
+        if (call.isCloudVideo) {
+          throw new HttpError(400, "Media state sync is only available for real video calls");
+        }
+
+        const isCaller = actor.role === "user" && String(call.callerId) === actor.id;
+        const isPartner = actor.role === "partner" && String(call.partnerId) === actor.id;
+        if (!isCaller && !isPartner) throw new HttpError(403, "Not a participant of this call");
+
+        const state = {
+          callId: String(call._id),
+          senderRole: actor.role,
+          senderId: actor.id,
+          ...(hasCamera && { isCameraOn }),
+          ...(hasMic && { isMicOn }),
+          sentAt: new Date().toISOString(),
+        };
+
+        const targetRoom =
+          actor.role === "user"
+            ? room("partner", String(call.partnerId))
+            : room("user", String(call.callerId));
+        io.to(targetRoom).emit("call:media_state", state);
+
+        ack?.({ ok: true, state });
+      } catch (err) {
+        ack?.({ error: err instanceof HttpError ? err.message : "Failed to update media state" });
       }
     }
   );

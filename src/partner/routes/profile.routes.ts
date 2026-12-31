@@ -220,7 +220,7 @@ router.post("/me/assets", uploadPartnerAssets.single("asset"), moderateAppUpload
  * /partners/me/assets/{index}:
  *   delete:
  *     summary: Delete one gallery image
- *     description: Removes the gallery image at the given position (0-based, in upload order). Requires at least 3 gallery images to remain.
+ *     description: Removes the gallery image at the given position (0-based, in upload order). Requires at least 1 gallery image to remain.
  *     tags: [Partner Profile]
  *     parameters:
  *       - in: path
@@ -231,7 +231,7 @@ router.post("/me/assets", uploadPartnerAssets.single("asset"), moderateAppUpload
  *       200:
  *         description: Gallery image deleted
  *       400:
- *         description: Invalid asset index, or at least 3 gallery images are required
+ *         description: Invalid asset index, or at least 1 gallery image is required
  *       404:
  *         description: Partner or asset not found
  */

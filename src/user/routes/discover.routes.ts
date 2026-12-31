@@ -19,7 +19,7 @@ router.use(requireUserAuth);
  * /discover:
  *   get:
  *     summary: List discover feed (approved partner profile cards)
- *     description: Returns a batch of approved partners for the single home/Discover screen, with partners who are online right now first (shuffled among themselves), followed by offline partners (also shuffled). Every call reshuffles each group. Partners that are not yet approved never appear here, nor do partners whose videos[] the current user has fully watched already (exhausted/archived). Each card includes isOnCall so the app can show "On a call" while she's on a real call.
+ *     description: Returns a batch of approved partners for the single home/Discover screen, with partners who are online right now first (shuffled among themselves), followed by offline partners (also shuffled). Every call reshuffles each group. Partners that are not yet approved never appear here. Partners are never archived after their videos are watched — call videos loop from the first entry for both real and non-real partners. Each card includes isOnCall so the app can show "On a call" while she's on a real call.
  *     tags: [Discover]
  *     parameters:
  *       - in: query
@@ -148,22 +148,34 @@ router.get("/favorites", asyncHandler(listFavorites));
  * /discover/reels:
  *   get:
  *     summary: Get a scrollable feed of partner reels (Instagram/TikTok-style)
- *     description: Returns a shuffled batch of short reels pulled across many approved partners, one reel per partner, for a vertical swipe-through feed. Each partner contributes their next reel this user hasn't watched yet; partners with nothing unwatched left are skipped, so fewer than `limit` items may come back. Call POST /discover/{partnerId}/videos/watched with the returned reelUrl once a reel finishes playing so it won't repeat.
+ *     description: Returns an interleaved page of short reels across approved partners, plus `page`, `limit`, `total`, `totalPages`, and `hasMore`. When `page` is supplied, ordering is deterministic per user (or `seed`) so callers can shuffle page numbers 1..totalPages without duplicates; when omitted, returns a fresh random batch. Call POST /discover/{partnerId}/videos/watched with the returned reelUrl once a reel finishes playing so it won't repeat.
  *     tags: [Discover]
  *     parameters:
  *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *         description: 1-based page number (supports shuffling across 1..totalPages)
+ *       - in: query
  *         name: limit
- *         schema: { type: integer, default: 10 }
- *         description: Max number of reels to return
+ *         schema: { type: integer, default: 10, maximum: 50 }
+ *         description: Max number of reels per page
+ *       - in: query
+ *         name: seed
+ *         schema: { type: string }
+ *         description: Optional session shuffle seed to keep page ordering consistent within one scroll session
  *     responses:
  *       200:
- *         description: A shuffled batch of reels
+ *         description: A page of interleaved reels
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
+ *                 page: { type: integer }
  *                 limit: { type: integer }
+ *                 total: { type: integer }
+ *                 totalPages: { type: integer }
+ *                 hasMore: { type: boolean }
  *                 reels:
  *                   type: array
  *                   items:

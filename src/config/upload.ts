@@ -6,6 +6,7 @@ import { HttpError } from "../common/utils/HttpError";
 import { uploadToStorage, isStorageUrl, deleteFromStorage } from "../common/utils/storage";
 import { getChatImageMaxMb } from "../shared/services/callRate.service";
 import { getUploadLimits, UploadLimitsConfig } from "../shared/services/uploadLimits.service";
+import { getStagedDir } from "../common/utils/videoCompress";
 
 export { toAbsoluteMediaUrl } from "../common/utils/storage";
 
@@ -103,6 +104,19 @@ export const uploadPartnerVideos = limitedUpload("profileVideoMaxMb", "Profile v
 export const uploadPartnerReel = limitedUpload("reelMaxMb", "Reel", {
   storage: makeStorage(PARTNER_REELS_DIR),
   fileFilter: onlyType("video", "reel must be a video file"),
+});
+
+// Allows large raw recordings (up to 500 MB) into the temporary staging folder for compression preview before R2 upload.
+export const uploadStagedMedia = multer({
+  storage: makeStorage(getStagedDir()),
+  limits: { fileSize: 500 * 1024 * 1024 },
+  fileFilter: onlyType("video", "file must be a video file"),
+});
+
+// Small chunk upload (max 16 MB per chunk) so big 4K videos pass through Dev Tunnels / Cloudflare / nginx without HTTP 413.
+export const uploadMediaChunk = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 16 * 1024 * 1024 },
 });
 
 export const uploadPartnersCsv = multer({

@@ -9,3 +9,4 @@ postman
 docs
 migration-logs
 scripts
+_backup_*.json

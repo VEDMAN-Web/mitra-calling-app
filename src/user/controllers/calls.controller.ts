@@ -8,6 +8,7 @@ import { getRatePerMinute } from "../../shared/services/callRate.service";
 import { stopPublisher } from "../../shared/services/agoraPublisher.service";
 import { endOngoingCall, FREE_FIRST_CALL_SECONDS, hasCallAccess } from "../../shared/services/call.service";
 import { recordCallOutcome, startCloudVideoCall } from "../../shared/services/fakePartnerCall.service";
+import { getEffectiveFreeCallAvailable } from "../../shared/services/deviceFreeTrial.service";
 
 export async function checkCallEligibility(req: Request, res: Response) {
   const { partnerId } = req.body as { partnerId?: string };
@@ -16,14 +17,14 @@ export async function checkCallEligibility(req: Request, res: Response) {
   const partner = await Partner.findById(partnerId).select("_id");
   if (!partner) throw new HttpError(404, "Partner not found");
 
-  const user = await User.findById(req.userId).select("diamondBalance freeCallAvailable");
+  const user = await User.findById(req.userId).select("diamondBalance freeCallAvailable deviceId lastDeviceId");
   if (!user) throw new HttpError(404, "User not found");
 
   const ratePerMinute = await getRatePerMinute();
-  const freeCallAvailable = Boolean(user.freeCallAvailable);
+  const freeCallAvailable = await getEffectiveFreeCallAvailable(user);
 
   res.json({
-    hasEnoughDiamonds: hasCallAccess(user, ratePerMinute),
+    hasEnoughDiamonds: hasCallAccess({ diamondBalance: user.diamondBalance, freeCallAvailable }, ratePerMinute),
     freeCallAvailable,
     freeCallSeconds: freeCallAvailable ? FREE_FIRST_CALL_SECONDS : 0,
   });

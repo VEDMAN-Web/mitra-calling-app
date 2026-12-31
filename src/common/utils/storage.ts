@@ -221,9 +221,78 @@ export function uploadVideoToStorage(source: string, filename: string, folder: P
 }
 
 // For admin-supplied links (CSV import): only http(s) is accepted, so a cell can never make the server read one of its own files.
-export function uploadFromUrl(sourceUrl: string, key: string): Promise<string> {
+export interface UploadFromUrlOptions {
+  compressVideo?: boolean;
+  optimizeImage?: boolean;
+}
+
+function replaceExt(key: string, newExt: string): string {
+  return hasExt(key) ? key.replace(/\.[a-z0-9]{2,5}$/i, `.${newExt}`) : `${key}.${newExt}`;
+}
+
+export async function uploadFromUrl(
+  sourceUrl: string,
+  key: string,
+  options?: UploadFromUrlOptions
+): Promise<string> {
   if (!/^https?:\/\//i.test(sourceUrl)) throw new HttpError(400, `Media must be an http(s) url: ${sourceUrl}`);
-  return uploadToStorage(sourceUrl, key);
+  if (!options?.compressVideo && !options?.optimizeImage) {
+    return uploadToStorage(sourceUrl, key);
+  }
+
+  requireEnv("R2_PUBLIC_URL");
+  const { file, contentType } = await downloadToTemp(sourceUrl);
+  const isImage = contentType.startsWith("image/");
+  const isVideo = contentType.startsWith("video/");
+  let tempOut: string | null = null;
+
+  try {
+    const origStat = await fs.promises.stat(file);
+    let uploadPath = file;
+    let finalType = contentType;
+    const origExt = EXT_BY_MIME[contentType] ?? extOf(sourceUrl);
+    let finalKey = origExt ? replaceExt(key, origExt) : key;
+
+    if (isVideo && options.compressVideo) {
+      tempOut = `${file}-hq2.mp4`;
+      try {
+        const { compressVideoFullLength, probeVideoMeta } = await import("./videoCompress");
+        const meta = await probeVideoMeta(file);
+        await compressVideoFullLength(file, tempOut, { durationSeconds: meta.durationSeconds });
+        const compStat = await fs.promises.stat(tempOut);
+        if (compStat.size > 0 && compStat.size < origStat.size) {
+          uploadPath = tempOut;
+          finalType = "video/mp4";
+          finalKey = replaceExt(key, "mp4");
+        }
+      } catch (err) {
+        console.warn(`[storage] Video compression failed for ${sourceUrl}, uploading original:`, err instanceof Error ? err.message : err);
+      }
+    } else if (isImage && options.optimizeImage) {
+      tempOut = `${file}-opt.jpg`;
+      try {
+        const { default: sharp } = await import("sharp");
+        await sharp(file)
+          .rotate()
+          .resize({ width: 1280, height: 1600, fit: "inside", withoutEnlargement: true })
+          .jpeg({ quality: 82, mozjpeg: true })
+          .toFile(tempOut);
+        const optStat = await fs.promises.stat(tempOut);
+        if (optStat.size > 0 && optStat.size < origStat.size) {
+          uploadPath = tempOut;
+          finalType = "image/jpeg";
+          finalKey = replaceExt(key, "jpg");
+        }
+      } catch (err) {
+        console.warn(`[storage] Image optimization failed for ${sourceUrl}, uploading original:`, err instanceof Error ? err.message : err);
+      }
+    }
+
+    return await putFile(uploadPath, finalKey, finalType);
+  } finally {
+    await fs.promises.unlink(file).catch(() => {});
+    if (tempOut) await fs.promises.unlink(tempOut).catch(() => {});
+  }
 }
 
 // No-op for anything that is not one of our storage urls (local /uploads paths, external links).

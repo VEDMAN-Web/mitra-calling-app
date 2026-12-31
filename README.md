@@ -278,6 +278,7 @@ Each socket auto-joins a personal room scoped to its role, so events arrive rega
 |--------------------------|-----------------------------|--------------------------------|
 | `message:send`            | `{ conversationId, text }`  | `{ message }` or `{ error }`   |
 | `call:joined`              | `{ callId, intervalSeconds }` — sent by each side once its Agora join succeeds (`intervalSeconds` is `30` or `60`, the chunk length to bill in; defaults to `60`); billing starts the instant both have sent it | `{ ok: true }` or `{ error }` |
+| `call:media_state`         | `{ callId, isCameraOn?, isMicOn? }` — real-to-real ongoing calls only; at least one boolean required. Forwards to the other participant so the app can show camera-off / muted UI | `{ ok: true, state }` or `{ error }` |
 
 | Event (server → client) | Payload                                              |
 |--------------------------|--------------------------------------------------------|
@@ -289,6 +290,7 @@ Each socket auto-joins a personal room scoped to its role, so events arrive rega
 | `call:diamonds_deducted`   | `{ callId, diamondsCharged, diamondBalance, chunkSeconds }` — sent to the user immediately on connect, then every chunk billed |
 | `call:earning_credited`    | `{ callId, amountDiamonds, amountInr, chunkSeconds }` — sent to the partner immediately on connect, then every chunk billed |
 | `call:ended`               | `{ callId, durationSeconds?, reason }` — sent when the call ends (`hangup`, `connection_lost`, `out_of_diamonds`, `max_duration`, `server_restart`) |
+| `call:media_state`         | `{ callId, senderRole, senderId, isCameraOn?, isMicOn?, sentAt }` — real-to-real calls only; sent to the other participant when someone toggles camera or mic |
 | `partner:status_changed`   | `{ partnerId, status: "online" \| "offline", timestamp }` — sent to every connected **user** socket whenever a partner's `isOnline` actually flips (via `POST /partners/availability`, or the presence grace-timer after she loses her socket). See `docs/USER_APP_PARTNER_STATUS_INTEGRATION.md` (User app) and `docs/PARTNER_APP_PARTNER_STATUS_NOTE.md` (Partner app, no code changes needed) for the Flutter integration guides. |
 
 See `docs/call-diamond-billing-user.md` (User app) and `docs/call-diamond-billing-partner.md` (Partner app) for the full call + billing flow and what each app must do with `call:joined`.

@@ -6,7 +6,7 @@ import { PartnerVideoView } from "../../models/PartnerVideoView";
 import { User } from "../../models/User";
 import { Transaction } from "../../models/Transaction";
 import { PartnerTransaction } from "../../models/PartnerTransaction";
-import { CALL_RECONNECT_GRACE_MS } from "../../config/presence";
+import { CALL_RECONNECT_GRACE_MS, MAX_CLOUD_VIDEO_DURATION_MS } from "../../config/presence";
 import { ActorRole } from "../../common/utils/jwt";
 import { room } from "../../sockets/rooms";
 import { isConnected } from "../../sockets/connections";
@@ -16,8 +16,11 @@ import { getCallRates } from "./callRate.service";
 import { nextIstDayStart } from "../../common/utils/istDay";
 import { roundInr } from "../../common/utils/giftBonus";
 import { toAbsoluteMediaUrl } from "../../common/utils/storage";
-import { recordPartnerVideoView, resolvePartnerArchiveState } from "./partnerArchive.service";
+import { recordPartnerVideoView, selectNextPartnerVideo } from "./partnerArchive.service";
 import { stopPublisher } from "./agoraPublisher.service";
+import { claimDeviceFreeCallSlot, FREE_CALLS_LIMIT } from "./deviceFreeTrial.service";
+
+export { FREE_CALLS_LIMIT };
 
 export type CallEndReason =
   | "hangup"
@@ -27,9 +30,7 @@ export type CallEndReason =
   | "max_duration"
   | "no_videos";
 
-export const FREE_FIRST_CALL_SECONDS = 30;
-// How many free calls a new user gets.
-export const FREE_CALLS_LIMIT = 3;
+export const FREE_FIRST_CALL_SECONDS = 20;
 export const HIDE_TIMER_DIAMONDS_THRESHOLD = 100;
 
 export function hasCallAccess(
@@ -53,7 +54,7 @@ const billingChunkSeconds = new Map<string, number>();
 const billingStarted = new Set<string>();
 const billingTimers = new Map<string, NodeJS.Timeout>();
 const freeTrialTimers = new Map<string, NodeJS.Timeout>();
-// Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at 60s).
+// Tracks billed seconds and max-duration auto-disconnect timer for cloud video calls (capped at MAX_CLOUD_VIDEO_DURATION_MS).
 const cloudBilledSeconds = new Map<string, number>();
 const maxDurationTimers = new Map<string, NodeJS.Timeout>();
 // Calls where the user dismissed/closed the low-diamond prompt: finish the current prepaid minute, then end.
@@ -175,7 +176,6 @@ export async function endOngoingCall(
     durationSeconds,
     reason,
     ...(diamondBalance !== undefined && { diamondBalance }),
-    ...(reason === "no_videos" && { allVideosWatched: true }),
   });
   await postCallOutcomeMessage(io, String(claimed.callerId), String(claimed.partnerId), "answered", claimed.initiatedBy, durationSeconds);
 
@@ -209,7 +209,7 @@ export async function registerCallJoin(
 
   const chunkSeconds = billingChunkSeconds.get(callId) ?? DEFAULT_CHUNK_SECONDS;
 
-  const startPaidBilling = async (): Promise<void> => {
+  const startPaidBilling = async (isCloudVideo: boolean): Promise<void> => {
     const preJoinCap = maxDurationTimers.get(callId);
     if (preJoinCap) {
       clearTimeout(preJoinCap);
@@ -220,6 +220,10 @@ export async function registerCallJoin(
     if (!stillOngoing) {
       billingStarted.delete(callId);
       return;
+    }
+
+    if (isCloudVideo) {
+      scheduleCloudVideoCap(io, callId, MAX_CLOUD_VIDEO_DURATION_MS);
     }
 
     const timer = setInterval(() => {
@@ -240,9 +244,22 @@ export async function registerCallJoin(
       { _id: ongoingCall.callerId, freeCallAvailable: true },
       { $inc: { freeCallsUsed: 1 } },
       { returnDocument: "after" }
-    ).select("_id freeCallsUsed");
+    ).select("_id freeCallsUsed deviceId lastDeviceId");
 
     if (claimedFreeUser) {
+      const devId = claimedFreeUser.lastDeviceId || claimedFreeUser.deviceId;
+      if (devId) {
+        const deviceClaimed = await claimDeviceFreeCallSlot(devId, Math.max(0, claimedFreeUser.freeCallsUsed - 1));
+        if (!deviceClaimed) {
+          await User.updateOne(
+            { _id: ongoingCall.callerId },
+            { $set: { freeCallAvailable: false }, $inc: { freeCallsUsed: -1 } }
+          );
+          await startPaidBilling(Boolean(ongoingCall.isCloudVideo));
+          return;
+        }
+      }
+
       if (claimedFreeUser.freeCallsUsed >= FREE_CALLS_LIMIT) {
         await User.updateOne({ _id: ongoingCall.callerId }, { $set: { freeCallAvailable: false } });
       }
@@ -258,15 +275,23 @@ export async function registerCallJoin(
         io.to(room("partner", String(ongoingCall.partnerId))).emit("call:free_trial_started", freePayload);
       }
 
+      const preJoinCap = maxDurationTimers.get(callId);
+      if (preJoinCap) {
+        clearTimeout(preJoinCap);
+        maxDurationTimers.delete(callId);
+      }
+
       const freeTimer = setTimeout(() => {
         freeTrialTimers.delete(callId);
-        void startPaidBilling().catch((err) => logError(`Calls: post-free-trial billing failed for ${callId}`, err));
+        void endOngoingCall(io, callId, "max_duration").catch((err) =>
+          logError(`Calls: free-trial end failed for ${callId}`, err)
+        );
       }, FREE_FIRST_CALL_SECONDS * 1000);
       freeTrialTimers.set(callId, freeTimer);
       return;
     }
 
-    await startPaidBilling();
+    await startPaidBilling(Boolean(ongoingCall.isCloudVideo));
   } catch (err) {
     billingStarted.delete(callId);
     throw err;
@@ -289,42 +314,43 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
     return false;
   }
 
+  const maxCloudVideoSeconds = Math.floor(MAX_CLOUD_VIDEO_DURATION_MS / 1000);
+  if (call.isCloudVideo && (cloudBilledSeconds.get(callId) ?? 0) >= maxCloudVideoSeconds) {
+    await endOngoingCall(io, callId, "max_duration");
+    return false;
+  }
+
   let nextCloudVideo: {
     videoUrl: string;
     rawUrl: string;
     partnerVideos: string[];
+    shouldResetWatched: boolean;
     allVideosWatched: boolean;
     remainingVideos: number;
-    isRealPartner: boolean;
   } | null = null;
 
   if (call.isCloudVideo && (cloudBilledSeconds.get(callId) ?? 0) > 0) {
     const [partner, view] = await Promise.all([
-      Partner.findById(call.partnerId).select("_id videos isReal"),
-      PartnerVideoView.findOne({ userId: call.callerId, partnerId: call.partnerId }).select(
-        "watchedUrls videosExhaustedAt updatedAt"
-      ),
+      Partner.findById(call.partnerId).select("_id videos"),
+      PartnerVideoView.findOne({ userId: call.callerId, partnerId: call.partnerId }).select("watchedUrls"),
     ]);
     const videos = partner?.videos ?? [];
     if (!partner || videos.length === 0) {
       await endOngoingCall(io, callId, "no_videos");
       return false;
     }
-    const { watchedSet } = await resolvePartnerArchiveState(view, partner);
-    const unwatched = videos.filter((url) => !watchedSet.has(url));
-    if (unwatched.length === 0) {
+    const nextVideo = selectNextPartnerVideo(view, videos, { allowLoop: false });
+    if (!nextVideo) {
       await endOngoingCall(io, callId, "no_videos");
       return false;
     }
-    const rawUrl = unwatched[0];
-    const remainingVideos = unwatched.length - 1;
     nextCloudVideo = {
-      videoUrl: toAbsoluteMediaUrl(rawUrl) ?? rawUrl,
-      rawUrl,
+      videoUrl: toAbsoluteMediaUrl(nextVideo.videoUrl) ?? nextVideo.videoUrl,
+      rawUrl: nextVideo.videoUrl,
       partnerVideos: videos,
-      allVideosWatched: remainingVideos === 0,
-      remainingVideos,
-      isRealPartner: Boolean(partner.isReal),
+      shouldResetWatched: nextVideo.shouldResetWatched,
+      allVideosWatched: false,
+      remainingVideos: nextVideo.remainingVideos,
     };
   }
 
@@ -366,14 +392,13 @@ async function billCallChunk(io: Server, callId: string, chunkSeconds: number): 
   }
 
   if (nextCloudVideo) {
-    await recordPartnerVideoView(call.callerId, call.partnerId, nextCloudVideo.rawUrl, nextCloudVideo.partnerVideos);
-    if (nextCloudVideo.allVideosWatched && !nextCloudVideo.isRealPartner) {
-      await User.updateOne({ _id: call.callerId }, { $pull: { favorites: call.partnerId } });
-    }
+    await recordPartnerVideoView(call.callerId, call.partnerId, nextCloudVideo.rawUrl, nextCloudVideo.partnerVideos, {
+      resetCycle: nextCloudVideo.shouldResetWatched,
+    });
     io.to(room("user", String(call.callerId))).emit("call:next_video", {
       callId: String(call._id),
       videoUrl: nextCloudVideo.videoUrl,
-      allVideosWatched: nextCloudVideo.allVideosWatched,
+      allVideosWatched: false,
       remainingVideos: nextCloudVideo.remainingVideos,
     });
   }

@@ -75,10 +75,10 @@ router.post("/purchase", asyncHandler(purchasePackage));
 
 /**
  * @openapi
- * /diamonds/transactions:
+ * /diamonds/history:
  *   get:
- *     summary: List my diamond transaction history
- *     description: Returns a paginated history of the user's diamond transactions (purchases, call deductions, gifts sent, signup bonus).
+ *     summary: Get full user diamond wallet history
+ *     description: Returns the authenticated user's full diamond wallet history (purchases, gifts sent, call deductions, signup bonus) with partner profile details, gift/call/package details, and lifetime totals.
  *     tags: [Diamonds]
  *     parameters:
  *       - in: query
@@ -87,11 +87,43 @@ router.post("/purchase", asyncHandler(purchasePackage));
  *         description: Page number to return (1-based)
  *       - in: query
  *         name: limit
- *         schema: { type: integer, default: 20 }
+ *         schema: { type: integer, default: 20, maximum: 100 }
  *         description: Max transactions per page
+ *       - in: query
+ *         name: type
+ *         schema: { type: string, example: "purchase,gift_sent,call_deduction,signup_bonus" }
+ *         description: Optional comma-separated filter (purchase, call_deduction, gift_sent, signup_bonus). Omit or pass 'all' for every type.
  *     responses:
  *       200:
- *         description: Page of transactions
+ *         description: Full wallet history with summary and partner details
+ *       400:
+ *         description: Invalid type filter
+ */
+router.get("/history", asyncHandler(listTransactions));
+
+/**
+ * @openapi
+ * /diamonds/transactions:
+ *   get:
+ *     summary: List my diamond transaction history
+ *     description: Alias of GET /diamonds/history. Returns a paginated history of all user diamond transactions (purchases, call deductions, gifts sent, signup bonus) with partner profile details.
+ *     tags: [Diamonds]
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *         description: Page number to return (1-based)
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 20, maximum: 100 }
+ *         description: Max transactions per page
+ *       - in: query
+ *         name: type
+ *         schema: { type: string }
+ *         description: Optional comma-separated filter (purchase, call_deduction, gift_sent, signup_bonus)
+ *     responses:
+ *       200:
+ *         description: Page of transactions with partner profile details
  */
 router.get("/transactions", asyncHandler(listTransactions));
 
