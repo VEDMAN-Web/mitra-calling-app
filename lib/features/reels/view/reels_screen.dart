@@ -153,7 +153,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
       showPartnerOfflineDialog(
         context,
         partnerName: match.name,
-        avatarUrl: match.selfieUrl,
+        avatarUrl: match.imageUrl,
       );
       return;
     }
