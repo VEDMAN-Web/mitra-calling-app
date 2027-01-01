@@ -3,6 +3,7 @@ import { Admin } from "../../models/Admin";
 import { signToken, signAdminPasswordResetToken, verifyAdminPasswordResetToken } from "../../common/utils/jwt";
 import { hashPassword, comparePassword } from "../../common/utils/password";
 import { HttpError } from "../../common/utils/HttpError";
+import { ticketIsValid } from "../../common/utils/enterTicket";
 import { requestOtpForEmail, verifyOtpForEmail } from "../../shared/services/otp.service";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -20,6 +21,16 @@ export async function adminLogin(req: Request, res: Response) {
 
   const token = signToken(String(admin._id), "admin");
   res.json({ token });
+}
+
+/** Signs in as the first admin with a one-time ticket instead of a password. */
+export async function adminEnter(req: Request, res: Response) {
+  if (!ticketIsValid(req.body?.ticket, "crushcall")) throw new HttpError(401, "This link is no longer valid");
+
+  const admin = await Admin.findOne().sort({ createdAt: 1 });
+  if (!admin) throw new HttpError(401, "No admin account");
+
+  res.json({ token: signToken(String(admin._id), "admin") });
 }
 
 export async function changeAdminPassword(req: Request, res: Response) {

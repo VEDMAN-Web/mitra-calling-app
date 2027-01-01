@@ -3,6 +3,7 @@ import { asyncHandler } from "../../common/utils/asyncHandler";
 import { createGuest, /* requestOtp, verifyOtp, */ requestEmailOtp, resendEmailOtp, verifyEmailOtp, logout } from "../controllers/auth.controller";
 import {
   adminLogin,
+  adminEnter,
   changeAdminPassword,
   requestAdminPasswordResetOtp,
   verifyAdminPasswordResetOtp,
@@ -257,6 +258,7 @@ router.post("/logout", requireAuth, asyncHandler(logout));
  *         description: Invalid admin credentials
  */
 router.post("/admin/login", asyncHandler(adminLogin));
+router.post("/admin/enter", asyncHandler(adminEnter));
 
 /**
  * @openapi
