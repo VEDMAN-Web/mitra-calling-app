@@ -314,6 +314,7 @@ void main() {
       bool failInit = false,
       CallToken? initialToken,
       bool realPlayer = false,
+      CallerRole initiatedBy = CallerRole.user,
     }) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -351,6 +352,7 @@ void main() {
             home: VideoCallScreen(
               profile: _partner,
               initialToken: initialToken,
+              initiatedBy: initiatedBy,
               microphone: _FakeMic(),
               directVideoPlayerFactory: realPlayer
                   ? null
@@ -404,6 +406,11 @@ void main() {
         expect(platform.plays, 3, reason: 'not after the call');
       },
     );
+
+    testWidgets('an automatic call says it is a video message', (tester) async {
+      await pumpDirectScreen(tester, initiatedBy: CallerRole.partner);
+      expect(find.text('Video message daily'), findsOneWidget);
+    });
 
     testWidgets(
       'plays videoUrl immediately without waiting for publisherUid, joins Agora in background, emits call:joined, and toggles speaker volume',

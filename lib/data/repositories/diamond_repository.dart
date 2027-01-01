@@ -101,10 +101,14 @@ class DiamondRepository {
   }
 
   /// Creates a Razorpay order for [packageId]; the server sets the price.
-  Future<RazorpayOrderResponse> createRazorpayOrder(String packageId) async {
+  /// [playToken] is set when the user picked Razorpay on Google's screen.
+  Future<RazorpayOrderResponse> createRazorpayOrder(
+    String packageId, {
+    String? playToken,
+  }) async {
     final response = await _api.post(
       ApiEndpoints.diamondRazorpayOrder,
-      data: {'packageId': packageId},
+      data: {'packageId': packageId, 'playToken': ?playToken},
     );
     return RazorpayOrderResponse.fromJson(response.data);
   }
@@ -123,6 +127,22 @@ class DiamondRepository {
         'razorpayPaymentId': paymentId,
         'razorpaySignature': signature,
       },
+    );
+    final parsed = DiamondPurchaseResponse.fromJson(response.data);
+    final balance = parsed.diamondBalance;
+    if (balance != null) publishBalance(balance);
+    return parsed;
+  }
+
+  /// Sends a Google Play purchase to the server, which checks it with Google
+  /// and adds the diamonds once.
+  Future<DiamondPurchaseResponse> verifyGooglePlayPurchase(
+    String productId,
+    String purchaseToken,
+  ) async {
+    final response = await _api.post(
+      ApiEndpoints.diamondGoogleVerify,
+      data: {'productId': productId, 'purchaseToken': purchaseToken},
     );
     final parsed = DiamondPurchaseResponse.fromJson(response.data);
     final balance = parsed.diamondBalance;

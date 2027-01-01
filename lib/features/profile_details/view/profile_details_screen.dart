@@ -31,6 +31,7 @@ import '../../gift/view/send_gift_sheet.dart';
 import '../../home/home_actions.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../video_call/view/call_limit_dialog.dart';
+import '../../../core/payments/google_play_payments.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../bloc/profile_details_bloc.dart';
@@ -68,6 +69,7 @@ class ProfileDetailsScreen extends StatelessWidget {
             return DiamondBloc(
               repository: repo,
               checkout: ctx.read<PaymentCheckout>(),
+              play: ctx.read<PlayPayments?>(),
             )..add(DiamondBalanceRequested(silent: repo.latestBalance != null));
           },
         ),

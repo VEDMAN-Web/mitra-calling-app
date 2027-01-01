@@ -161,7 +161,7 @@ class FacebookBlocTracker {
     }
     // One purchase notice = one outcome.
     final n = t.notice;
-    if (n != null && n.id != f.notice?.id) {
+    if (n != null && n.id != f.notice?.id && !n.isPending) {
       final p =
           f.packs.where((p) => p.id == f.purchasingId).firstOrNull ?? pack;
       if (!n.isError) {

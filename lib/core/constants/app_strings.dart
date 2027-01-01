@@ -593,6 +593,10 @@ class AppStrings {
     'Something went wrong. Please try again.',
     'कुछ गलत हो गया। कृपया फिर से प्रयास करें।',
   );
+  static String get paymentPending => _t(
+    'Your payment is being confirmed. Diamonds will be added soon.',
+    'आपके भुगतान की पुष्टि हो रही है। डायमंड जल्द ही जोड़ दिए जाएंगे।',
+  );
   static String get loginFailed => _t('Login failed', 'लॉगिन विफल रहा');
 
   // Network layer: ApiException messages (interceptors, sockets, JSON

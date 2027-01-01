@@ -7,6 +7,7 @@ import 'package:equatable/equatable.dart';
 class DiamondPackageModel extends Equatable {
   const DiamondPackageModel({
     this.id = '',
+    this.productId = '',
     this.diamonds = 0,
     this.label = '',
     this.price = 0,
@@ -16,6 +17,9 @@ class DiamondPackageModel extends Equatable {
   });
 
   final String id;
+
+  /// The pack's product id in Google Play, e.g. "starter".
+  final String productId;
   final int diamonds;
   final String label;
 
@@ -76,6 +80,7 @@ class DiamondPackageModel extends Equatable {
 
     return DiamondPackageModel(
       id: (json['_id'] ?? json['id'] ?? json['packageId'])?.toString() ?? '',
+      productId: json['id']?.toString() ?? '',
       diamonds:
           _firstNum(json, const [
             'diamonds',
@@ -136,6 +141,7 @@ class DiamondPackageModel extends Equatable {
   @override
   List<Object?> get props => [
     id,
+    productId,
     diamonds,
     label,
     price,

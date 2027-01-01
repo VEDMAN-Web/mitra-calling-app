@@ -215,7 +215,9 @@ class AnalyticsBlocObserver extends BlocObserver {
         _callOutcome(from as RealCallState, to as RealCallState);
       case (DiamondState(), DiamondState()):
         final f = from as DiamondState, t = to as DiamondState;
-        if (t.notice != null && t.notice?.id != f.notice?.id) {
+        if (t.notice != null &&
+            t.notice?.id != f.notice?.id &&
+            !t.notice!.isPending) {
           _a.logEvent(
             t.notice!.isError
                 ? AnalyticsEvents.purchaseFailed

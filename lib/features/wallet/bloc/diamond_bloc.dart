@@ -6,8 +6,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/payments/google_play_payments.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../../data/models/diamond_package_model.dart';
+import '../../../data/models/diamond_purchase_response.dart';
 import '../../../data/models/purchase_notice.dart';
 import '../../../data/repositories/diamond_repository.dart';
 
@@ -19,6 +21,7 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
   DiamondBloc({
     required DiamondRepository repository,
     PaymentCheckout? checkout,
+    this._play,
   }) : _repository = repository,
        _checkout = checkout ?? RazorpayPaymentCheckout(),
        super(_initialState(repository)) {
@@ -44,6 +47,10 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
 
   final DiamondRepository _repository;
   final PaymentCheckout _checkout;
+  final PlayPayments? _play;
+
+  /// Set by the server with the packs: purchases start on Google's screen.
+  bool _googlePlayOn = false;
   late final StreamSubscription<int> _balanceSub;
   int _noticeCounter = 0;
 
@@ -54,6 +61,7 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     DiamondBalanceRequested event,
     Emitter<DiamondState> emit,
   ) async {
+    _finishOldPlayPurchases();
     if (!event.silent) {
       emit(state.copyWith(balanceStatus: DiamondBalanceStatus.loading));
     }
@@ -83,7 +91,10 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
   ) async {
     emit(state.copyWith(packsStatus: DiamondPacksStatus.loading));
     try {
-      final packs = (await _repository.getPackages()).packages;
+      final response = await _repository.getPackages();
+      final packs = response.packages;
+      _googlePlayOn = response.googlePlayBilling;
+      _finishOldPlayPurchases();
       // Keep the user's choice if it is still offered; otherwise preselect
       // the best-value pack (or the first one).
       final keep = packs.any((p) => p.id == state.selectedId);
@@ -147,10 +158,19 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     );
   }
 
+  /// Adds diamonds that were paid with Google Play but never confirmed. The
+  /// new balance arrives through [DiamondRepository.balanceUpdates].
+  void _finishOldPlayPurchases() {
+    if (_googlePlayOn) _play?.finishOldPurchases().ignore();
+  }
+
   /// Buys the selected pack with Razorpay: the server creates the order,
   /// Razorpay Checkout takes the payment, the server verifies it and adds
   /// the diamonds. One purchase at a time; the server's returned balance is
   /// the truth (fetched again if the response has none).
+  ///
+  /// When the server has switched Google Play on, Google's screen comes first
+  /// and the user picks Google Play or Razorpay there.
   static int _activePurchases = 0;
 
   /// True while any [DiamondBloc] instance (including the Buy Diamonds sheet's
@@ -167,7 +187,32 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
     isAnyPurchasing.value = true;
     emit(state.copyWith(purchasingId: pack.id));
     try {
-      final order = await _repository.createRazorpayOrder(pack.id);
+      String? playToken;
+      if (_googlePlayOn && _play != null) {
+        final result = await _play.buy(pack.productId);
+        switch (result) {
+          case PlayPaid(:final response):
+            await _onPaid(response, pack, emit);
+            return;
+          case PlayCancelled():
+            _endPurchase('Payment cancelled', emit);
+            return;
+          case PlayFailed(:final message):
+            _endPurchase(message, emit);
+            return;
+          case PlayPending():
+            _endPurchase(AppStrings.paymentPending, emit, isPending: true);
+            return;
+          case PlayChoseRazorpay(:final token):
+            playToken = token;
+          case PlayUnavailable():
+            break; // nothing was paid: Razorpay, as without Google Play
+        }
+      }
+      final order = await _repository.createRazorpayOrder(
+        pack.id,
+        playToken: playToken,
+      );
       final result = await _checkout.open(
         order,
         description:
@@ -205,31 +250,7 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
         paymentId: paid.paymentId,
         signature: paid.signature,
       );
-      var balance = response.diamondBalance;
-      if (balance == null) {
-        try {
-          balance = (await _repository.getBalance()).diamondBalance;
-        } catch (_) {
-          balance = state.balance + (response.diamondsAdded ?? pack.diamonds);
-        }
-      }
-      _repository.publishBalance(balance);
-      final added = response.diamondsAdded ?? pack.diamonds;
-      emit(
-        state.copyWith(
-          balance: balance,
-          balanceStatus: DiamondBalanceStatus.success,
-          clearPurchasing: true,
-          notice: PurchaseNotice(
-            id: ++_noticeCounter,
-            message:
-                response.message ??
-                'Added ${DiamondPackageModel.groupThousands('$added')} '
-                    'diamonds to your balance',
-            isError: false,
-          ),
-        ),
-      );
+      await _onPaid(response, pack, emit);
     } catch (e) {
       emit(
         state.copyWith(
@@ -245,6 +266,58 @@ class DiamondBloc extends Bloc<DiamondEvent, DiamondState> {
       if (_activePurchases > 0) _activePurchases--;
       isAnyPurchasing.value = _activePurchases > 0;
     }
+  }
+
+  /// The server confirmed the payment: show the new balance.
+  Future<void> _onPaid(
+    DiamondPurchaseResponse response,
+    DiamondPackageModel pack,
+    Emitter<DiamondState> emit,
+  ) async {
+    var balance = response.diamondBalance;
+    if (balance == null) {
+      try {
+        balance = (await _repository.getBalance()).diamondBalance;
+      } catch (_) {
+        balance = state.balance + (response.diamondsAdded ?? pack.diamonds);
+      }
+    }
+    _repository.publishBalance(balance);
+    final added = response.diamondsAdded ?? pack.diamonds;
+    emit(
+      state.copyWith(
+        balance: balance,
+        balanceStatus: DiamondBalanceStatus.success,
+        clearPurchasing: true,
+        notice: PurchaseNotice(
+          id: ++_noticeCounter,
+          message:
+              response.message ??
+              'Added ${DiamondPackageModel.groupThousands('$added')} '
+                  'diamonds to your balance',
+          isError: false,
+        ),
+      ),
+    );
+  }
+
+  /// A Google Play purchase that ended without diamonds (yet).
+  void _endPurchase(
+    String message,
+    Emitter<DiamondState> emit, {
+    bool isPending = false,
+  }) {
+    emit(
+      state.copyWith(
+        clearPurchasing: true,
+        notice: PurchaseNotice(
+          id: ++_noticeCounter,
+          message: message,
+          isError: !isPending,
+          isPending: isPending,
+        ),
+      ),
+    );
   }
 
   @override

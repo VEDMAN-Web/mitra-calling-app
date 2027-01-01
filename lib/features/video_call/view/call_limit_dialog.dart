@@ -5,6 +5,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/payments/google_play_payments.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../../core/router/popup_route_observer.dart';
 import '../../../core/widgets/app_toast.dart';
@@ -38,6 +39,7 @@ Future<int?> showDiamondPurchaseDialog(
       create: (ctx) => DiamondBloc(
         repository: ctx.read<DiamondRepository>(),
         checkout: ctx.read<PaymentCheckout>(),
+        play: ctx.read<PlayPayments?>(),
       )..add(const DiamondPackagesRequested()),
       child: _PurchaseSheet(
         title: title ?? AppStrings.buyDiamondsTitle,
@@ -79,7 +81,9 @@ class _PurchaseSheet extends StatelessWidget {
         final notice = state.notice!;
         _showNotice(context, notice);
         // A successful purchase closes the sheet with the updated balance.
-        if (!notice.isError) Navigator.of(context).maybePop(state.balance);
+        if (!notice.isError && !notice.isPending) {
+          Navigator.of(context).maybePop(state.balance);
+        }
       },
       child: Container(
         key: const ValueKey('call-limit-dialog'),

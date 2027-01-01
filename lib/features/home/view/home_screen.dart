@@ -57,6 +57,7 @@ import '../../real_call/bloc/real_call_bloc.dart';
 import '../../real_call/view/real_call_screen.dart';
 import '../../recorded_call/recorded_call_scheduler.dart';
 import '../../recorded_call/view/incoming_recorded_call_screen.dart';
+import '../../../core/payments/google_play_payments.dart';
 import '../../../core/payments/payment_checkout.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import '../../wallet/view/wallet_screen.dart';
@@ -106,6 +107,7 @@ class HomeScreen extends StatelessWidget {
               DiamondBloc(
                   repository: ctx.read<DiamondRepository>(),
                   checkout: ctx.read<PaymentCheckout>(),
+                  play: ctx.read<PlayPayments?>(),
                 )
                 ..add(const DiamondBalanceRequested())
                 ..add(const DiamondPackagesRequested()),
