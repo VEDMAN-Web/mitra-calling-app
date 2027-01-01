@@ -34,6 +34,8 @@ import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
+import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
 import 'call_emoji_overlay.dart';
 import 'continue_call_dialog.dart';
@@ -1580,6 +1582,47 @@ class _VideoCallViewState extends State<VideoCallScreen>
                     ? _toggleCamera
                     : null,
               ),
+              if (profile.id.isNotEmpty)
+                Positioned(
+                  top:
+                      MediaQuery.paddingOf(context).top +
+                      AppDimensions.md +
+                      156 +
+                      AppDimensions.sm,
+                  right: AppDimensions.lg,
+                  child: GestureDetector(
+                    key: const ValueKey('video-call-more'),
+                    onTap: () async {
+                      SafetyRepository? safety;
+                      try {
+                        safety = context.read<SafetyRepository>();
+                      } catch (_) {}
+                      final wasBlocked =
+                          safety?.isPartnerBlocked(profile.id) ?? false;
+                      await showPartnerSafetySheet(
+                        context,
+                        partnerId: profile.id,
+                        partnerName: profile.name,
+                        isBlocked: wasBlocked,
+                      );
+                      final nowBlocked =
+                          safety?.isPartnerBlocked(profile.id) ?? false;
+                      if (!wasBlocked && nowBlocked && mounted && !_closed) {
+                        _onEndPressed();
+                      }
+                    },
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: Glass.onPhoto(),
+                      child: const Icon(
+                        Icons.more_vert_rounded,
+                        size: 20,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

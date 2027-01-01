@@ -31,3 +31,14 @@ class ChatsRefreshed extends ChatsEvent {
 class ChatsNextPageRequested extends ChatsEvent {
   const ChatsNextPageRequested();
 }
+
+/// Live block / unblock update for one partner.
+class ChatsPartnerBlockChanged extends ChatsEvent {
+  const ChatsPartnerBlockChanged(this.partnerId, this.isBlocked);
+
+  final String partnerId;
+  final bool isBlocked;
+
+  @override
+  List<Object?> get props => [partnerId, isBlocked];
+}

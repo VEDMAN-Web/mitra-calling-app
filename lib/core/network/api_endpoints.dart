@@ -102,8 +102,11 @@ class ApiEndpoints {
   /// against that partner.
   static const String userReports = '/api/users/reports';
 
-  /// POST, no body: blocks that partner (idempotent). `200
-  /// {partnerId, blocked}`.
+  /// GET `?page=1&limit=20`: paginated list of partners blocked by this user.
+  static const String blockedPartners = '/api/users/blocks';
+
+  /// POST (block) / DELETE (unblock), no body: idempotent.
+  /// `200 {partnerId, blocked}`.
   static String blockPartner(String partnerId) =>
       '/api/users/blocks/${Uri.encodeComponent(partnerId)}';
 }

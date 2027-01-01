@@ -33,6 +33,7 @@ import '../../../data/repositories/free_call_repository.dart';
 import '../../../data/repositories/permission_repository.dart';
 import '../../../data/repositories/profile_repository.dart';
 import '../../../data/repositories/real_call_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
 import '../../chat_details/open_partner_chat.dart';
 import '../../chats/bloc/chats_bloc.dart';
 import '../../chats/view/chats_screen.dart';
@@ -87,9 +88,10 @@ class HomeScreen extends StatelessWidget {
               ReelsBloc(repository: ctx.read<DiscoverRepository>()),
         ),
         BlocProvider(
-          create: (ctx) =>
-              ChatsBloc(repository: ctx.read<ChatRepository>())
-                ..add(const ChatsLoaded()),
+          create: (ctx) => ChatsBloc(
+            repository: ctx.read<ChatRepository>(),
+            blockChanges: ctx.read<SafetyRepository>().blockChanges,
+          )..add(const ChatsLoaded()),
         ),
         // Video calls from a Discover card's video icon.
         BlocProvider(
@@ -149,9 +151,10 @@ class HomeScreen extends StatelessWidget {
           },
         ),
         BlocProvider(
-          create: (ctx) =>
-              ProfileBloc(repository: ctx.read<ProfileRepository>())
-                ..add(const ProfileLoaded()),
+          create: (ctx) => ProfileBloc(
+            repository: ctx.read<ProfileRepository>(),
+            safetyRepository: ctx.read<SafetyRepository>(),
+          )..add(const ProfileLoaded()),
         ),
         // Fake "new message" notifications from Exclusive partners (the
         // Discover list already loaded), never while a call is on.
@@ -1039,6 +1042,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     final discoverCalls = context.read<DiscoverVideoCallBloc>();
     final chats = context.read<ChatsBloc>();
     final discover = context.read<DiscoverBloc>();
+    final reels = context.read<ReelsBloc>();
     final diamonds = context.read<DiamondBloc>();
     _homeActions.attach(
       this,
@@ -1049,9 +1053,27 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       },
       loadedChats: () => chats.state.chats,
       partnerBlocked: (partnerId) {
-        if (discover.isClosed) return;
-        discover.add(DiscoverPartnerBlocked(partnerId));
-        discover.add(const DiscoverRefreshed(keepLoaded: true));
+        if (!discover.isClosed) {
+          discover.add(DiscoverPartnerBlocked(partnerId));
+          discover.add(const DiscoverRefreshed(keepLoaded: true));
+        }
+        if (!reels.isClosed && reels.state.status == ReelsStatus.success) {
+          reels.add(const ReelsRefreshed());
+        }
+        if (!chats.isClosed && chats.state.status == ChatsStatus.success) {
+          chats.add(const ChatsRefreshed());
+        }
+      },
+      partnerUnblocked: (partnerId) {
+        if (!discover.isClosed) {
+          discover.add(const DiscoverRefreshed(keepLoaded: true));
+        }
+        if (!reels.isClosed && reels.state.status == ReelsStatus.success) {
+          reels.add(const ReelsRefreshed());
+        }
+        if (!chats.isClosed && chats.state.status == ChatsStatus.success) {
+          chats.add(const ChatsRefreshed());
+        }
       },
       updateDiamondBalance: (balance) {
         if (!diamonds.isClosed) {

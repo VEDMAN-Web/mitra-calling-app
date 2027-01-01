@@ -126,6 +126,10 @@ class AgoraRealCallEngine
   /// [_engine] is a [joinAsViewer] connection.
   bool _viewer = false;
 
+  /// Latest requested local mute state, so post-join setup never unmutes a
+  /// call that was muted (e.g. microphone permission not granted).
+  bool _localMuted = false;
+
   /// Who and where the background connection is, for its debug logs.
   String _backgroundPartner = '';
   String _backgroundChannel = '';
@@ -207,8 +211,8 @@ class AgoraRealCallEngine
           );
           unawaited(
             _safeAudioStep(
-              'real post-join muteLocalAudioStream(false)',
-              () => engine.muteLocalAudioStream(false),
+              'real post-join muteLocalAudioStream($_localMuted)',
+              () => engine.muteLocalAudioStream(_localMuted),
             ),
           );
           _events.add(const RealCallJoined());
@@ -303,8 +307,8 @@ class AgoraRealCallEngine
       'real enableLocalAudio(true)',
       () => engine.enableLocalAudio(true),
     );
-    await engine.enableVideo();
-    await engine.startPreview();
+    await _safeAudioStep('real enableVideo', engine.enableVideo);
+    await _safeAudioStep('real startPreview', engine.startPreview);
     ChatLog.log(
       ChatLog.agora,
       'join channel request -> channel=$channel uid=$uid '
@@ -679,6 +683,7 @@ class AgoraRealCallEngine
     final background = _background;
     _background = false;
     _viewer = false;
+    _localMuted = false;
     return _releasing = _release(engine, background: background);
   }
 
@@ -710,6 +715,7 @@ class AgoraRealCallEngine
 
   @override
   Future<void> setMuted(bool muted) async {
+    _localMuted = muted;
     final engine = _engine;
     if (engine == null) return;
     await _safeAudioStep(
@@ -725,8 +731,17 @@ class AgoraRealCallEngine
   Future<void> setVideoEnabled(bool enabled) async {
     final engine = _engine;
     if (engine == null) return;
-    await engine.muteLocalVideoStream(!enabled);
-    await engine.enableLocalVideo(enabled);
+    await _safeAudioStep(
+      'muteLocalVideoStream(${!enabled})',
+      () => engine.muteLocalVideoStream(!enabled),
+    );
+    await _safeAudioStep(
+      'enableLocalVideo($enabled)',
+      () => engine.enableLocalVideo(enabled),
+    );
+    if (enabled) {
+      await _safeAudioStep('startPreview', engine.startPreview);
+    }
   }
 
   @override

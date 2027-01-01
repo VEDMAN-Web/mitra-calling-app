@@ -14,6 +14,7 @@ class ChatDetailsState extends Equatable {
     this.isSending = false,
     this.isSendingImage = false,
     this.sendError,
+    this.isBlocked = false,
   });
 
   final ChatDetailsStatus status;
@@ -39,6 +40,9 @@ class ChatDetailsState extends Equatable {
   /// Why the last send failed (null after a successful one).
   final String? sendError;
 
+  /// Whether **this user** has blocked this conversation's partner.
+  final bool isBlocked;
+
   bool get isLoading =>
       status == ChatDetailsStatus.initial ||
       status == ChatDetailsStatus.loading;
@@ -56,6 +60,7 @@ class ChatDetailsState extends Equatable {
     bool? isSendingImage,
     String? sendError,
     bool clearSendError = false,
+    bool? isBlocked,
   }) => ChatDetailsState(
     status: status ?? this.status,
     messages: messages ?? this.messages,
@@ -67,6 +72,7 @@ class ChatDetailsState extends Equatable {
     isSending: isSending ?? this.isSending,
     isSendingImage: isSendingImage ?? this.isSendingImage,
     sendError: clearSendError ? null : sendError ?? this.sendError,
+    isBlocked: isBlocked ?? this.isBlocked,
   );
 
   @override
@@ -81,5 +87,6 @@ class ChatDetailsState extends Equatable {
     isSending,
     isSendingImage,
     sendError,
+    isBlocked,
   ];
 }

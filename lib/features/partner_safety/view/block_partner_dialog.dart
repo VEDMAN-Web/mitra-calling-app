@@ -15,12 +15,12 @@ import '../bloc/block_partner_bloc.dart';
 /// "Block `<name>`?" confirmation, in the app's dialog style (same card as
 /// the Delete Account dialog). Confirming calls the block-partner API;
 /// once it succeeds a toast confirms it and the dialog closes by itself.
-Future<void> showBlockPartnerDialog(
+Future<bool> showBlockPartnerDialog(
   BuildContext context, {
   required String partnerId,
   required String partnerName,
-}) {
-  return showDialog<void>(
+}) async {
+  final result = await showDialog<bool>(
     context: context,
     builder: (_) => BlocProvider(
       create: (ctx) => BlockPartnerBloc(
@@ -30,6 +30,7 @@ Future<void> showBlockPartnerDialog(
       child: _BlockPartnerDialog(partnerName: partnerName),
     ),
   );
+  return result == true;
 }
 
 class _BlockPartnerDialog extends StatelessWidget {
@@ -43,17 +44,19 @@ class _BlockPartnerDialog extends StatelessWidget {
       listenWhen: (a, b) => a.status != b.status,
       listener: (context, state) {
         if (state.status != BlockPartnerStatus.success) return;
-        // The blocked profile disappears from Discover at once, with no
-        // manual refresh.
-        context.read<HomeActions>().partnerBlocked(
-          context.read<BlockPartnerBloc>().partnerId,
-        );
+        // The blocked profile disappears from Discover & Reels at once, with
+        // no manual refresh.
+        try {
+          context.read<HomeActions>().partnerBlocked(
+            context.read<BlockPartnerBloc>().partnerId,
+          );
+        } catch (_) {}
         AppToast.show(
           context,
           message: AppStrings.blockPartnerSuccess(partnerName),
           icon: Icons.block_rounded,
         );
-        Navigator.of(context).pop();
+        Navigator.of(context).pop(true);
       },
       builder: (context, state) {
         final busy = state.isLoading;

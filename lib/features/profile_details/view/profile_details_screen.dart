@@ -10,6 +10,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_dimensions.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/network/chat_log.dart';
 import '../../../core/widgets/coin_chip.dart';
 import '../../../core/widgets/fade_slide_in.dart';
@@ -24,12 +25,14 @@ import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
 import '../../chat_details/open_partner_chat.dart';
 import '../../discover/view/favorite_toast.dart';
 import '../../discover/view/partner_offline_dialog.dart';
 import '../../gift/view/send_gift_sheet.dart';
 import '../../home/home_actions.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
+import '../../partner_safety/view/unblock_partner_dialog.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../../core/payments/google_play_payments.dart';
 import '../../../core/payments/payment_checkout.dart';
@@ -56,12 +59,24 @@ class ProfileDetailsScreen extends StatelessWidget {
     return MultiBlocProvider(
       providers: [
         BlocProvider(
-          create: (ctx) => ProfileDetailsBloc(
-            profile: profile,
-            repository: ctx.read<DiscoverRepository>(),
-            statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
-            reconnected: ctx.read<DiscoverRepository>().reconnected,
-          )..add(const ProfileDetailsRequested()),
+          create: (ctx) {
+            SafetyRepository? safety;
+            try {
+              safety = ctx.read<SafetyRepository>();
+            } catch (_) {}
+            final seeded =
+                profile.isBlocked ||
+                (safety?.isPartnerBlocked(profile.id) ?? false);
+            return ProfileDetailsBloc(
+              profile: seeded == profile.isBlocked
+                  ? profile
+                  : profile.copyWith(isBlocked: seeded),
+              repository: ctx.read<DiscoverRepository>(),
+              safetyRepository: safety,
+              statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
+              reconnected: ctx.read<DiscoverRepository>().reconnected,
+            )..add(const ProfileDetailsRequested());
+          },
         ),
         BlocProvider(
           create: (ctx) {
@@ -170,6 +185,7 @@ class _ProfileDetailsViewState extends State<_ProfileDetailsView> {
                         context,
                         partnerId: p.id,
                         partnerName: p.name,
+                        isBlocked: p.isBlocked,
                       ),
                     ),
                   ),
@@ -1100,7 +1116,7 @@ class _BottomActionsState extends State<_BottomActions> {
   /// Automatically sends a "Hello" message from the user, then opens Chat
   /// Details with that exact conversation so the message shows immediately.
   Future<void> _sayHello() async {
-    if (_openingChat || profile.id.isEmpty) return;
+    if (_openingChat || profile.id.isEmpty || profile.isBlocked) return;
     AnalyticsService.instance.buttonTap('say_hello');
     FacebookEvents.instance.sayHelloClicked(profile.id);
     setState(() => _openingChat = true);
@@ -1113,6 +1129,19 @@ class _BottomActionsState extends State<_BottomActions> {
         );
         if (sent.conversationId.isNotEmpty) {
           conversationId = sent.conversationId;
+        }
+      } on ApiException catch (e, stack) {
+        ChatLog.failure('say hello message failed', e, stack);
+        if (e.statusCode == 403 && mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(e.message),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          return;
         }
       } catch (e, stack) {
         ChatLog.failure('say hello message failed', e, stack);
@@ -1136,6 +1165,59 @@ class _BottomActionsState extends State<_BottomActions> {
 
   @override
   Widget build(BuildContext context) {
+    if (profile.isBlocked) {
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppDimensions.md,
+            0,
+            AppDimensions.md,
+            AppDimensions.md,
+          ),
+          child: GlassBar(
+            key: const ValueKey('details-blocked-bar'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimensions.lg,
+              vertical: AppDimensions.md,
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.block_rounded,
+                  size: 20,
+                  color: Color(0xFFB3123B),
+                ),
+                const SizedBox(width: AppDimensions.sm),
+                Expanded(
+                  child: Text(
+                    AppStrings.youBlockedPartner,
+                    style: AppTypography.bodyBold.copyWith(
+                      fontSize: 13.5,
+                      color: AppColors.heading,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppDimensions.sm),
+                SizedBox(
+                  width: 96,
+                  height: 38,
+                  child: SoftButton(
+                    key: const ValueKey('details-unblock'),
+                    label: AppStrings.unblockAction,
+                    onPressed: () => showUnblockPartnerDialog(
+                      context,
+                      partnerId: profile.id,
+                      partnerName: profile.name,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return SafeArea(
       top: false,
       child: Padding(

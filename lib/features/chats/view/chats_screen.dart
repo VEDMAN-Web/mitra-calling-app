@@ -9,6 +9,7 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/avatar_image.dart';
+import '../../../core/widgets/blocked_badge.dart';
 import '../../../core/widgets/fade_slide_in.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -166,15 +167,7 @@ Future<void> _openChat(BuildContext context, ChatPreview chat) async {
   final bloc = context.read<ChatsBloc>();
   final cachedAvatar = _ChatTileState._avatarCache[chat.partnerId];
   final target = (cachedAvatar != null && cachedAvatar.isNotEmpty)
-      ? ChatPreview(
-          id: chat.id,
-          partnerId: chat.partnerId,
-          name: chat.name,
-          message: chat.message,
-          time: chat.time,
-          avatar: cachedAvatar,
-          unread: chat.unread,
-        )
+      ? chat.copyWith(avatar: cachedAvatar)
       : chat;
   await Navigator.of(
     context,
@@ -423,14 +416,24 @@ class _ChatTileState extends State<_ChatTile> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  chat.name.trim().isEmpty ? 'Unknown' : chat.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.bodyBold.copyWith(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        chat.name.trim().isEmpty ? 'Unknown' : chat.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodyBold.copyWith(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (chat.isBlocked) ...[
+                      const SizedBox(width: 6),
+                      const BlockedBadge(compact: true),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 2),
                 Text(

@@ -7,24 +7,52 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../data/models/chat_preview.dart';
 import '../../../data/repositories/chat_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
 
 part 'chats_event.dart';
 part 'chats_state.dart';
 
 /// Loads the chat list from `GET /api/chats?page=&limit=`, page by page.
 class ChatsBloc extends Bloc<ChatsEvent, ChatsState> {
-  ChatsBloc({required ChatRepository repository})
-    : _repository = repository,
-      super(const ChatsState()) {
+  ChatsBloc({
+    required ChatRepository repository,
+    Stream<BlockStatusChange>? blockChanges,
+  }) : _repository = repository,
+       super(const ChatsState()) {
     on<ChatsLoaded>(_onLoaded);
     on<ChatsRefreshed>(_onRefreshed);
     on<ChatsNextPageRequested>(_onNextPage);
+    on<ChatsPartnerBlockChanged>(_onPartnerBlockChanged);
     // A new message (`message:new`) or the socket back online: last
     // message, time and unread count are reloaded (queued refreshes merge).
     _subscriptions = [
       _repository.incomingMessages.listen((_) => _liveRefresh()),
       _repository.reconnected.listen((_) => _liveRefresh()),
+      ?blockChanges?.listen(
+        (c) => add(ChatsPartnerBlockChanged(c.partnerId, c.isBlocked)),
+      ),
     ];
+  }
+
+  void _onPartnerBlockChanged(
+    ChatsPartnerBlockChanged event,
+    Emitter<ChatsState> emit,
+  ) {
+    if (state.chats.every(
+      (c) => c.partnerId != event.partnerId || c.isBlocked == event.isBlocked,
+    )) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        chats: [
+          for (final c in state.chats)
+            c.partnerId == event.partnerId
+                ? c.copyWith(isBlocked: event.isBlocked)
+                : c,
+        ],
+      ),
+    );
   }
 
   late final List<StreamSubscription<Object?>> _subscriptions;

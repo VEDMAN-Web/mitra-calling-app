@@ -7,19 +7,20 @@ import '../../../core/constants/app_typography.dart';
 import '../../../core/widgets/app_bottom_sheet_container.dart';
 import 'block_partner_dialog.dart';
 import 'report_partner_dialog.dart';
+import 'unblock_partner_dialog.dart';
 
-/// "Report" / "Block" options for one partner, from any screen: the
-/// profile details header menu, and after a call with them ends. Opens the
-/// matching dialog once the sheet itself has closed (one modal at a time).
+/// "Report" / "Block" (or "Unblock" when [isBlocked] is true) options for
+/// one partner, from any screen: Profile Details, Chat Details, and calls.
 Future<void> showPartnerSafetySheet(
   BuildContext context, {
   required String partnerId,
   required String partnerName,
+  bool isBlocked = false,
 }) async {
   final choice = await showModalBottomSheet<_SafetyChoice>(
     context: context,
     backgroundColor: Colors.transparent,
-    builder: (_) => const _PartnerSafetySheet(),
+    builder: (_) => _PartnerSafetySheet(isBlocked: isBlocked),
   );
   if (choice == null || !context.mounted) return;
   switch (choice) {
@@ -35,13 +36,21 @@ Future<void> showPartnerSafetySheet(
         partnerId: partnerId,
         partnerName: partnerName,
       );
+    case _SafetyChoice.unblock:
+      await showUnblockPartnerDialog(
+        context,
+        partnerId: partnerId,
+        partnerName: partnerName,
+      );
   }
 }
 
-enum _SafetyChoice { report, block }
+enum _SafetyChoice { report, block, unblock }
 
 class _PartnerSafetySheet extends StatelessWidget {
-  const _PartnerSafetySheet();
+  const _PartnerSafetySheet({required this.isBlocked});
+
+  final bool isBlocked;
 
   @override
   Widget build(BuildContext context) {
@@ -66,12 +75,20 @@ class _PartnerSafetySheet extends StatelessWidget {
             onTap: () => Navigator.of(context).pop(_SafetyChoice.report),
           ),
           const SizedBox(height: AppDimensions.sm),
-          _SafetyOption(
-            key: const ValueKey('partner-safety-block'),
-            icon: Icons.block_rounded,
-            label: AppStrings.blockAction,
-            onTap: () => Navigator.of(context).pop(_SafetyChoice.block),
-          ),
+          if (isBlocked)
+            _SafetyOption(
+              key: const ValueKey('partner-safety-unblock'),
+              icon: Icons.lock_open_rounded,
+              label: AppStrings.unblockAction,
+              onTap: () => Navigator.of(context).pop(_SafetyChoice.unblock),
+            )
+          else
+            _SafetyOption(
+              key: const ValueKey('partner-safety-block'),
+              icon: Icons.block_rounded,
+              label: AppStrings.blockAction,
+              onTap: () => Navigator.of(context).pop(_SafetyChoice.block),
+            ),
         ],
       ),
     );

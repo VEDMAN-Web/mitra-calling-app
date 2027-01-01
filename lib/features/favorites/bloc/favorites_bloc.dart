@@ -9,6 +9,7 @@ import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/favorites_response.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
 
 part 'favorites_event.dart';
 part 'favorites_state.dart';
@@ -17,6 +18,7 @@ class FavoritesBloc extends Bloc<FavoritesEvent, FavoritesState> {
   FavoritesBloc({
     required DiscoverRepository repository,
     Stream<PartnerStatusChange>? statusChanges,
+    Stream<BlockStatusChange>? blockChanges,
     Stream<void>? reconnected,
   }) : _repository = repository,
        super(const FavoritesState()) {
@@ -25,9 +27,13 @@ class FavoritesBloc extends Bloc<FavoritesEvent, FavoritesState> {
     on<FavoritesLoadMore>(_onLoadMore);
     on<FavoriteProfileSynced>(_onSynced);
     on<FavoritesPartnerStatusChanged>(_onPartnerStatusChanged);
+    on<FavoritesPartnerBlockChanged>(_onPartnerBlockChanged);
     _subscriptions = [
       ?statusChanges?.listen(
         (c) => add(FavoritesPartnerStatusChanged(c.partnerId, c.isOnline)),
+      ),
+      ?blockChanges?.listen(
+        (c) => add(FavoritesPartnerBlockChanged(c.partnerId, c.isBlocked)),
       ),
       ?reconnected?.listen((_) {
         if (state.status == FavoritesStatus.success) {
@@ -35,6 +41,27 @@ class FavoritesBloc extends Bloc<FavoritesEvent, FavoritesState> {
         }
       }),
     ];
+  }
+
+  void _onPartnerBlockChanged(
+    FavoritesPartnerBlockChanged event,
+    Emitter<FavoritesState> emit,
+  ) {
+    if (state.profiles.every(
+      (p) => p.id != event.partnerId || p.isBlocked == event.isBlocked,
+    )) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        profiles: [
+          for (final p in state.profiles)
+            p.id == event.partnerId
+                ? p.copyWith(isBlocked: event.isBlocked)
+                : p,
+        ],
+      ),
+    );
   }
 
   late final List<StreamSubscription<Object?>> _subscriptions;

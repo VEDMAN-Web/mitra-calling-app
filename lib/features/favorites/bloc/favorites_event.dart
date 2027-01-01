@@ -40,3 +40,14 @@ class FavoriteProfileSynced extends FavoritesEvent {
   @override
   List<Object?> get props => [profile];
 }
+
+/// Live block / unblock update for one partner.
+class FavoritesPartnerBlockChanged extends FavoritesEvent {
+  const FavoritesPartnerBlockChanged(this.partnerId, this.isBlocked);
+
+  final String partnerId;
+  final bool isBlocked;
+
+  @override
+  List<Object?> get props => [partnerId, isBlocked];
+}

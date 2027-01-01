@@ -13,6 +13,7 @@ class ChatPreview extends Equatable {
     required this.avatar,
     this.partnerId = '',
     this.unread = 0,
+    this.isBlocked = false,
   });
 
   final String id;
@@ -27,6 +28,9 @@ class ChatPreview extends Equatable {
   /// The other person's id.
   final String partnerId;
   final int unread;
+
+  /// Whether **this user** has blocked this partner.
+  final bool isBlocked;
 
   /// One item of `GET /api/chats` → `conversations`:
   /// `{id, other: {id, name, avatarUrl}, lastMessage: {text, createdAt},
@@ -58,8 +62,20 @@ class ChatPreview extends Equatable {
         now ?? DateTime.now(),
       ),
       unread: unread is num ? unread.toInt() : int.tryParse('$unread') ?? 0,
+      isBlocked: json['isBlocked'] == true,
     );
   }
+
+  ChatPreview copyWith({String? avatar, bool? isBlocked}) => ChatPreview(
+    id: id,
+    partnerId: partnerId,
+    name: name,
+    message: message,
+    time: time,
+    avatar: avatar ?? this.avatar,
+    unread: unread,
+    isBlocked: isBlocked ?? this.isBlocked,
+  );
 
   /// Body of `GET /api/chats`: `{conversations: [...]}`.
   static List<ChatPreview> listFromJson(Object? json, {DateTime? now}) {
@@ -100,5 +116,6 @@ class ChatPreview extends Equatable {
     time,
     avatar,
     unread,
+    isBlocked,
   ];
 }

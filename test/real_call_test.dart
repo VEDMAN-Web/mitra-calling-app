@@ -542,14 +542,56 @@ void main() {
       },
     );
 
-    test('permission denied: no call is started', () async {
-      permissions.result = PermissionResult.denied;
-      bloc.add(const RealCallRequested(_partner));
-      await _settle();
-      expect(transport.emits, isEmpty);
-      expect(bloc.state.status, RealCallStatus.idle);
-      expect(bloc.state.endMessage, contains('permission'));
-    });
+    test(
+      'permission denied: call starts with camera off and muted, '
+      'toggling requests permission',
+      () async {
+        permissions.result = PermissionResult.denied;
+        bloc.add(const RealCallRequested(_partner));
+        await _settle();
+        expect(transport.emits, hasLength(1));
+        expect(bloc.state.status, RealCallStatus.starting);
+        expect(bloc.state.isCameraOff, isTrue);
+        expect(bloc.state.isMuted, isTrue);
+        expect(permissions.requested, isEmpty);
+
+        // Ring -> accept -> active
+        transport.acks.first({
+          'call': {'_id': 'c-1'},
+          'channel': 'ch-1',
+          'token': 'tk',
+        });
+        await _settle();
+        transport.server('call:accepted', {'callId': 'c-1', 'channel': 'ch-1'});
+        await _settle();
+        engine.push(const RealCallJoined());
+        await _settle();
+        expect(bloc.state.status, RealCallStatus.active);
+
+        // Tapping unmute requests microphone permission; denied keeps it muted.
+        bloc.add(const RealCallMuteToggled());
+        await _settle();
+        expect(permissions.requested, [AppPermission.microphone]);
+        expect(bloc.state.isMuted, isTrue);
+
+        // Tapping camera on requests camera permission; denied keeps it off.
+        bloc.add(const RealCallCameraToggled());
+        await _settle();
+        expect(permissions.requested, [
+          AppPermission.microphone,
+          AppPermission.camera,
+        ]);
+        expect(bloc.state.isCameraOff, isTrue);
+
+        // Once granted, toggling turns mic and camera on.
+        permissions.result = PermissionResult.granted;
+        bloc.add(const RealCallMuteToggled());
+        bloc.add(const RealCallCameraToggled());
+        await _settle();
+        expect(bloc.state.isMuted, isFalse);
+        expect(bloc.state.isCameraOff, isFalse);
+      },
+    );
 
     test('events of another call are ignored', () async {
       await startAndRing();

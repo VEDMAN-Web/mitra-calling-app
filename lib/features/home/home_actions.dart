@@ -9,6 +9,7 @@ class HomeActions {
   void Function(ProfileModel partner)? _startCall;
   List<ChatPreview> Function()? _loadedChats;
   void Function(String partnerId)? _partnerBlocked;
+  void Function(String partnerId)? _partnerUnblocked;
   void Function(int balance)? _updateDiamondBalance;
   Object? _owner;
 
@@ -21,12 +22,14 @@ class HomeActions {
     required void Function(ProfileModel partner) startCall,
     required List<ChatPreview> Function() loadedChats,
     required void Function(String partnerId) partnerBlocked,
+    void Function(String partnerId)? partnerUnblocked,
     void Function(int balance)? updateDiamondBalance,
   }) {
     _owner = owner;
     _startCall = startCall;
     _loadedChats = loadedChats;
     _partnerBlocked = partnerBlocked;
+    _partnerUnblocked = partnerUnblocked;
     _updateDiamondBalance = updateDiamondBalance;
   }
 
@@ -37,6 +40,7 @@ class HomeActions {
     _startCall = null;
     _loadedChats = null;
     _partnerBlocked = null;
+    _partnerUnblocked = null;
     _updateDiamondBalance = null;
   }
 
@@ -57,6 +61,11 @@ class HomeActions {
   /// the API, same as after a call ends. Does nothing when Home is not
   /// open.
   void partnerBlocked(String partnerId) => _partnerBlocked?.call(partnerId);
+
+  /// [partnerId] was just unblocked: refreshes Discover and Reels so they
+  /// can appear again without restarting the app.
+  void partnerUnblocked(String partnerId) =>
+      _partnerUnblocked?.call(partnerId);
 
   /// Updates Home's [DiamondBloc] balance immediately when a child route
   /// spends or refreshes diamonds.

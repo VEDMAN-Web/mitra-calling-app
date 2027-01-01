@@ -90,11 +90,19 @@ class ChatMessagesResponse extends Equatable {
     required this.page,
     required this.limit,
     required this.messages,
+    this.isBlocked = false,
+    this.partnerId = '',
   });
 
   final int page;
   final int limit;
   final List<ChatMessage> messages;
+
+  /// Whether **this user** has blocked this conversation's partner.
+  final bool isBlocked;
+
+  /// Partner id echoed by `GET /api/chats/{conversationId}/messages`.
+  final String partnerId;
 
   /// No total is sent: a full page means older messages may exist.
   bool get hasMore => limit > 0 && messages.length >= limit;
@@ -112,6 +120,8 @@ class ChatMessagesResponse extends Equatable {
     return ChatMessagesResponse(
       page: toInt(json['page'], 1),
       limit: toInt(json['limit'], 0),
+      isBlocked: json['isBlocked'] == true,
+      partnerId: '${json['partnerId'] ?? ''}'.trim(),
       messages: [
         if (list is List)
           for (final item in list)
@@ -122,5 +132,5 @@ class ChatMessagesResponse extends Equatable {
   }
 
   @override
-  List<Object?> get props => [page, limit, messages];
+  List<Object?> get props => [page, limit, messages, isBlocked, partnerId];
 }

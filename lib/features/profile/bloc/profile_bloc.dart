@@ -6,14 +6,18 @@ import '../../../core/network/api_exception.dart';
 import '../../../data/models/guest_user_model.dart';
 import '../../../data/models/profile_menu_item.dart';
 import '../../../data/repositories/profile_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
 
 part 'profile_event.dart';
 part 'profile_state.dart';
 
 class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
-  ProfileBloc({required ProfileRepository repository})
-    : _repository = repository,
-      super(const ProfileState()) {
+  ProfileBloc({
+    required ProfileRepository repository,
+    SafetyRepository? safetyRepository,
+  }) : _repository = repository,
+       _safetyRepository = safetyRepository,
+       super(const ProfileState()) {
     on<ProfileLoaded>(_onLoaded);
     on<ProfileUserUpdated>(
       (event, emit) => emit(
@@ -28,6 +32,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
   }
 
   final ProfileRepository _repository;
+  final SafetyRepository? _safetyRepository;
 
   Future<void> _onLoaded(
     ProfileLoaded event,
@@ -40,6 +45,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     }
     try {
       final response = await _repository.getMyProfile();
+      _safetyRepository?.syncBlockedIds(response.blockedPartnerIds);
       emit(
         ProfileState(
           menuItems: menu,

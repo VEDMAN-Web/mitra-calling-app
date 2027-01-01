@@ -139,6 +139,11 @@ class ProfileScreen extends StatelessWidget {
                                   context,
                                 ).pushNamed(AppRoutes.walletHistory);
                               } else if (item.type ==
+                                  ProfileMenuType.blockedPartners) {
+                                Navigator.of(
+                                  context,
+                                ).pushNamed(AppRoutes.blockedPartners);
+                              } else if (item.type ==
                                   ProfileMenuType.editProfile) {
                                 _openEdit(context);
                               } else if (item.type ==
@@ -681,6 +686,7 @@ class _MenuTile extends StatelessWidget {
     ProfileMenuType.editProfile => Icons.edit_outlined,
     ProfileMenuType.coinsPayments => Icons.diamond_outlined,
     ProfileMenuType.walletHistory => Icons.receipt_long_rounded,
+    ProfileMenuType.blockedPartners => Icons.block_rounded,
     ProfileMenuType.safetyPrivacy => Icons.shield_outlined,
     ProfileMenuType.language => Icons.language_rounded,
     ProfileMenuType.privacyPolicy => Icons.lock_outline_rounded,

@@ -7,14 +7,18 @@ import '../../../core/constants/app_strings.dart';
 import '../../../core/constants/app_typography.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/back_header.dart';
+import '../../../core/widgets/blocked_badge.dart';
 import '../../../core/widgets/fade_slide_in.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer.dart';
+import '../../../core/widgets/soft_button.dart';
 import '../../../core/widgets/status_indicator.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
+import '../../partner_safety/view/unblock_partner_dialog.dart';
 import '../../profile_details/view/profile_details_screen.dart';
 import '../bloc/favorites_bloc.dart';
 
@@ -31,11 +35,18 @@ class FavoritesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (ctx) => FavoritesBloc(
-        repository: ctx.read<DiscoverRepository>(),
-        statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
-        reconnected: ctx.read<DiscoverRepository>().reconnected,
-      )..add(const FavoritesLoaded()),
+      create: (ctx) {
+        SafetyRepository? safety;
+        try {
+          safety = ctx.read<SafetyRepository>();
+        } catch (_) {}
+        return FavoritesBloc(
+          repository: ctx.read<DiscoverRepository>(),
+          statusChanges: ctx.read<DiscoverRepository>().partnerStatusChanges,
+          blockChanges: safety?.blockChanges,
+          reconnected: ctx.read<DiscoverRepository>().reconnected,
+        )..add(const FavoritesLoaded());
+      },
       child: const _FavoritesView(),
     );
   }
@@ -283,11 +294,21 @@ class _FavoriteCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Positioned(
-                    left: AppDimensions.md,
-                    bottom: AppDimensions.md,
-                    child: StatusDot(isOnline: profile.isOnline, size: 16),
-                  ),
+                  if (profile.isBlocked)
+                    Positioned(
+                      top: AppDimensions.sm,
+                      left: AppDimensions.sm,
+                      child: BlockedBadge(
+                        key: ValueKey('favorite-blocked-${profile.id}'),
+                        compact: true,
+                      ),
+                    ),
+                  if (!profile.isBlocked)
+                    Positioned(
+                      left: AppDimensions.md,
+                      bottom: AppDimensions.md,
+                      child: StatusDot(isOnline: profile.isOnline, size: 16),
+                    ),
                 ],
               ),
             ),
@@ -310,7 +331,22 @@ class _FavoriteCard extends StatelessWidget {
                       color: AppColors.heading,
                     ),
                   ),
-                  if (profile.languages.isNotEmpty) ...[
+                  if (profile.isBlocked) ...[
+                    const SizedBox(height: AppDimensions.sm),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 32,
+                      child: SoftButton(
+                        key: ValueKey('favorite-unblock-${profile.id}'),
+                        label: AppStrings.unblockAction,
+                        onPressed: () => showUnblockPartnerDialog(
+                          context,
+                          partnerId: profile.id,
+                          partnerName: profile.name,
+                        ),
+                      ),
+                    ),
+                  ] else if (profile.languages.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
                       profile.languages.join(' • '),
@@ -322,7 +358,7 @@ class _FavoriteCard extends StatelessWidget {
                       ),
                     ),
                   ],
-                  if (profile.bio.isNotEmpty) ...[
+                  if (!profile.isBlocked && profile.bio.isNotEmpty) ...[
                     const SizedBox(height: AppDimensions.xs),
                     Text(
                       profile.bio,

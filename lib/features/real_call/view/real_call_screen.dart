@@ -14,6 +14,8 @@ import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/ring_stage.dart';
 import '../../../data/models/call_emoji.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
+import '../../partner_safety/view/partner_safety_sheet.dart';
 import '../../video_call/view/call_emoji_overlay.dart';
 import '../../video_call/view/continue_call_dialog.dart';
 import '../../wallet/bloc/diamond_bloc.dart';
@@ -493,7 +495,52 @@ class _RealCallScreenState extends State<RealCallScreen> {
                       ],
                     ),
                   ),
-                  // Your camera, once the channel is joined.
+                  // Report / Block menu button (below self-preview when shown).
+                  if (profile != null && profile.id.isNotEmpty)
+                    Positioned(
+                      top: (state.status == RealCallStatus.active ||
+                              state.status == RealCallStatus.connecting)
+                          ? MediaQuery.paddingOf(context).top +
+                                AppDimensions.md +
+                                150 +
+                                AppDimensions.sm
+                          : MediaQuery.paddingOf(context).top +
+                                AppDimensions.md,
+                      right: AppDimensions.lg,
+                      child: GestureDetector(
+                        key: const ValueKey('real-call-more'),
+                        onTap: () async {
+                          SafetyRepository? safety;
+                          try {
+                            safety = context.read<SafetyRepository>();
+                          } catch (_) {}
+                          final wasBlocked =
+                              safety?.isPartnerBlocked(profile.id) ?? false;
+                          final bloc = context.read<RealCallBloc>();
+                          await showPartnerSafetySheet(
+                            context,
+                            partnerId: profile.id,
+                            partnerName: profile.name,
+                            isBlocked: wasBlocked,
+                          );
+                          final nowBlocked =
+                              safety?.isPartnerBlocked(profile.id) ?? false;
+                          if (!wasBlocked && nowBlocked && !bloc.isClosed) {
+                            bloc.add(const RealCallEndPressed());
+                          }
+                        },
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: Glass.onPhoto(),
+                          child: const Icon(
+                            Icons.more_vert_rounded,
+                            size: 20,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (state.status == RealCallStatus.active ||
                       state.status == RealCallStatus.connecting)
                     Positioned(

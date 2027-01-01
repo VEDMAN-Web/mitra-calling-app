@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -8,6 +10,7 @@ import '../../../core/constants/app_typography.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/avatar_image.dart';
+import '../../../core/widgets/blocked_badge.dart';
 import '../../../core/widgets/coin_icon.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
@@ -15,6 +18,8 @@ import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/shimmer.dart';
 import '../../../data/models/diamond_history_response.dart';
 import '../../../data/repositories/diamond_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
+import '../../partner_safety/view/unblock_partner_dialog.dart';
 
 class WalletHistoryScreen extends StatefulWidget {
   const WalletHistoryScreen({super.key});
@@ -35,6 +40,7 @@ class _WalletHistoryScreenState extends State<WalletHistoryScreen> {
   ];
 
   final ScrollController _scroll = ScrollController();
+  StreamSubscription<BlockStatusChange>? _blockSub;
 
   String _selectedType = _allTypes;
   bool _loading = true;
@@ -52,11 +58,30 @@ class _WalletHistoryScreenState extends State<WalletHistoryScreen> {
     super.initState();
     _diamondBalance = context.read<DiamondRepository>().latestBalance ?? 0;
     _scroll.addListener(_onScroll);
+    try {
+      _blockSub = context.read<SafetyRepository>().blockChanges.listen((
+        change,
+      ) {
+        if (!mounted) return;
+        setState(() {
+          _items = [
+            for (final tx in _items)
+              if (tx.partner?.id == change.partnerId)
+                tx.copyWith(
+                  partner: tx.partner!.copyWith(isBlocked: change.isBlocked),
+                )
+              else
+                tx,
+          ];
+        });
+      });
+    } catch (_) {}
     _load(page: 1);
   }
 
   @override
   void dispose() {
+    _blockSub?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -607,6 +632,36 @@ class _TransactionTile extends StatelessWidget {
                             fontSize: 11.5,
                           ),
                         ),
+                      if (partner != null && partner.isBlocked) ...[
+                        const BlockedBadge(compact: true),
+                        GestureDetector(
+                          key: ValueKey('wallet-unblock-${partner.id}'),
+                          onTap: () => showUnblockPartnerDialog(
+                            context,
+                            partnerId: partner.id,
+                            partnerName: partner.name,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.sayHelloBg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              AppStrings.unblockAction,
+                              style: AppTypography.captionSmall.copyWith(
+                                color: AppColors.sayHelloText,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                height: 1.1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ],

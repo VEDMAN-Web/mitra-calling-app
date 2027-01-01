@@ -573,11 +573,11 @@ class AppStrings {
       _t('Block $name?', '$name को ब्लॉक करें?');
   static String get blockPartnerMessage => _t(
     "They won't be able to call or message you, gift you, or say hello "
-        "to you again, and they won't appear in Discover. This can't be "
-        'undone yet.',
+        "to you again, and they won't appear in Discover or Reels. You can "
+        'unblock them anytime.',
     'वे अब आपको कॉल या मैसेज नहीं कर पाएंगे, गिफ्ट नहीं दे पाएंगे, या दोबारा '
-        'नमस्ते नहीं कह पाएंगे, और वे Discover में भी नहीं दिखेंगे। यह अभी '
-        'पूर्ववत नहीं किया जा सकता।',
+        'नमस्ते नहीं कह पाएंगे, और वे Discover या Reels में भी नहीं दिखेंगे। आप '
+        'उन्हें कभी भी अनब्लॉक कर सकते हैं।',
   );
   static String get blockPartnerCancel => _t('Cancel', 'रद्द करें');
   static String get blockPartnerConfirm => _t('Block', 'ब्लॉक करें');
@@ -587,6 +587,42 @@ class AppStrings {
     'Could not block this partner. Please try again.',
     'इस पार्टनर को ब्लॉक नहीं किया जा सका। कृपया फिर से प्रयास करें।',
   );
+  static String get blockedBadge => _t('Blocked', 'ब्लॉक किया गया');
+  static String get unblockAction => _t('Unblock', 'अनब्लॉक करें');
+  static String unblockPartnerTitle(String name) =>
+      _t('Unblock $name?', '$name को अनब्लॉक करें?');
+  static String get unblockPartnerMessage => _t(
+    'They will be able to appear in Discover and Reels again, and you can '
+        'call or message each other.',
+    'वे फिर से Discover और Reels में दिखेंगे, और आप एक-दूसरे को कॉल या मैसेज '
+        'कर पाएंगे।',
+  );
+  static String unblockPartnerSuccess(String name) =>
+      _t('$name is unblocked', '$name को अनब्लॉक कर दिया गया है');
+  static String get unblockPartnerFailed => _t(
+    'Could not unblock this partner. Please try again.',
+    'इस पार्टनर को अनब्लॉक नहीं किया जा सका। कृपया फिर से प्रयास करें।',
+  );
+  static String get youBlockedPartner =>
+      _t('You blocked this partner', 'आपने इस पार्टनर को ब्लॉक किया है');
+  static String get blockedPartnerCannotContact => _t(
+    'Unblock to message or call this partner.',
+    'मैसेज या कॉल करने के लिए इस पार्टनर को अनब्लॉक करें।',
+  );
+  static String get menuBlockedPartners =>
+      _t('Blocked Users', 'ब्लॉक किए गए उपयोगकर्ता');
+  static String get blockedPartnersTitle =>
+      _t('Blocked Users', 'ब्लॉक किए गए उपयोगकर्ता');
+  static String get noBlockedPartners =>
+      _t('No blocked users', 'कोई ब्लॉक किया गया उपयोगकर्ता नहीं');
+  static String get noBlockedPartnersHint => _t(
+    'Partners you block will appear here so you can unblock them anytime.',
+    'जिन पार्टनर को आप ब्लॉक करेंगे वे यहाँ दिखेंगे और आप उन्हें कभी भी '
+        'अनब्लॉक कर सकते हैं।',
+  );
+  static String get deletedPartnerName => _t('Unknown User', 'अज्ञात उपयोगकर्ता');
+  static String blockedOnDate(String date) =>
+      _t('Blocked $date', '$date को ब्लॉक किया');
 
   // Generic / shared fallbacks, used by bloc error handlers across features.
   static String get somethingWentWrong => _t(

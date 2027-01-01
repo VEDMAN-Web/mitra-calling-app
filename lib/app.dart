@@ -210,6 +210,7 @@ class _AppBody extends StatelessWidget {
         ),
         RepositoryProvider(
           create: (ctx) => SafetyRepository(apiService: ctx.read<ApiService>()),
+          dispose: (repo) => repo.dispose(),
         ),
       ],
       child: BlocProvider(

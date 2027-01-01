@@ -98,6 +98,21 @@ class DiamondTransaction {
   String? get partnerAvatarUrl => partner?.avatarImageUrl;
 
   bool get isCredit => direction == 'credit' || amount > 0;
+
+  DiamondTransaction copyWith({ProfileModel? partner}) => DiamondTransaction(
+    id: id,
+    type: type,
+    amount: amount,
+    direction: direction,
+    balanceAfter: balanceAfter,
+    label: label,
+    createdAt: createdAt,
+    partner: partner ?? this.partner,
+    callDurationSeconds: callDurationSeconds,
+    giftLabel: giftLabel,
+    giftEmoji: giftEmoji,
+    giftImageUrl: giftImageUrl,
+  );
 }
 
 class DiamondHistoryResponse {

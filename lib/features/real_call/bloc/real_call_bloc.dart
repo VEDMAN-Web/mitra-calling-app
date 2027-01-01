@@ -260,13 +260,24 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
       ),
     );
 
-    if (!await _ensureMediaPermissions()) {
+    final cameraGranted =
+        await _permissions.status(AppPermission.camera) ==
+        PermissionResult.granted;
+    final micGranted =
+        await _permissions.status(AppPermission.microphone) ==
+        PermissionResult.granted;
+    if (!cameraGranted || !micGranted) {
       ChatLog.log(
         ChatLog.agora,
-        'call aborted: camera/microphone permission not granted',
+        'outgoing call starting with limited permissions '
+        '(camera=$cameraGranted mic=$micGranted)',
       );
-      _finish(emit, AppStrings.realCallPermissionNeeded);
-      return;
+      emit(
+        state.copyWith(
+          isCameraOff: !cameraGranted,
+          isMuted: !micGranted,
+        ),
+      );
     }
     _repository.ensureConnected();
     ChatLog.log(
@@ -1089,11 +1100,31 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   bool get _isRealToRealCall =>
       (state.profile?.isReal ?? false) && state.publisherUid == null;
 
+  Future<bool> _ensureSinglePermission(AppPermission permission) async {
+    _requestingPermissions = true;
+    try {
+      final before = await _permissions.status(permission);
+      if (before == PermissionResult.granted) return true;
+      if (before == PermissionResult.permanentlyDenied) {
+        await _permissions.openSettings();
+        return false;
+      }
+      final result = await _permissions.request(permission);
+      return result == PermissionResult.granted;
+    } finally {
+      _requestingPermissions = false;
+    }
+  }
+
   Future<void> _onMuteToggled(
     RealCallMuteToggled event,
     Emitter<RealCallState> emit,
   ) async {
     final muted = !state.isMuted;
+    if (!muted) {
+      final granted = await _ensureSinglePermission(AppPermission.microphone);
+      if (!granted || emit.isDone || !state.isCallActive) return;
+    }
     emit(state.copyWith(isMuted: muted));
     await _engine.setMuted(muted);
     final id = _callId;
@@ -1110,6 +1141,10 @@ class RealCallBloc extends Bloc<RealCallEvent, RealCallState> {
   ) async {
     if (state.status != RealCallStatus.active) return;
     final next = !state.isCameraOff;
+    if (!next) {
+      final granted = await _ensureSinglePermission(AppPermission.camera);
+      if (!granted || emit.isDone || !state.isCallActive) return;
+    }
     emit(state.copyWith(isCameraOff: next));
     await _engine.setVideoEnabled(!next);
     final id = _callId;

@@ -31,3 +31,13 @@ class ProfileDetailsStatusResynced extends ProfileDetailsEvent {
 class ProfileDetailsRequested extends ProfileDetailsEvent {
   const ProfileDetailsRequested();
 }
+
+/// Live block / unblock update for this partner.
+class ProfileDetailsBlockStatusChanged extends ProfileDetailsEvent {
+  const ProfileDetailsBlockStatusChanged(this.isBlocked);
+
+  final bool isBlocked;
+
+  @override
+  List<Object?> get props => [isBlocked];
+}

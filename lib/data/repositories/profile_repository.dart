@@ -29,6 +29,10 @@ class ProfileRepository {
       title: 'Wallet History',
     ),
     ProfileMenuItem(
+      type: ProfileMenuType.blockedPartners,
+      title: AppStrings.menuBlockedPartners,
+    ),
+    ProfileMenuItem(
       type: ProfileMenuType.safetyPrivacy,
       title: AppStrings.menuSafetyPrivacy,
     ),

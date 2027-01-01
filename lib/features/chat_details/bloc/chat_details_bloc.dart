@@ -11,6 +11,7 @@ import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/chat_message.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
 
 part 'chat_details_event.dart';
 part 'chat_details_state.dart';
@@ -23,23 +24,34 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
   ChatDetailsBloc({
     required ChatRepository repository,
     DiscoverRepository? discoverRepository,
+    SafetyRepository? safetyRepository,
     required String conversationId,
     this.partnerId = '',
+    bool initialIsBlocked = false,
   }) : _repository = repository,
        _discoverRepository = discoverRepository,
+       _safetyRepository = safetyRepository,
        _conversationId = conversationId,
-       super(const ChatDetailsState()) {
+       super(ChatDetailsState(isBlocked: initialIsBlocked)) {
     on<ChatDetailsLoaded>(_onLoaded);
     on<ChatDetailsOlderRequested>(_onOlderRequested);
     on<ChatDetailsMessageReceived>(_onMessageReceived);
     on<ChatDetailsResynced>(_onResynced);
     on<ChatDetailsMessageSent>(_onMessageSent);
     on<ChatDetailsImageSent>(_onImageSent);
+    on<ChatDetailsBlockStatusChanged>(
+      (event, emit) => emit(state.copyWith(isBlocked: event.isBlocked)),
+    );
     _subscriptions = [
       _repository.incomingMessages.listen(
         (m) => add(ChatDetailsMessageReceived(m)),
       ),
       _repository.reconnected.listen((_) => add(const ChatDetailsResynced())),
+      ?safetyRepository?.blockChanges.listen((change) {
+        if (partnerId.isNotEmpty && change.partnerId == partnerId) {
+          add(ChatDetailsBlockStatusChanged(change.isBlocked));
+        }
+      }),
     ];
     ChatLog.log(
       ChatLog.open,
@@ -53,6 +65,7 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
 
   final ChatRepository _repository;
   final DiscoverRepository? _discoverRepository;
+  final SafetyRepository? _safetyRepository;
   static final Random _random = Random();
   static final Map<String, Timer> _fakeReplyTimers = {};
   static final Map<String, bool> _isRealPartnerCache = {};
@@ -80,10 +93,11 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
     // an empty chat, nothing to load.
     if (_conversationId.isEmpty) {
       emit(
-        const ChatDetailsState(
+        ChatDetailsState(
           status: ChatDetailsStatus.success,
           page: 1,
           hasMore: false,
+          isBlocked: state.isBlocked,
         ),
       );
       return;
@@ -96,6 +110,15 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
         page: 1,
         limit: pageSize,
       );
+      final targetPartner = response.partnerId.isNotEmpty
+          ? response.partnerId
+          : partnerId;
+      if (targetPartner.isNotEmpty) {
+        _safetyRepository?.notePartnerBlocked(
+          targetPartner,
+          response.isBlocked,
+        );
+      }
       emit(
         state.copyWith(
           status: ChatDetailsStatus.success,
@@ -105,6 +128,7 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
           hasMore: response.hasMore,
           isLoadingMore: false,
           loadMoreFailed: false,
+          isBlocked: response.isBlocked,
         ),
       );
     } catch (e, stack) {
@@ -221,7 +245,12 @@ class ChatDetailsBloc extends Bloc<ChatDetailsEvent, ChatDetailsState> {
         page: 1,
         limit: pageSize,
       );
-      emit(state.copyWith(messages: merge(state.messages, response.messages)));
+      emit(
+        state.copyWith(
+          messages: merge(state.messages, response.messages),
+          isBlocked: response.isBlocked,
+        ),
+      );
     } catch (e, stack) {
       // The list stays; the next reconnect or reopen tries again.
       ChatLog.failure('reload after reconnect failed', e, stack);

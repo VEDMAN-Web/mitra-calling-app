@@ -9,6 +9,7 @@ import '../../../core/network/chat_socket_service.dart';
 import '../../../data/models/favorite_toast.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
 
 part 'profile_details_event.dart';
 part 'profile_details_state.dart';
@@ -18,14 +19,23 @@ class ProfileDetailsBloc
   ProfileDetailsBloc({
     required ProfileModel profile,
     required DiscoverRepository repository,
+    SafetyRepository? safetyRepository,
     Stream<PartnerStatusChange>? statusChanges,
     Stream<void>? reconnected,
   }) : _repository = repository,
+       _safetyRepository = safetyRepository,
        super(ProfileDetailsState(profile: profile)) {
     on<ProfileDetailsRequested>(_onRequested);
     on<ProfileFavoriteToggled>(_onFavoriteToggled);
     on<ProfileDetailsStatusChanged>(_onStatusChanged);
     on<ProfileDetailsStatusResynced>(_onStatusResynced);
+    on<ProfileDetailsBlockStatusChanged>(
+      (event, emit) => emit(
+        state.copyWith(
+          profile: state.profile.copyWith(isBlocked: event.isBlocked),
+        ),
+      ),
+    );
     _subscriptions = [
       ?statusChanges?.listen((c) {
         if (c.partnerId == profile.id) {
@@ -33,6 +43,11 @@ class ProfileDetailsBloc
         }
       }),
       ?reconnected?.listen((_) => add(const ProfileDetailsStatusResynced())),
+      ?safetyRepository?.blockChanges.listen((change) {
+        if (change.partnerId == profile.id) {
+          add(ProfileDetailsBlockStatusChanged(change.isBlocked));
+        }
+      }),
     ];
   }
 
@@ -77,6 +92,7 @@ class ProfileDetailsBloc
   }
 
   final DiscoverRepository _repository;
+  final SafetyRepository? _safetyRepository;
   int _toastCounter = 0;
 
   /// Guards against duplicate details requests (e.g. repeated retry taps).
@@ -96,6 +112,10 @@ class ProfileDetailsBloc
     }
     try {
       final response = await _repository.getPartnerDetails(state.profile.id);
+      _safetyRepository?.notePartnerBlocked(
+        response.profile.id,
+        response.profile.isBlocked,
+      );
       emit(
         state.copyWith(
           profile: response.profile,

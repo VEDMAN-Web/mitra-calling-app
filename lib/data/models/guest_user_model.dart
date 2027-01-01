@@ -13,6 +13,7 @@ class GuestUserModel extends Equatable {
     this.freeCallAvailable = false,
     this.hasServerFreeCallFlag = false,
     this.favorites = const [],
+    this.blockedPartnerIds = const [],
     this.createdAt,
     this.version,
     this.age,
@@ -35,6 +36,9 @@ class GuestUserModel extends Equatable {
   /// True when the server payload explicitly carried `freeCallAvailable`.
   final bool hasServerFreeCallFlag;
   final List<String> favorites;
+
+  /// Partner IDs blocked by **this user** (from `GET /api/users/me`).
+  final List<String> blockedPartnerIds;
   final DateTime? createdAt;
 
   /// Server-side `__v` document version.
@@ -58,6 +62,7 @@ class GuestUserModel extends Equatable {
 
   factory GuestUserModel.fromJson(Map<String, dynamic> json) {
     final rawFavorites = json['favorites'];
+    final rawBlocked = json['blockedPartnerIds'];
     final createdAt = json['createdAt'];
     final rawFreeCall = json['freeCallAvailable'];
     return GuestUserModel(
@@ -73,6 +78,13 @@ class GuestUserModel extends Equatable {
               for (final f in rawFavorites)
                 if (f != null) f is Map ? (f['_id'] ?? '').toString() : '$f',
             ]
+          : const [],
+      blockedPartnerIds: rawBlocked is List
+          ? [
+              for (final id in rawBlocked)
+                if (id != null && '$id'.trim().isNotEmpty)
+                  id is Map ? '${id['_id'] ?? id['id'] ?? ''}'.trim() : '$id'.trim(),
+            ].where((id) => id.isNotEmpty).toList()
           : const [],
       createdAt: createdAt is String ? DateTime.tryParse(createdAt) : null,
       version: _toInt(json['__v']),
@@ -91,6 +103,7 @@ class GuestUserModel extends Equatable {
     if (hasServerFreeCallFlag || freeCallAvailable)
       'freeCallAvailable': freeCallAvailable,
     'favorites': favorites,
+    'blockedPartnerIds': blockedPartnerIds,
     'createdAt': createdAt?.toUtc().toIso8601String(),
     '__v': version,
     'age': age,
@@ -109,6 +122,7 @@ class GuestUserModel extends Equatable {
   GuestUserModel copyWith({
     int? diamondBalance,
     bool? freeCallAvailable,
+    List<String>? blockedPartnerIds,
   }) => GuestUserModel(
     id: id,
     name: name,
@@ -118,6 +132,7 @@ class GuestUserModel extends Equatable {
     freeCallAvailable: freeCallAvailable ?? this.freeCallAvailable,
     hasServerFreeCallFlag: hasServerFreeCallFlag || freeCallAvailable != null,
     favorites: favorites,
+    blockedPartnerIds: blockedPartnerIds ?? this.blockedPartnerIds,
     createdAt: createdAt,
     version: version,
     age: age,
@@ -134,6 +149,7 @@ class GuestUserModel extends Equatable {
     diamondBalance,
     freeCallAvailable,
     favorites,
+    blockedPartnerIds,
     createdAt,
     version,
     age,

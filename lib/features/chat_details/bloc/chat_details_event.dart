@@ -52,3 +52,13 @@ class ChatDetailsImageSent extends ChatDetailsEvent {
   @override
   List<Object?> get props => [imagePath];
 }
+
+/// Live block / unblock update for this conversation's partner.
+class ChatDetailsBlockStatusChanged extends ChatDetailsEvent {
+  const ChatDetailsBlockStatusChanged(this.isBlocked);
+
+  final bool isBlocked;
+
+  @override
+  List<Object?> get props => [isBlocked];
+}

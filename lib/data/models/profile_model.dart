@@ -22,6 +22,7 @@ class ProfileModel extends Equatable {
     this.isReal = false,
     this.isOnCall = false,
     this.isFavorited = false,
+    this.isBlocked = false,
     this.callMinutes,
     this.callDiamonds,
     this.createdAt,
@@ -57,6 +58,9 @@ class ProfileModel extends Equatable {
   final bool isOnCall;
   final bool isFavorited;
 
+  /// Whether **this user** has blocked this partner.
+  final bool isBlocked;
+
   /// Optional call pricing ("[callMinutes] minutes for [callDiamonds]
   /// diamonds"). The API does not send it yet; the UI hides it when null.
   final int? callMinutes;
@@ -87,6 +91,7 @@ class ProfileModel extends Equatable {
       isReal: json['isReal'] == true,
       isOnCall: json['isOnCall'] == true,
       isFavorited: json['isFavorited'] == true,
+      isBlocked: json['isBlocked'] == true,
       callMinutes: parseInt(json['callMinutes']),
       callDiamonds: parseInt(json['callDiamonds']),
       createdAt: _date(json['createdAt']),
@@ -109,6 +114,7 @@ class ProfileModel extends Equatable {
     'isReal': isReal,
     'isOnCall': isOnCall,
     'isFavorited': isFavorited,
+    'isBlocked': isBlocked,
     if (callMinutes != null) 'callMinutes': callMinutes,
     if (callDiamonds != null) 'callDiamonds': callDiamonds,
     if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
@@ -219,26 +225,28 @@ class ProfileModel extends Equatable {
   bool get hasCallPricing =>
       callMinutes != null && callDiamonds != null && callMinutes! > 0;
 
-  ProfileModel copyWith({bool? isFavorited, bool? isOnline}) => ProfileModel(
-    id: id,
-    name: name,
-    age: age,
-    bio: bio,
-    avatarUrl: avatarUrl,
-    selfieImageUrl: selfieImageUrl,
-    previewUrl: previewUrl,
-    assets: assets,
-    videos: videos,
-    languages: languages,
-    isOnline: isOnline ?? this.isOnline,
-    isVip: isVip,
-    isReal: isReal,
-    isOnCall: isOnCall,
-    isFavorited: isFavorited ?? this.isFavorited,
-    callMinutes: callMinutes,
-    callDiamonds: callDiamonds,
-    createdAt: createdAt,
-  );
+  ProfileModel copyWith({bool? isFavorited, bool? isOnline, bool? isBlocked}) =>
+      ProfileModel(
+        id: id,
+        name: name,
+        age: age,
+        bio: bio,
+        avatarUrl: avatarUrl,
+        selfieImageUrl: selfieImageUrl,
+        previewUrl: previewUrl,
+        assets: assets,
+        videos: videos,
+        languages: languages,
+        isOnline: isOnline ?? this.isOnline,
+        isVip: isVip,
+        isReal: isReal,
+        isOnCall: isOnCall,
+        isFavorited: isFavorited ?? this.isFavorited,
+        isBlocked: isBlocked ?? this.isBlocked,
+        callMinutes: callMinutes,
+        callDiamonds: callDiamonds,
+        createdAt: createdAt,
+      );
 
   @override
   List<Object?> get props => [
@@ -257,6 +265,7 @@ class ProfileModel extends Equatable {
     isReal,
     isOnCall,
     isFavorited,
+    isBlocked,
     callMinutes,
     callDiamonds,
     createdAt,

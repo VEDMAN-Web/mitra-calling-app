@@ -3,12 +3,12 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  agora_rtc_engine
   audioplayers_windows
   file_selector_windows
   firebase_core
   firebase_remote_config
   iris_method_channel
+  agora_rtc_engine
   permission_handler_windows
   record_windows
 )

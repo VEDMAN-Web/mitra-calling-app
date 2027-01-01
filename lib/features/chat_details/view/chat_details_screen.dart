@@ -17,6 +17,7 @@ import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/network_image_fallback.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../core/widgets/soft_button.dart';
 import '../../../core/router/app_router.dart';
 import '../../../data/models/chat_message.dart';
 import '../../../data/models/chat_preview.dart';
@@ -24,8 +25,10 @@ import '../../../data/models/profile_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/diamond_repository.dart';
 import '../../../data/repositories/discover_repository.dart';
+import '../../../data/repositories/safety_repository.dart';
 import '../../gift/view/send_gift_sheet.dart';
 import '../../partner_safety/view/partner_safety_sheet.dart';
+import '../../partner_safety/view/unblock_partner_dialog.dart';
 import '../../video_call/view/call_limit_dialog.dart';
 import '../../../core/payments/google_play_payments.dart';
 import '../../../core/payments/payment_checkout.dart';
@@ -47,14 +50,23 @@ class ChatDetailsScreen extends StatelessWidget {
         BlocProvider(
           create: (ctx) {
             DiscoverRepository? discover;
+            SafetyRepository? safety;
             try {
               discover = ctx.read<DiscoverRepository>();
             } catch (_) {}
+            try {
+              safety = ctx.read<SafetyRepository>();
+            } catch (_) {}
+            final initialBlocked =
+                chat.isBlocked ||
+                (safety?.isPartnerBlocked(chat.partnerId) ?? false);
             return ChatDetailsBloc(
               repository: ctx.read<ChatRepository>(),
               discoverRepository: discover,
+              safetyRepository: safety,
               conversationId: chat.id,
               partnerId: chat.partnerId,
+              initialIsBlocked: initialBlocked,
             )..add(const ChatDetailsLoaded());
           },
         ),
@@ -148,27 +160,38 @@ class _ChatDetailsViewState extends State<_ChatDetailsView> {
   @override
   Widget build(BuildContext context) {
     final chat = widget.chat;
+    final isBlocked = context.select<ChatDetailsBloc, bool>(
+      (b) => b.state.isBlocked,
+    );
     return Scaffold(
       body: SoftBackdrop(
         child: Column(
           children: [
-            _Header(chat: chat, avatarOverride: _resolvedAvatar),
+            _Header(
+              chat: chat,
+              avatarOverride: _resolvedAvatar,
+              isBlocked: isBlocked,
+            ),
             Expanded(
               child: Stack(
                 children: [
                   const Positioned.fill(child: _MessagesBody()),
-                  Positioned(
-                    right: AppDimensions.lg,
-                    bottom: AppDimensions.lg,
-                    child: _CallRatePill(
-                      onTap: () =>
-                          _comingSoon(context, AppStrings.callingAction),
+                  if (!isBlocked)
+                    Positioned(
+                      right: AppDimensions.lg,
+                      bottom: AppDimensions.lg,
+                      child: _CallRatePill(
+                        onTap: () =>
+                            _comingSoon(context, AppStrings.callingAction),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
-            _Composer(chat: chat),
+            if (isBlocked)
+              _BlockedComposerBar(chat: chat)
+            else
+              _Composer(chat: chat),
           ],
         ),
       ),
@@ -178,10 +201,15 @@ class _ChatDetailsViewState extends State<_ChatDetailsView> {
 
 /// Floating light bar: back, avatar with online dot, name, balance and menu.
 class _Header extends StatelessWidget {
-  const _Header({required this.chat, this.avatarOverride});
+  const _Header({
+    required this.chat,
+    this.avatarOverride,
+    this.isBlocked = false,
+  });
 
   final ChatPreview chat;
   final String? avatarOverride;
+  final bool isBlocked;
 
   void _openPartnerProfile(BuildContext context) {
     Navigator.of(context).pushNamed<ProfileModel>(
@@ -190,6 +218,7 @@ class _Header extends StatelessWidget {
         id: chat.partnerId,
         name: chat.name,
         avatarUrl: chat.avatar,
+        isBlocked: isBlocked,
       ),
     );
   }
@@ -291,6 +320,7 @@ class _Header extends StatelessWidget {
                     context,
                     partnerId: chat.partnerId,
                     partnerName: chat.name,
+                    isBlocked: isBlocked,
                   ),
                 ),
               ],
@@ -812,6 +842,86 @@ class _CallRatePill extends StatelessWidget {
       key: const ValueKey('chat-call-rate'),
       onTap: onTap,
       child: Container(),
+    );
+  }
+}
+
+/// Shown instead of the composer when **this user** has blocked the partner.
+class _BlockedComposerBar extends StatelessWidget {
+  const _BlockedComposerBar({required this.chat});
+
+  final ChatPreview chat;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = chat.name.trim().isEmpty ? AppStrings.deletedPartnerName : chat.name;
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const ValueKey('chat-blocked-banner'),
+        margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDimensions.lg,
+          vertical: AppDimensions.md,
+        ),
+        decoration: Glass.card(radius: AppDimensions.radiusXl),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFFE9EE),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.block_rounded,
+                size: 20,
+                color: Color(0xFFB3123B),
+              ),
+            ),
+            const SizedBox(width: AppDimensions.md),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    AppStrings.youBlockedPartner,
+                    style: AppTypography.bodyBold.copyWith(
+                      fontSize: 14,
+                      color: AppColors.heading,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    AppStrings.blockedPartnerCannotContact,
+                    style: AppTypography.captionSmall.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppDimensions.sm),
+            SizedBox(
+              width: 96,
+              height: 38,
+              child: SoftButton(
+                key: const ValueKey('chat-unblock-button'),
+                label: AppStrings.unblockAction,
+                onPressed: chat.partnerId.isEmpty
+                    ? null
+                    : () => showUnblockPartnerDialog(
+                        context,
+                        partnerId: chat.partnerId,
+                        partnerName: name,
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
