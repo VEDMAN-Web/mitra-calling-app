@@ -12,7 +12,7 @@ import {
   postMessageAs,
   postImageMessage,
 } from "../services/chat.service";
-import { blockedUserIdsOf } from "../services/block.service";
+import { blockedPartnerIdsOf, blockedUserIdsOf, isBlockedByUser } from "../services/block.service";
 import { broadcastNewMessage } from "../../sockets/chat.socket";
 import { pushNewChatMessage } from "../services/notification.service";
 import { uploadedChatImageUrl, deleteChatImage, toAbsoluteMediaUrl } from "../../config/upload";
@@ -28,7 +28,11 @@ export async function listConversations(req: Request, res: Response) {
   // A partner does not see conversations with users she has blocked.
   const filter =
     actor.role === "user"
-      ? { userId: actor.id }
+      ? // A deleted chat comes back only once a newer message arrives.
+        {
+          userId: actor.id,
+          $or: [{ userClearedAt: null }, { $expr: { $gt: ["$lastMessage.createdAt", "$userClearedAt"] } }],
+        }
       : { partnerId: actor.id, userId: { $nin: await blockedUserIdsOf(actor.id) } };
 
   const page = Math.max(1, Number(req.query.page) || 1);
@@ -50,6 +54,9 @@ export async function listConversations(req: Request, res: Response) {
     users.forEach((u) => otherById.set(String(u._id), u));
   }
 
+  // Only the user's own blocks are flagged: nobody is told that the other side blocked them.
+  const blockedByMe = new Set(actor.role === "user" ? (await blockedPartnerIdsOf(actor.id)).map(String) : []);
+
   const results = await Promise.all(
     conversations.map(async (c) => {
       const otherId = actor.role === "user" ? c.partnerId : c.userId;
@@ -68,6 +75,7 @@ export async function listConversations(req: Request, res: Response) {
           : null,
         lastMessage: c.lastMessage || null,
         unreadCount,
+        ...(actor.role === "user" && { isBlocked: blockedByMe.has(String(otherId)) }),
       };
     })
   );
@@ -83,7 +91,11 @@ export async function getMessages(req: Request, res: Response) {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Number(req.query.limit) || 30);
 
-  const messages = await Message.find({ conversationId: conversation._id })
+  const clearedAt = actor.role === "user" ? conversation.userClearedAt : undefined;
+  const messages = await Message.find({
+    conversationId: conversation._id,
+    ...(clearedAt && { createdAt: { $gt: clearedAt } }),
+  })
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(limit);
@@ -92,7 +104,15 @@ export async function getMessages(req: Request, res: Response) {
   else conversation.partnerLastReadAt = new Date();
   await conversation.save();
 
-  res.json({ page, limit, messages: messages.reverse().map((m) => toClientMessage(m)) });
+  const isBlocked =
+    actor.role === "user" ? await isBlockedByUser(String(conversation.partnerId), actor.id) : undefined;
+
+  res.json({
+    page,
+    limit,
+    ...(actor.role === "user" && { partnerId: conversation.partnerId, isBlocked }),
+    messages: messages.reverse().map((m) => toClientMessage(m)),
+  });
 }
 
 export async function logCall(req: Request, res: Response) {
@@ -128,6 +148,20 @@ export async function logCall(req: Request, res: Response) {
   );
 
   res.status(201).json({ conversationId: conversation._id, message });
+}
+
+// Deletes the chat for the user only. The partner keeps it, and nothing is removed from the database,
+// so it is still there for reports and admin review.
+export async function deleteChat(req: Request, res: Response) {
+  const actor = req.actor! as { id: string; role: "user" | "partner" };
+  const conversation = await assertParticipant(String(req.params.conversationId), actor);
+
+  const now = new Date();
+  conversation.userClearedAt = now;
+  conversation.userLastReadAt = now;
+  await conversation.save();
+
+  res.json({ conversationId: conversation._id, deleted: true });
 }
 
 export async function sendChatMessage(req: Request, res: Response) {

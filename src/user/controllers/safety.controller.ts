@@ -3,8 +3,8 @@ import { Types } from "mongoose";
 import { Block } from "../../models/Block";
 import { Report, REPORT_REASONS, ReportReason } from "../../models/Report";
 import { Partner } from "../../models/Partner";
-import { User } from "../../models/User";
 import { HttpError } from "../../common/utils/HttpError";
+import { toAbsoluteMediaUrl } from "../../config/upload";
 
 const NOTE_MAX_LENGTH = 500;
 
@@ -29,8 +29,49 @@ export async function blockPartner(req: Request, res: Response) {
     { $setOnInsert: { createdAt: new Date() } },
     { upsert: true }
   );
-  await User.updateOne({ _id: userId }, { $pull: { favorites: new Types.ObjectId(partnerId) } });
   res.json({ partnerId, blocked: true });
+}
+
+export async function unblockPartner(req: Request, res: Response) {
+  const userId = req.userId!;
+  const partnerId = requirePartnerId(req.params.partnerId);
+  // Only the user's own block is removed; a partner's block on this user stays.
+  await Block.deleteOne({ partnerId, userId, blockedBy: "user" });
+  res.json({ partnerId, blocked: false });
+}
+
+export async function listBlockedPartners(req: Request, res: Response) {
+  const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+  const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)));
+  const filter = { userId: req.userId!, blockedBy: "user" as const };
+
+  const [total, blocks] = await Promise.all([
+    Block.countDocuments(filter),
+    Block.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+  ]);
+  const partners = await Partner.find({ _id: { $in: blocks.map((b) => b.partnerId) } }).select("name age avatarUrl");
+  const partnersById = new Map(partners.map((p) => [String(p._id), p]));
+
+  res.json({
+    page,
+    limit,
+    total,
+    hasMore: page * limit < total,
+    // A deleted partner keeps its row (with no name) so it can still be unblocked.
+    blocks: blocks.map((b) => {
+      const partner = partnersById.get(String(b.partnerId));
+      return {
+        partnerId: String(b.partnerId),
+        name: partner?.name ?? null,
+        age: partner?.age ?? null,
+        avatarUrl: toAbsoluteMediaUrl(partner?.avatarUrl) ?? null,
+        blockedAt: b.createdAt,
+      };
+    }),
+  });
 }
 
 export async function reportPartner(req: Request, res: Response) {

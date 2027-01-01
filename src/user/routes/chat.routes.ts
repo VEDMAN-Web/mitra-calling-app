@@ -3,7 +3,7 @@ import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
 import { uploadChatImageDynamic } from "../../config/upload";
 import { moderateAppUploads } from "../../common/middleware/moderateUploads";
-import { listConversations, getMessages, logCall, sendChatMessage, sendChatImage } from "../../shared/controllers/chat.controller";
+import { listConversations, getMessages, logCall, sendChatMessage, sendChatImage, deleteChat } from "../../shared/controllers/chat.controller";
 
 const router = Router();
 router.use(requireUserAuth);
@@ -67,6 +67,35 @@ router.get("/", asyncHandler(listConversations));
  *         description: Not a participant of this conversation
  */
 router.get("/:conversationId/messages", asyncHandler(getMessages));
+
+/**
+ * @openapi
+ * /chats/{conversationId}:
+ *   delete:
+ *     summary: Delete a chat for me (idempotent)
+ *     description: Removes the chat from this user's list and hides its messages so far. The partner keeps the chat. A later message brings the chat back with only the newer messages.
+ *     tags: [Chats]
+ *     parameters:
+ *       - in: path
+ *         name: conversationId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Chat deleted for this user
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 conversationId: { type: string }
+ *                 deleted: { type: boolean }
+ *       403:
+ *         description: Not a participant of this conversation
+ *       404:
+ *         description: Conversation not found
+ */
+router.delete("/:conversationId", asyncHandler(deleteChat));
 
 /**
  * @openapi

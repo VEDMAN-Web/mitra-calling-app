@@ -1,3 +1,4 @@
+import { blockedPartnerIdsOf } from "./block.service";
 import { Types } from "mongoose";
 import { Transaction, ITransaction, TransactionType } from "../../models/Transaction";
 import { User } from "../../models/User";
@@ -15,6 +16,7 @@ const PARTNER_SELECT = "name age bio avatarUrl assets languages isOnline";
 export interface WalletPartnerDetail {
   id: string;
   name: string;
+  isBlocked?: boolean;
   age?: number;
   bio?: string;
   avatarUrl?: string;
@@ -114,6 +116,33 @@ function formatPartner(partner: IPartner): WalletPartnerDetail {
     languages: partner.languages ?? [],
     isOnline: partner.isOnline,
   };
+}
+
+// Calls are billed per chunk, one transaction each. Numbers every chunk of the given calls so the
+// rows of one call can be told apart. Reads whole calls, since a call may span two history pages.
+async function buildCallMinuteLabels(userId: Types.ObjectId, callIds: string[]): Promise<Map<string, string>> {
+  const labels = new Map<string, string>();
+  if (callIds.length === 0) return labels;
+
+  const chunks = await Transaction.find({
+    userId,
+    type: "call_deduction",
+    "meta.callId": { $in: callIds.map((id) => new Types.ObjectId(id)) },
+  })
+    .sort({ createdAt: 1, _id: 1 })
+    .select("meta");
+
+  const billedSeconds = new Map<string, number>();
+  for (const chunk of chunks) {
+    const meta = (chunk.meta ?? {}) as Record<string, unknown>;
+    const callId = String(meta.callId);
+    const seconds = Number(meta.chunkSeconds) || 60;
+    const start = billedSeconds.get(callId) ?? 0;
+    const minute = `Minute ${Math.floor(start / 60) + 1}`;
+    labels.set(String(chunk._id), seconds < 60 ? `${minute} (${(start % 60) / seconds + 1}/${60 / seconds})` : minute);
+    billedSeconds.set(callId, start + seconds);
+  }
+  return labels;
 }
 
 function buildLabel(
@@ -287,6 +316,10 @@ export async function getUserWalletHistory(
     packagesMap.set(p.id, detail);
   }
 
+  const minuteLabels = await buildCallMinuteLabels(userObjectId, Array.from(callIds));
+
+  const blockedIds = new Set((await blockedPartnerIdsOf(userId)).map(String));
+
   const items: WalletHistoryItem[] = transactions.map((tx) => {
     const meta = (tx.meta ?? {}) as Record<string, unknown>;
     const callId = objectIdString(meta.callId);
@@ -321,9 +354,9 @@ export async function getUserWalletHistory(
       amount: tx.amount,
       direction: tx.amount >= 0 ? "credit" : "debit",
       balanceAfter: tx.balanceAfter,
-      label: buildLabel(tx, partner, gift, pkg),
+      label: [buildLabel(tx, partner, gift, pkg), minuteLabels.get(String(tx._id))].filter(Boolean).join(" · "),
       createdAt: tx.createdAt,
-      ...(partner && { partner }),
+      ...(partner && { partner: { ...partner, isBlocked: blockedIds.has(partner.id) } }),
       ...(gift && { gift }),
       ...(call && { call }),
       ...(pkg && { package: pkg }),

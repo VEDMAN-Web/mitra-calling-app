@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { CallLog, CallStatus } from "../../models/CallLog";
 import { HttpError } from "../../common/utils/HttpError";
+import { blockedPartnerIdsOf } from "../services/block.service";
 
 const CALL_STATUSES: CallStatus[] = ["pending", "ongoing", "declined", "completed", "missed"];
 
@@ -25,5 +26,14 @@ export async function listCallHistory(req: Request, res: Response) {
     .skip((page - 1) * limit)
     .limit(limit);
 
-  res.json({ page, limit, calls });
+  if (actor.role !== "user") {
+    res.json({ page, limit, calls });
+    return;
+  }
+  const blockedIds = new Set((await blockedPartnerIdsOf(actor.id)).map(String));
+  res.json({
+    page,
+    limit,
+    calls: calls.map((c) => ({ ...c.toObject(), isBlocked: blockedIds.has(String(c.partnerId)) })),
+  });
 }

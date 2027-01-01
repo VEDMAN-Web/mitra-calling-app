@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { Conversation, IConversation } from "../../models/Conversation";
 import { Message, IMessage, CallMessageStatus } from "../../models/Message";
 import { HttpError } from "../../common/utils/HttpError";
+import { assertNotBlocked } from "./block.service";
 
 function formatDuration(durationSeconds: number): string {
   const minutes = Math.floor(durationSeconds / 60);
@@ -27,6 +28,12 @@ export async function assertParticipant(conversationId: string, actor: Actor): P
   return conversation;
 }
 
+async function assertCanSend(conversationId: string, actor: Actor): Promise<IConversation> {
+  const conversation = await assertParticipant(conversationId, actor);
+  await assertNotBlocked(String(conversation.partnerId), String(conversation.userId));
+  return conversation;
+}
+
 export async function getOrCreateConversation(userId: string, partnerId: string): Promise<IConversation> {
   let conversation = await Conversation.findOne({ userId, partnerId });
   if (!conversation) {
@@ -40,7 +47,7 @@ export async function postMessage(
   actor: Actor,
   text: string
 ): Promise<{ conversation: IConversation; message: IMessage }> {
-  const conversation = await assertParticipant(conversationId, actor);
+  const conversation = await assertCanSend(conversationId, actor);
 
   const trimmed = text.trim();
   if (!trimmed) throw new HttpError(400, "text is required");
@@ -64,7 +71,7 @@ export async function postImageMessage(
   actor: Actor,
   imageUrl: string
 ): Promise<{ conversation: IConversation; message: IMessage }> {
-  const conversation = await assertParticipant(conversationId, actor);
+  const conversation = await assertCanSend(conversationId, actor);
 
   const message = await Message.create({
     conversationId: conversation._id,
@@ -87,7 +94,7 @@ export async function postMessageAs(
   chatRole: "user" | "partner",
   text: string
 ): Promise<{ conversation: IConversation; message: IMessage }> {
-  const conversation = await assertParticipant(conversationId, actor);
+  const conversation = await assertCanSend(conversationId, actor);
 
   const trimmed = text.trim();
   if (!trimmed) throw new HttpError(400, "text is required");

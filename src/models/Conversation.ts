@@ -11,6 +11,8 @@ export interface IConversation extends Document {
   };
   userLastReadAt: Date;
   partnerLastReadAt: Date;
+  // Set when the user deletes the chat: older messages are hidden from the user only.
+  userClearedAt?: Date;
   createdAt: Date;
 }
 
@@ -25,6 +27,7 @@ const conversationSchema = new Schema<IConversation>(
     },
     userLastReadAt: { type: Date, required: true, default: () => new Date(0) },
     partnerLastReadAt: { type: Date, required: true, default: () => new Date(0) },
+    userClearedAt: { type: Date },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );

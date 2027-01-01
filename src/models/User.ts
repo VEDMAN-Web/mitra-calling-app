@@ -1,4 +1,5 @@
 import { Schema, model, Document, Types } from "mongoose";
+import { randomInt } from "crypto";
 
 export interface IUser extends Document {
   _id: Types.ObjectId;
@@ -41,3 +42,21 @@ const userSchema = new Schema<IUser>(
 );
 
 export const User = model<IUser>("User", userSchema);
+
+const GUEST_NAME_RANGES: [number, number][] = [
+  [1000, 10000],     // 4-digit: 1000..9999
+  [10000, 100000],   // 5-digit: 10000..99999
+  [100000, 1000000], // 6-digit: 100000..999999
+];
+const GUEST_ATTEMPTS_PER_RANGE = 8;
+
+/** Generates a random `Guest XXXX` name that does not collide with an existing user. */
+export async function generateUniqueGuestName(): Promise<string> {
+  for (const [min, max] of GUEST_NAME_RANGES) {
+    for (let attempt = 0; attempt < GUEST_ATTEMPTS_PER_RANGE; attempt++) {
+      const candidate = `Guest ${randomInt(min, max)}`;
+      if (!(await User.exists({ name: candidate }))) return candidate;
+    }
+  }
+  return `Guest ${Date.now().toString().slice(-6)}${randomInt(10, 100)}`;
+}

@@ -1,17 +1,16 @@
 import { Router } from "express";
 import { requireUserAuth } from "../../common/middleware/auth";
 import { asyncHandler } from "../../common/utils/asyncHandler";
-import { blockPartner, reportPartner } from "../controllers/safety.controller";
+import { blockPartner, unblockPartner, listBlockedPartners, reportPartner } from "../controllers/safety.controller";
 
 const router = Router();
-router.use(requireUserAuth);
 
 /**
  * @openapi
  * /users/blocks/{partnerId}:
  *   post:
  *     summary: Block a partner (idempotent)
- *     description: A blocked partner cannot call, message or appear in this user's discover feed. The partner is not told about the block.
+ *     description: A blocked partner cannot call or message, and is left out of the discover feed and reels. Chats, call history, wallet history, favorites and the profile still show the partner with `isBlocked: true`. The partner is not told about the block.
  *     tags: [User Safety]
  *     parameters:
  *       - in: path
@@ -36,7 +35,76 @@ router.use(requireUserAuth);
  *       404:
  *         description: Partner not found
  */
-router.post("/blocks/:partnerId", asyncHandler(blockPartner));
+router.post("/blocks/:partnerId", requireUserAuth, asyncHandler(blockPartner));
+
+/**
+ * @openapi
+ * /users/blocks/{partnerId}:
+ *   delete:
+ *     summary: Unblock a partner (idempotent)
+ *     description: Removes this user's block.
+ *     tags: [User Safety]
+ *     parameters:
+ *       - in: path
+ *         name: partnerId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Not blocked any more
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 partnerId: { type: string }
+ *                 blocked: { type: boolean }
+ *       400:
+ *         description: Invalid partner id
+ *       401:
+ *         description: Missing or invalid Authorization header
+ */
+router.delete("/blocks/:partnerId", requireUserAuth, asyncHandler(unblockPartner));
+
+/**
+ * @openapi
+ * /users/blocks:
+ *   get:
+ *     summary: List partners I have blocked (paginated, newest first)
+ *     tags: [User Safety]
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 20, maximum: 50 }
+ *     responses:
+ *       200:
+ *         description: A page of blocked partners
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 page: { type: integer }
+ *                 limit: { type: integer }
+ *                 total: { type: integer }
+ *                 hasMore: { type: boolean }
+ *                 blocks:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       partnerId: { type: string }
+ *                       name: { type: string, nullable: true }
+ *                       age: { type: integer, nullable: true }
+ *                       avatarUrl: { type: string, nullable: true }
+ *                       blockedAt: { type: string, format: date-time }
+ *       401:
+ *         description: Missing or invalid Authorization header
+ */
+router.get("/blocks", requireUserAuth, asyncHandler(listBlockedPartners));
 
 /**
  * @openapi
@@ -68,6 +136,6 @@ router.post("/blocks/:partnerId", asyncHandler(blockPartner));
  *       409:
  *         description: An open report by this user against this partner already exists
  */
-router.post("/reports", asyncHandler(reportPartner));
+router.post("/reports", requireUserAuth, asyncHandler(reportPartner));
 
 export default router;

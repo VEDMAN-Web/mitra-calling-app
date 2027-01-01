@@ -19,6 +19,11 @@ function toAbsoluteUrls(paths?: string[]): string[] | undefined {
   return paths?.map((p) => toAbsoluteMediaUrl(p)!);
 }
 
+export async function getHiddenPartnerIds(): Promise<Types.ObjectId[]> {
+  const hiddenPartners = await Partner.find({ isHidden: true }).select("_id");
+  return hiddenPartners.map((p) => p._id);
+}
+
 export async function getExcludedPartnerIds(userId: string): Promise<Types.ObjectId[]> {
   const [blockedPartnerIds, hiddenPartners] = await Promise.all([
     blockedPartnerIdsOf(userId),
@@ -121,6 +126,7 @@ export async function getDiscoverProfile(req: Request, res: Response) {
     isCloudVideo: { $ne: true },
   });
   const isOnCall = !!activeCall;
+  const blocked = await isBlockedByUser(partnerId, req.userId!);
 
   res.json({
     profile: {
@@ -139,6 +145,7 @@ export async function getDiscoverProfile(req: Request, res: Response) {
       isOnCall,
       allVideosWatched: false,
       isFavorited: favorites.has(String(partner._id)),
+      isBlocked: blocked,
       createdAt: partner.createdAt,
     },
   });
@@ -308,7 +315,9 @@ export async function listFavorites(req: Request, res: Response) {
   const me = await User.findById(req.userId).select("favorites");
   if (!me) throw new HttpError(404, "User not found");
 
-  const excludedIds = new Set((await getExcludedPartnerIds(String(req.userId))).map(String));
+  // Blocked partners stay in favorites and are flagged; only hidden ones are left out.
+  const excludedIds = new Set((await getHiddenPartnerIds()).map(String));
+  const blockedIds = new Set((await blockedPartnerIdsOf(String(req.userId))).map(String));
   const visibleFavorites = [...me.favorites].reverse().filter((id) => !excludedIds.has(String(id)));
   const total = visibleFavorites.length;
   const favoriteIds = visibleFavorites.slice((page - 1) * limit, page * limit);
@@ -346,6 +355,7 @@ export async function listFavorites(req: Request, res: Response) {
         isReal: p.isReal,
         isOnCall: busyPartnerIds.has(String(p._id)),
         isFavorited: true,
+        isBlocked: blockedIds.has(String(p._id)),
       })),
   });
 }

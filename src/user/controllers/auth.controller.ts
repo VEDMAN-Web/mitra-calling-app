@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { User } from "../../models/User";
+import { User, generateUniqueGuestName } from "../../models/User";
 import { Transaction } from "../../models/Transaction";
 import { signToken, getTokenExpiry } from "../../common/utils/jwt";
 import { HttpError } from "../../common/utils/HttpError";
@@ -47,13 +47,13 @@ export async function createGuest(req: Request, res: Response) {
   }
 
   const trial = await getDeviceTrialForNewUser(deviceId);
-  const guestNumber = Math.floor(1000 + Math.random() * 9000);
+  const name = await generateUniqueGuestName();
   let user;
   try {
     user = await User.create({
       isGuest: true,
       ...(deviceId && { deviceId, lastDeviceId: deviceId }),
-      name: `Guest explorer ${guestNumber}`,
+      name,
       diamondBalance: SIGNUP_BONUS_DIAMONDS,
       freeCallAvailable: trial.freeCallAvailable,
       freeCallsUsed: trial.freeCallsUsed,

@@ -4,7 +4,8 @@ import { HttpError } from "../../common/utils/HttpError";
 import { uploadedUserFileUrl, deleteUserImage, toAbsoluteMediaUrl } from "../../config/upload";
 import { getTokenExpiry } from "../../common/utils/jwt";
 import { blacklistToken } from "../../shared/services/tokenBlacklist.service";
-import { getExcludedPartnerIds } from "./discover.controller";
+import { getHiddenPartnerIds } from "./discover.controller";
+import { blockedPartnerIdsOf } from "../../shared/services/block.service";
 import { getEffectiveFreeCallAvailable } from "../../shared/services/deviceFreeTrial.service";
 
 function toClientUser(user: IUser) {
@@ -18,13 +19,15 @@ export async function getMe(req: Request, res: Response) {
   if (!user) throw new HttpError(404, "User not found");
 
   user.freeCallAvailable = await getEffectiveFreeCallAvailable(user);
-  const excludedIds = new Set((await getExcludedPartnerIds(String(user._id))).map(String));
+  const excludedIds = new Set((await getHiddenPartnerIds()).map(String));
   const visibleFavorites = user.favorites.filter((id) => !excludedIds.has(String(id)));
   const clientUser = toClientUser(user);
+  const blockedPartnerIds = await blockedPartnerIdsOf(String(user._id));
 
   res.json({
     user: { ...clientUser, favorites: visibleFavorites },
     totalFavorites: visibleFavorites.length,
+    blockedPartnerIds,
   });
 }
 

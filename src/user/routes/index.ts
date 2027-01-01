@@ -13,8 +13,9 @@ import appLinksRoutes from "./appLinks.routes";
 const router = Router();
 
 router.use("/auth", authRoutes);
-router.use("/users", profileRoutes);
+// Safety first: GET /users/blocks would otherwise be taken by the profile route GET /users/:id.
 router.use("/users", safetyRoutes);
+router.use("/users", profileRoutes);
 router.use("/discover", discoverRoutes);
 router.use("/discover", giftRoutes);
 router.use("/chats", chatRoutes);
