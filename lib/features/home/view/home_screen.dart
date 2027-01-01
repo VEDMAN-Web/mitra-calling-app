@@ -1807,11 +1807,18 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
               context.read<ChatsBloc>().add(const ChatsRefreshed()),
         ),
       ],
-      // Back on Home asks before closing the app.
+      // Back on a non-Discover tab returns to Discover; Back on Discover asks
+      // before closing the app.
       child: PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) showExitAppDialog(context);
+          if (didPop) return;
+          final homeBloc = context.read<HomeBloc>();
+          if (homeBloc.state.tabIndex != 0) {
+            homeBloc.add(const HomeTabChanged(0));
+            return;
+          }
+          showExitAppDialog(context);
         },
         child: BlocBuilder<HomeBloc, HomeState>(
           builder: (context, state) => AnnotatedRegion<SystemUiOverlayStyle>(

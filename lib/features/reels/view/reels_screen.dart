@@ -164,6 +164,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
           name: reel.name,
           age: reel.age,
           avatarUrl: reel.avatarUrl,
+          assets: [if (reel.avatarUrl.trim().isNotEmpty) reel.avatarUrl],
           isOnline: true,
         );
     if (!context.read<HomeActions>().startCall(partner)) {
