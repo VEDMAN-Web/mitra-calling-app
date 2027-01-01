@@ -1088,7 +1088,7 @@ class _BottomActionsState extends State<_BottomActions> {
       showPartnerOfflineDialog(
         context,
         partnerName: profile.name,
-        avatarUrl: profile.selfieUrl,
+        avatarUrl: profile.imageUrl,
       );
       return;
     }

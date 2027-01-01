@@ -1676,7 +1676,7 @@ class _CallHeader extends StatelessWidget {
                 ClipOval(
                   child: SizedBox.square(
                     dimension: 44,
-                    child: NetworkImageFallback(url: profile.selfieUrl),
+                    child: NetworkImageFallback(url: profile.imageUrl),
                   ),
                 ),
                 const SizedBox(width: 10),

@@ -220,7 +220,7 @@ class _CallBadge extends StatelessWidget {
           showPartnerOfflineDialog(
             context,
             partnerName: profile.name,
-            avatarUrl: profile.selfieUrl,
+            avatarUrl: profile.imageUrl,
           );
           return;
         }

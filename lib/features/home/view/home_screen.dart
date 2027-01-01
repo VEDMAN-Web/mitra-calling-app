@@ -987,7 +987,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                 showPartnerBusyDialog(
                   this.context,
                   partnerName: profile.name,
-                  avatarUrl: profile.selfieUrl,
+                  avatarUrl: profile.imageUrl,
                   isNoVideos: true,
                 ).whenComplete(() {
                   if (wasIncomingRecordedCall) {
@@ -1728,7 +1728,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, state) => showPartnerOfflineDialog(
             context,
             partnerName: state.lastDialogProfile?.name,
-            avatarUrl: state.lastDialogProfile?.selfieUrl,
+            avatarUrl: state.lastDialogProfile?.imageUrl,
           ),
         ),
         // Case 2: Partner Online & Cuts Call within 10s (`call:declined`), or
@@ -1740,7 +1740,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, state) => showPartnerBusyDialog(
             context,
             partnerName: state.lastDialogProfile?.name,
-            avatarUrl: state.lastDialogProfile?.selfieUrl,
+            avatarUrl: state.lastDialogProfile?.imageUrl,
             noDiamondsDeducted: state.lastEndReason != 'no_videos',
             isNoVideos: state.lastEndReason == 'no_videos',
           ),
@@ -1752,7 +1752,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
           listener: (context, state) => showPartnerBusyDialog(
             context,
             partnerName: state.busyPrompt?.name,
-            avatarUrl: state.busyPrompt?.selfieUrl,
+            avatarUrl: state.busyPrompt?.imageUrl,
             isNoVideos: true,
           ),
         ),
