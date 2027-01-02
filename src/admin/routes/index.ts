@@ -17,6 +17,7 @@ import agoraUsageRoutes from "./agoraUsage.routes";
 import dashboardRoutes from "./dashboard.routes";
 import razorpayRoutes from "./razorpay.routes";
 import uploadLimitsRoutes from "./uploadLimits.routes";
+import buyersRoutes from "./buyers.routes";
 
 const router = Router();
 
@@ -38,5 +39,6 @@ router.use("/", agoraUsageRoutes);
 router.use("/", dashboardRoutes);
 router.use("/", razorpayRoutes);
 router.use("/", uploadLimitsRoutes);
+router.use("/", buyersRoutes);
 
 export default router;
